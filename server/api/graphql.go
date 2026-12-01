@@ -100,11 +100,7 @@ func NewGraphQLHandler(
 		licenceChecker:     licenceChecker,
 	}
 
-	opts := []graphql.SchemaOpt{
-		graphql.UseFieldResolvers(),
-		graphql.MaxParallelism(5),
-		graphql.MaxQueryLength(maxGraphQLQueryLength),
-	}
+	opts := baseGraphQLSchemaOpts()
 
 	if !configService.IsConfiguredForDevelopmentAndTesting() {
 		opts = append(opts,
@@ -125,6 +121,15 @@ func NewGraphQLHandler(
 	router.HandleFunc("/query", withContext(handler.graphQL)).Methods("POST")
 
 	return handler
+}
+
+func baseGraphQLSchemaOpts() []graphql.SchemaOpt {
+	return []graphql.SchemaOpt{
+		graphql.UseFieldResolvers(),
+		graphql.MaxParallelism(5),
+		graphql.MaxQueryLength(maxGraphQLQueryLength),
+		graphql.OverlapValidationLimit(maxGraphQLOverlapPairs),
+	}
 }
 
 type ctxKey struct{}
@@ -185,6 +190,8 @@ func (h *GraphQLHandler) graphQL(c *Context, w http.ResponseWriter, r *http.Requ
 		return
 	}
 
+	stripTypenameKeys(params.Variables)
+
 	// dataloaders
 	favoritesLoader := dataloader.NewBatchedLoader(graphQLFavoritesLoader[bool], dataloader.WithBatchCapacity[favoriteInfo, bool](loaderBatchCapacity))
 	playbooksLoader := dataloader.NewBatchedLoader(graphQLPlaybooksLoader[*app.Playbook], dataloader.WithBatchCapacity[playbookInfo, *app.Playbook](loaderBatchCapacity))
@@ -232,6 +239,8 @@ func (h *GraphQLHandler) graphQL(c *Context, w http.ResponseWriter, r *http.Requ
 				errLogger.Warn("Warning executing request")
 			} else if err.Rule == "FieldsOnCorrectType" {
 				errLogger.Warn("Query for non existent field")
+			} else if err.Rule == "OverlapValidationLimitExceeded" {
+				errLogger.Warn("Query exceeded the overlap validation limit")
 			} else {
 				errLogger.Error("Error executing request")
 			}
@@ -285,4 +294,20 @@ var GraphiqlPage []byte
 func graphiQL(c *Context, w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html")
 	_, _ = w.Write(GraphiqlPage)
+}
+
+// stripTypenameKeys removes Apollo's __typename keys from variables in place. graphql-go rejects
+// unknown input fields, and the webapp echoes __typename back in checklist inputs.
+func stripTypenameKeys(v interface{}) {
+	switch t := v.(type) {
+	case map[string]interface{}:
+		delete(t, "__typename")
+		for _, child := range t {
+			stripTypenameKeys(child)
+		}
+	case []interface{}:
+		for _, child := range t {
+			stripTypenameKeys(child)
+		}
+	}
 }
