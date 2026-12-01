@@ -610,6 +610,9 @@ func (s *stubRunService) GetPlaybookRun(playbookRunID string) (*PlaybookRun, err
 func (s *stubRunService) GetPlaybookRuns(RequesterInfo, PlaybookRunFilterOptions) (*GetPlaybookRunsResults, error) {
 	panic("stubRunService: GetPlaybookRuns not implemented")
 }
+func (s *stubRunService) GetPlaybookRunsSummaries(RequesterInfo, PlaybookRunFilterOptions) ([]PlaybookRunSummary, error) {
+	panic("stubRunService: GetPlaybookRunsSummaries not implemented")
+}
 func (s *stubRunService) CreatePlaybookRun(*PlaybookRun, *Playbook, string, bool, string, map[string]json.RawMessage) (*PlaybookRun, error) {
 	panic("stubRunService: CreatePlaybookRun not implemented")
 }

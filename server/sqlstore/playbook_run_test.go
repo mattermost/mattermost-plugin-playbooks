@@ -2236,3 +2236,188 @@ func TestGetOrderByClause(t *testing.T) {
 		})
 	}
 }
+
+func TestGetPlaybookRunsSummaries(t *testing.T) {
+	db := setupTestDB(t)
+	store := setupSQLStore(t, db)
+	playbookRunStore := setupPlaybookRunStore(t, db)
+	setupChannelsTable(t, db)
+	setupPostsTable(t, db)
+	setupTeamMembersTable(t, db)
+
+	teamID := model.NewId()
+	otherTeamID := model.NewId()
+	createTeams(t, store, []model.Team{{Id: teamID, Name: "team-a"}, {Id: otherTeamID, Name: "team-b"}})
+
+	alice := userInfo{ID: model.NewId(), Name: "alice"}
+	bob := userInfo{ID: model.NewId(), Name: "bob"}
+	addUsers(t, store, []userInfo{alice, bob})
+	addUsersToTeam(t, store, []userInfo{alice, bob}, teamID)
+	addUsersToTeam(t, store, []userInfo{alice}, otherTeamID)
+
+	now := model.GetMillis()
+	create := func(b *PlaybookRunBuilder) *app.PlaybookRun {
+		run, err := playbookRunStore.CreatePlaybookRun(b.ToPlaybookRun())
+		require.NoError(t, err)
+		createPlaybookRunChannel(t, store, run)
+		return run
+	}
+
+	// Alice participates in run1, run2, run4 and run5, and follows run3. run6 is hidden from her.
+	run1 := create(NewBuilder(t).WithTeamID(teamID).WithName("Alpha incident").WithCreateAt(now + 1))
+	run2 := create(NewBuilder(t).WithTeamID(teamID).WithName("Beta incident").WithCreateAt(now + 2).WithCurrentStatus(app.StatusFinished))
+	run3 := create(NewBuilder(t).WithTeamID(teamID).WithName("Gamma outage").WithCreateAt(now + 3))
+	run4 := create(NewBuilder(t).WithTeamID(teamID).WithName("Delta checklist").WithCreateAt(now + 4))
+	_, err := store.execBuilder(store.db, sq.Update("IR_Incident").Set("RunType", app.RunTypeChannelChecklist).Where(sq.Eq{"ID": run4.ID}))
+	require.NoError(t, err)
+	run5 := create(NewBuilder(t).WithTeamID(otherTeamID).WithName("Epsilon incident").WithCreateAt(now + 5))
+	run6 := create(NewBuilder(t).WithTeamID(teamID).WithName("Zeta hidden").WithCreateAt(now + 6))
+
+	addUsersToRuns(t, store, []userInfo{alice}, []string{run1.ID, run2.ID, run4.ID, run5.ID})
+	addUsersToRuns(t, store, []userInfo{bob}, []string{run6.ID})
+	require.NoError(t, playbookRunStore.Follow(run3.ID, alice.ID))
+
+	admin := app.RequesterInfo{UserID: bob.ID, IsAdmin: true}
+	aliceInfo := app.RequesterInfo{UserID: alice.ID, TeamID: teamID}
+	aliceGuest := app.RequesterInfo{UserID: alice.ID, IsGuest: true}
+
+	testCases := []struct {
+		name      string
+		requester app.RequesterInfo
+		options   app.PlaybookRunFilterOptions
+		expected  []string
+	}{
+		{
+			name:      "admin sees the runs of the team",
+			requester: admin,
+			options:   app.PlaybookRunFilterOptions{TeamID: teamID, Sort: app.SortByCreateAt, Direction: app.DirectionAsc, PerPage: 100},
+			expected:  []string{run1.ID, run2.ID, run3.ID, run4.ID, run6.ID},
+		},
+		{
+			name:      "admin without team filter sees every team",
+			requester: admin,
+			options:   app.PlaybookRunFilterOptions{Sort: app.SortByCreateAt, Direction: app.DirectionDesc, PerPage: 100},
+			expected:  []string{run6.ID, run5.ID, run4.ID, run3.ID, run2.ID, run1.ID},
+		},
+		{
+			name:      "participant",
+			requester: admin,
+			options:   app.PlaybookRunFilterOptions{TeamID: teamID, ParticipantID: alice.ID, Sort: app.SortByCreateAt, Direction: app.DirectionAsc, PerPage: 100},
+			expected:  []string{run1.ID, run2.ID, run4.ID},
+		},
+		{
+			name:      "participant or follower",
+			requester: admin,
+			options:   app.PlaybookRunFilterOptions{TeamID: teamID, ParticipantOrFollowerID: alice.ID, Sort: app.SortByCreateAt, Direction: app.DirectionAsc, PerPage: 100},
+			expected:  []string{run1.ID, run2.ID, run3.ID, run4.ID},
+		},
+		{
+			name:      "statuses",
+			requester: admin,
+			options:   app.PlaybookRunFilterOptions{TeamID: teamID, Statuses: []string{app.StatusFinished}, PerPage: 100},
+			expected:  []string{run2.ID},
+		},
+		{
+			name:      "types",
+			requester: admin,
+			options:   app.PlaybookRunFilterOptions{TeamID: teamID, Types: []string{app.RunTypeChannelChecklist}, PerPage: 100},
+			expected:  []string{run4.ID},
+		},
+		{
+			name:      "search term",
+			requester: admin,
+			options:   app.PlaybookRunFilterOptions{TeamID: teamID, SearchTerm: "INCIDENT", Sort: app.SortByName, Direction: app.DirectionAsc, PerPage: 100},
+			expected:  []string{run1.ID, run2.ID},
+		},
+		{
+			name:      "channel",
+			requester: admin,
+			options:   app.PlaybookRunFilterOptions{ChannelID: run3.ChannelID, PerPage: 100},
+			expected:  []string{run3.ID},
+		},
+		{
+			name:      "started since",
+			requester: admin,
+			options:   app.PlaybookRunFilterOptions{TeamID: teamID, StartedGTE: now + 3, Sort: app.SortByCreateAt, Direction: app.DirectionAsc, PerPage: 100},
+			expected:  []string{run3.ID, run4.ID, run6.ID},
+		},
+		{
+			name:      "member only sees runs they can access",
+			requester: aliceInfo,
+			options:   app.PlaybookRunFilterOptions{TeamID: teamID, Sort: app.SortByCreateAt, Direction: app.DirectionDesc, PerPage: 100},
+			expected:  []string{run4.ID, run2.ID, run1.ID},
+		},
+		{
+			name:      "guest only sees runs they participate in",
+			requester: aliceGuest,
+			options:   app.PlaybookRunFilterOptions{Sort: app.SortByCreateAt, Direction: app.DirectionAsc, PerPage: 100},
+			expected:  []string{run1.ID, run2.ID, run4.ID, run5.ID},
+		},
+		{
+			name:      "sort by name",
+			requester: admin,
+			options:   app.PlaybookRunFilterOptions{TeamID: teamID, Sort: app.SortByName, Direction: app.DirectionDesc, PerPage: 100},
+			expected:  []string{run6.ID, run3.ID, run4.ID, run2.ID, run1.ID},
+		},
+		{
+			name:      "sort by owner",
+			requester: admin,
+			options:   app.PlaybookRunFilterOptions{TeamID: teamID, Sort: app.SortByOwnerUserID, Direction: app.DirectionAsc, PerPage: 100},
+		},
+		{
+			name:      "first page",
+			requester: admin,
+			options:   app.PlaybookRunFilterOptions{TeamID: teamID, Sort: app.SortByCreateAt, Direction: app.DirectionAsc, Page: 0, PerPage: 2},
+			expected:  []string{run1.ID, run2.ID},
+		},
+		{
+			name:      "second page",
+			requester: admin,
+			options:   app.PlaybookRunFilterOptions{TeamID: teamID, Sort: app.SortByCreateAt, Direction: app.DirectionAsc, Page: 1, PerPage: 2},
+			expected:  []string{run3.ID, run4.ID},
+		},
+		{
+			name:      "page past the end",
+			requester: admin,
+			options:   app.PlaybookRunFilterOptions{TeamID: teamID, Sort: app.SortByCreateAt, Direction: app.DirectionAsc, Page: 5, PerPage: 2},
+			expected:  []string{},
+		},
+	}
+
+	byID := map[string]*app.PlaybookRun{}
+	for _, r := range []*app.PlaybookRun{run1, run2, run3, run4, run5, run6} {
+		byID[r.ID] = r
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			summaries, err := playbookRunStore.GetPlaybookRunsSummaries(tc.requester, tc.options)
+			require.NoError(t, err)
+
+			full, err := playbookRunStore.GetPlaybookRuns(tc.requester, tc.options)
+			require.NoError(t, err)
+
+			summaryIDs := make([]string, 0, len(summaries))
+			for _, s := range summaries {
+				summaryIDs = append(summaryIDs, s.ID)
+				require.Equal(t, byID[s.ID].Name, s.Name)
+				require.Equal(t, byID[s.ID].TeamID, s.TeamID)
+				require.Equal(t, byID[s.ID].ChannelID, s.ChannelID)
+			}
+			fullIDs := make([]string, 0, len(full.Items))
+			for _, r := range full.Items {
+				fullIDs = append(fullIDs, r.ID)
+			}
+
+			require.Equal(t, fullIDs, summaryIDs, "must match GetPlaybookRuns")
+			if tc.expected != nil {
+				require.Equal(t, tc.expected, summaryIDs)
+			}
+		})
+	}
+
+	t.Run("unsupported sort is rejected", func(t *testing.T) {
+		_, err := playbookRunStore.GetPlaybookRunsSummaries(admin, app.PlaybookRunFilterOptions{Sort: "bogus", PerPage: 10})
+		require.Error(t, err)
+	})
+}
