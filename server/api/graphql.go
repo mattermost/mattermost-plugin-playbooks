@@ -289,7 +289,7 @@ func graphiQL(c *Context, w http.ResponseWriter, r *http.Request) {
 func safeExec(schema *graphql.Schema, ctx context.Context, query, operationName string, variables map[string]interface{}, logger logrus.FieldLogger) (response *graphql.Response) {
 	defer func() {
 		if r := recover(); r != nil {
-			logger.WithField("operation", operationName).WithField("panic", fmt.Sprint(r)).Warn("Recovered panic while processing graphql document")
+			logger.WithField("operation", operationName).WithField("panic_type", fmt.Sprintf("%T", r)).Warn("Recovered panic while processing graphql document")
 			response = &graphql.Response{Errors: []*graphql_errors.QueryError{{
 				Message: "Error while executing your request",
 				Rule:    "InternalError",

@@ -72,7 +72,7 @@ func recoverPanics(next http.Handler) http.Handler {
 				if rec == http.ErrAbortHandler { //nolint:errorlint
 					panic(rec)
 				}
-				HandleErrorWithCode(logrus.WithField("url", r.URL.Path), w, http.StatusInternalServerError, "Internal server error", fmt.Errorf("panic: %v", rec))
+				HandleErrorWithCode(logrus.WithField("url", r.URL.Path), w, http.StatusInternalServerError, "Internal server error", fmt.Errorf("panic of type %T", rec))
 			}
 		}()
 		next.ServeHTTP(w, r)
