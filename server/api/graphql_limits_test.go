@@ -349,11 +349,12 @@ func TestStripTypenameKeys(t *testing.T) {
 			},
 		},
 	}
-	stripTypenameKeys(vars)
-	stripTypenameKeys(nil)
+	vars["__typename"] = "playbook-id" // a variable that happens to be named __typename
+	stripVariableTypenames(vars)
+	stripVariableTypenames(nil)
 
 	item := vars["updates"].(map[string]interface{})["checklists"].([]interface{})[0].(map[string]interface{})
-	assert.NotContains(t, vars, "__typename")
+	assert.Equal(t, "playbook-id", vars["__typename"])
 	assert.NotContains(t, item, "__typename")
 	assert.Equal(t, "t", item["title"])
 	assert.NotContains(t, item["items"].([]interface{})[0], "__typename")

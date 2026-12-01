@@ -190,7 +190,7 @@ func (h *GraphQLHandler) graphQL(c *Context, w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	stripTypenameKeys(params.Variables)
+	stripVariableTypenames(params.Variables)
 
 	// dataloaders
 	favoritesLoader := dataloader.NewBatchedLoader(graphQLFavoritesLoader[bool], dataloader.WithBatchCapacity[favoriteInfo, bool](loaderBatchCapacity))
@@ -296,7 +296,15 @@ func graphiQL(c *Context, w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(GraphiqlPage)
 }
 
-// stripTypenameKeys removes Apollo's __typename keys from variables in place. graphql-go rejects
+// stripVariableTypenames cleans every variable's value while keeping the variable names intact,
+// so a variable that happens to be named __typename keeps its binding.
+func stripVariableTypenames(variables map[string]interface{}) {
+	for _, value := range variables {
+		stripTypenameKeys(value)
+	}
+}
+
+// stripTypenameKeys removes Apollo's __typename keys from variable values in place. graphql-go rejects
 // unknown input fields, and the webapp echoes __typename back in checklist inputs.
 func stripTypenameKeys(v interface{}) {
 	switch t := v.(type) {
