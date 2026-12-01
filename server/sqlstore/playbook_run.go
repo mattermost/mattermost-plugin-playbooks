@@ -1108,10 +1108,13 @@ func (s *playbookRunStore) buildPermissionsExpr(info app.RequesterInfo) sq.Sqliz
 		return nil
 	}
 
-	participantExpr := sq.Expr(`i.ID IN (
-			SELECT rp.IncidentID
+	// Kept as a per-run primary key probe: as an IN set it stops being hashed once a user
+	// participates in a very large number of runs, and then scans the whole set per run.
+	participantExpr := sq.Expr(`EXISTS (
+			SELECT 1
 				FROM IR_Run_Participants AS rp
-				WHERE rp.UserId = ?
+				WHERE rp.IncidentID = i.ID
+				  AND rp.UserId = ?
 				  AND rp.IsParticipant = true
 		)`, info.UserID)
 
