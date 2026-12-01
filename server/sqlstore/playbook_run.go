@@ -1136,11 +1136,18 @@ func (s *playbookRunStore) buildPermissionsExpr(info app.RequesterInfo) sq.Sqliz
 				SELECT PlaybookID FROM IR_PlaybookMember WHERE MemberID = ?
 			)
 		)`, info.UserID),
+		// Restricted to channels hosting a checklist so the set stays small (and hashed) even
+		// for accounts that belong to a very large number of channels.
 		sq.Expr(`(
 			(i.RunType = ? AND (i.PlaybookID = '' OR i.PlaybookID IS NULL)) AND i.ChannelID IN (
-				SELECT cm.ChannelId FROM ChannelMembers AS cm WHERE cm.UserId = ?
+				SELECT cm.ChannelId
+					FROM ChannelMembers AS cm
+					JOIN IR_Incident AS ci ON ci.ChannelID = cm.ChannelId
+					WHERE cm.UserId = ?
+					  AND ci.RunType = ?
+					  AND (ci.PlaybookID = '' OR ci.PlaybookID IS NULL)
 			)
-		)`, app.RunTypeChannelChecklist, info.UserID),
+		)`, app.RunTypeChannelChecklist, info.UserID, app.RunTypeChannelChecklist),
 	}
 }
 
