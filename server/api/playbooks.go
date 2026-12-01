@@ -964,7 +964,7 @@ func (h *PlaybookHandler) getTopPlaybooksForUser(c *Context, w http.ResponseWrit
 
 	page, perPage, err := parseInsightsPaginationParams(params)
 	if err != nil {
-		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "invalid page or per_page parameter", err)
+		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, errInvalidInsightsPagination, err)
 		return
 	}
 
@@ -1010,7 +1010,7 @@ func (h *PlaybookHandler) getTopPlaybooksForTeam(c *Context, w http.ResponseWrit
 	}
 	page, perPage, err := parseInsightsPaginationParams(params)
 	if err != nil {
-		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "invalid page or per_page parameter", err)
+		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, errInvalidInsightsPagination, err)
 		return
 	}
 
@@ -1040,6 +1040,9 @@ func (h *PlaybookHandler) getTopPlaybooksForTeam(c *Context, w http.ResponseWrit
 	}
 	ReturnJSON(w, &topPlaybooks, http.StatusOK)
 }
+
+// errInvalidInsightsPagination is the public message returned for bad insights pagination values.
+const errInvalidInsightsPagination = "invalid page or per_page parameter"
 
 // parseInsightsPaginationParams parses the page and per_page query parameters of the
 // insights endpoints. Both are required and must be non-negative; per_page is capped at

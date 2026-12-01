@@ -59,6 +59,7 @@ func TestTopPlaybooksInsightsPagination(t *testing.T) {
 
 				if tc.expectedStatus != http.StatusOK {
 					require.Error(t, err)
+					assert.NotContains(t, err.Error(), "strconv")
 					return
 				}
 				require.NoError(t, err)
