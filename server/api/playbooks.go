@@ -964,7 +964,7 @@ func (h *PlaybookHandler) getTopPlaybooksForUser(c *Context, w http.ResponseWrit
 
 	page, perPage, err := parseInsightsPaginationParams(params)
 	if err != nil {
-		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, err.Error(), err)
+		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "invalid page or per_page parameter", err)
 		return
 	}
 
@@ -1010,7 +1010,7 @@ func (h *PlaybookHandler) getTopPlaybooksForTeam(c *Context, w http.ResponseWrit
 	}
 	page, perPage, err := parseInsightsPaginationParams(params)
 	if err != nil {
-		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, err.Error(), err)
+		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "invalid page or per_page parameter", err)
 		return
 	}
 

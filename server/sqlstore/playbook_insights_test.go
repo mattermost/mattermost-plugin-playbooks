@@ -4,6 +4,7 @@
 package sqlstore
 
 import (
+	"fmt"
 	"math"
 	"testing"
 
@@ -67,7 +68,9 @@ func TestInsightsQueryBuilderPagination(t *testing.T) {
 		{name: "per_page -2 is clamped", page: 3, perPage: -2, expected: "LIMIT 1 OFFSET 0"},
 		{name: "negative page is clamped", page: -5, perPage: 10, expected: "LIMIT 11 OFFSET 0"},
 		{name: "min int values are clamped", page: math.MinInt, perPage: math.MinInt, expected: "LIMIT 1 OFFSET 0"},
-		{name: "overflowing offset is saturated", page: math.MaxInt, perPage: 10, expected: "LIMIT 11 OFFSET 9223372036854775807"},
+		{name: "largest non-overflowing offset", page: math.MaxInt / 10, perPage: 10, expected: fmt.Sprintf("LIMIT 11 OFFSET %d", (math.MaxInt/10)*10)},
+		{name: "first overflowing offset is saturated", page: math.MaxInt/10 + 1, perPage: 10, expected: fmt.Sprintf("LIMIT 11 OFFSET %d", math.MaxInt)},
+		{name: "max page is saturated", page: math.MaxInt, perPage: 10, expected: fmt.Sprintf("LIMIT 11 OFFSET %d", math.MaxInt)},
 	}
 
 	for _, queryType := range []string{insightsQueryTypeTeam, insightsQueryTypeUser} {
