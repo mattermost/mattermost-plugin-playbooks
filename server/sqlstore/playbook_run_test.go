@@ -2421,3 +2421,288 @@ func TestGetPlaybookRunsSummaries(t *testing.T) {
 		require.Error(t, err)
 	})
 }
+
+// legacyPermissionsExpr is a verbatim copy of the correlated permission expression used before it
+// was rewritten into uncorrelated IN (...) form. It is the reference the new one must match.
+func legacyPermissionsExpr(info app.RequesterInfo) sq.Sqlizer {
+	if info.IsAdmin {
+		return nil
+	}
+
+	if info.IsGuest {
+		return sq.Expr(`
+			  EXISTS(SELECT 1
+						 FROM IR_Run_Participants as rp
+						 WHERE rp.IncidentID = i.ID
+						   AND rp.UserId = ?
+						   AND rp.IsParticipant = true
+					   )
+		`, info.UserID)
+	}
+
+	return sq.Expr(`
+        ((
+			EXISTS (
+                    SELECT 1
+						FROM IR_Run_Participants as rp
+						WHERE rp.IncidentID = i.ID
+						  AND rp.UserId = ?
+						  AND rp.IsParticipant = true
+					  )
+			) OR (
+				(i.PlaybookID != '' AND i.PlaybookID IS NOT NULL) AND (
+					(SELECT Public
+						FROM IR_Playbook
+						WHERE ID = i.PlaybookID)
+					  OR EXISTS(
+							SELECT 1
+								FROM IR_PlaybookMember
+								WHERE PlaybookID = i.PlaybookID
+								  AND MemberID = ?)
+				)
+			) OR (
+				(i.RunType = ? AND (i.PlaybookID = '' OR i.PlaybookID IS NULL)) AND
+				EXISTS(
+					SELECT 1
+					FROM ChannelMembers as cm
+					WHERE cm.ChannelId = i.ChannelID
+					  AND cm.UserId = ?
+				)
+		))`, info.UserID, info.UserID, app.RunTypeChannelChecklist, info.UserID)
+}
+
+func TestRunPermissionFilterMatchesLegacyBehavior(t *testing.T) {
+	db := setupTestDB(t)
+	store := setupSQLStore(t, db)
+	playbookStore := setupPlaybookStore(t, db)
+	playbookRunStore := setupPlaybookRunStore(t, db)
+	setupChannelsTable(t, db)
+	setupChannelMembersTable(t, db)
+	setupPostsTable(t, db)
+	setupTeamMembersTable(t, db)
+
+	teamID := model.NewId()
+	otherTeamID := model.NewId()
+	createTeams(t, store, []model.Team{{Id: teamID, Name: "team-a"}, {Id: otherTeamID, Name: "team-b"}})
+
+	alice := userInfo{ID: model.NewId(), Name: "alice"}
+	bob := userInfo{ID: model.NewId(), Name: "bob"}
+	guest := userInfo{ID: model.NewId(), Name: "guest"}
+	admin := userInfo{ID: model.NewId(), Name: "admin"}
+	removed := userInfo{ID: model.NewId(), Name: "removed"}
+	addUsers(t, store, []userInfo{alice, bob, guest, admin, removed})
+	addUsersToTeam(t, store, []userInfo{alice, bob, guest, admin, removed}, teamID)
+	addUsersToTeam(t, store, []userInfo{bob}, otherTeamID)
+	_, err := store.execBuilder(store.db, sq.Update("TeamMembers").Set("DeleteAt", 1).Where(sq.Eq{"UserId": removed.ID}))
+	require.NoError(t, err)
+
+	createPlaybook := func(b *PlaybookBuilder) string {
+		id, err := playbookStore.Create(b.ToPlaybook())
+		require.NoError(t, err)
+		return id
+	}
+	publicPB := createPlaybook(NewPBBuilder().WithTitle("public").WithTeamID(teamID).WithCreatePublicPlaybook(true).WithMembers([]userInfo{bob}))
+	memberPB := createPlaybook(NewPBBuilder().WithTitle("private member").WithTeamID(teamID).WithMembers([]userInfo{alice, guest}))
+	otherPB := createPlaybook(NewPBBuilder().WithTitle("private other").WithTeamID(teamID).WithMembers([]userInfo{bob}))
+
+	now := model.GetMillis()
+	n := int64(0)
+	create := func(runTeamID, playbookID, runType string) *app.PlaybookRun {
+		n++
+		run, err := playbookRunStore.CreatePlaybookRun(NewBuilder(t).WithTeamID(runTeamID).WithPlaybookID(playbookID).WithName(fmt.Sprintf("run %d", n)).WithCreateAt(now + n).ToPlaybookRun())
+		require.NoError(t, err)
+		createPlaybookRunChannel(t, store, run)
+		if runType != app.RunTypePlaybook {
+			_, err = store.execBuilder(store.db, sq.Update("IR_Incident").Set("RunType", runType).Where(sq.Eq{"ID": run.ID}))
+			require.NoError(t, err)
+		}
+		return run
+	}
+
+	participantRun := create(teamID, otherPB, app.RunTypePlaybook)
+	followerOnlyRun := create(teamID, otherPB, app.RunTypePlaybook)
+	publicRun := create(teamID, publicPB, app.RunTypePlaybook)
+	memberRun := create(teamID, memberPB, app.RunTypePlaybook)
+	privateOtherRun := create(teamID, otherPB, app.RunTypePlaybook)
+	checklistMemberRun := create(teamID, "", app.RunTypeChannelChecklist)
+	checklistNonMemberRun := create(teamID, "", app.RunTypeChannelChecklist)
+	noPlaybookRun := create(teamID, "", app.RunTypePlaybook)
+	otherTeamPublicRun := create(otherTeamID, publicPB, app.RunTypePlaybook)
+	otherTeamParticipantRun := create(otherTeamID, otherPB, app.RunTypePlaybook)
+	orphanRun := create(teamID, model.NewId(), app.RunTypePlaybook)
+
+	addUsersToRuns(t, store, []userInfo{alice, guest, removed, bob}, []string{participantRun.ID})
+	addUsersToRuns(t, store, []userInfo{bob}, []string{privateOtherRun.ID})
+	addUsersToRuns(t, store, []userInfo{alice}, []string{otherTeamParticipantRun.ID})
+	require.NoError(t, playbookRunStore.Follow(followerOnlyRun.ID, alice.ID))
+	addUsersToChannels(t, store, []userInfo{alice, guest}, []string{checklistMemberRun.ChannelID, noPlaybookRun.ChannelID})
+	addUsersToChannels(t, store, []userInfo{bob}, []string{checklistNonMemberRun.ChannelID})
+
+	ids := func(runs ...*app.PlaybookRun) []string {
+		out := make([]string, 0, len(runs))
+		for _, r := range runs {
+			out = append(out, r.ID)
+		}
+		return out
+	}
+
+	referenceIDs := func(info app.RequesterInfo, options app.PlaybookRunFilterOptions) []string {
+		query := store.builder.
+			Select("i.ID").
+			From("IR_Incident AS i").
+			Where(legacyPermissionsExpr(info)).
+			Where(buildTeamLimitExpr(info, options.TeamID, tableAliasIncident)).
+			OrderBy("i.CreateAt ASC")
+		if options.ParticipantID != "" {
+			query = query.Where(sq.Expr(`EXISTS(SELECT 1 FROM IR_Run_Participants AS p WHERE p.IncidentID = i.ID AND p.IsParticipant = true AND p.UserID = ?)`, strings.ToLower(options.ParticipantID)))
+		}
+		out := []string{}
+		require.NoError(t, store.selectBuilder(store.db, &out, query))
+		return out
+	}
+
+	aliceInfo := app.RequesterInfo{UserID: alice.ID}
+	guestInfo := app.RequesterInfo{UserID: guest.ID, IsGuest: true}
+	testCases := []struct {
+		name      string
+		requester app.RequesterInfo
+		options   app.PlaybookRunFilterOptions
+		expected  []string // nil means only the reference comparison applies
+	}{
+		{
+			name:      "regular user sees participant, public, member and channel checklist runs",
+			requester: aliceInfo,
+			options:   app.PlaybookRunFilterOptions{TeamID: teamID},
+			expected:  ids(participantRun, publicRun, memberRun, checklistMemberRun),
+		},
+		{
+			name:      "regular user without team filter is limited to their teams",
+			requester: aliceInfo,
+			options:   app.PlaybookRunFilterOptions{},
+			expected:  ids(participantRun, publicRun, memberRun, checklistMemberRun),
+		},
+		{
+			name:      "participant filter equal to requester",
+			requester: aliceInfo,
+			options:   app.PlaybookRunFilterOptions{TeamID: teamID, ParticipantID: alice.ID},
+			expected:  ids(participantRun),
+		},
+		{
+			name:      "participant filter equal to requester ignoring case",
+			requester: aliceInfo,
+			options:   app.PlaybookRunFilterOptions{TeamID: teamID, ParticipantID: strings.ToUpper(alice.ID)},
+			expected:  ids(participantRun),
+		},
+		{
+			name:      "participant filter for another user still applies permissions",
+			requester: aliceInfo,
+			options:   app.PlaybookRunFilterOptions{TeamID: teamID, ParticipantID: bob.ID},
+			expected:  ids(participantRun),
+		},
+		{
+			name:      "participant filter equal to requester still enforces team membership",
+			requester: aliceInfo,
+			options:   app.PlaybookRunFilterOptions{ParticipantID: alice.ID},
+			expected:  ids(participantRun),
+		},
+		{
+			name:      "participant filter equal to requester on a team they are not in",
+			requester: aliceInfo,
+			options:   app.PlaybookRunFilterOptions{TeamID: otherTeamID, ParticipantID: alice.ID},
+			expected:  []string{},
+		},
+		{
+			name:      "guest sees only participated runs",
+			requester: guestInfo,
+			options:   app.PlaybookRunFilterOptions{TeamID: teamID},
+			expected:  ids(participantRun),
+		},
+		{
+			name:      "guest filtering on another participant",
+			requester: guestInfo,
+			options:   app.PlaybookRunFilterOptions{TeamID: teamID, ParticipantID: bob.ID},
+			expected:  ids(participantRun),
+		},
+		{
+			name:      "guest filtering on themselves",
+			requester: guestInfo,
+			options:   app.PlaybookRunFilterOptions{TeamID: teamID, ParticipantID: guest.ID},
+			expected:  ids(participantRun),
+		},
+		{
+			name:      "admin sees every run of the team",
+			requester: app.RequesterInfo{UserID: admin.ID, IsAdmin: true},
+			options:   app.PlaybookRunFilterOptions{TeamID: teamID},
+			expected:  ids(participantRun, followerOnlyRun, publicRun, memberRun, privateOtherRun, checklistMemberRun, checklistNonMemberRun, noPlaybookRun, orphanRun),
+		},
+		{
+			name:      "user removed from the team",
+			requester: app.RequesterInfo{UserID: removed.ID},
+			options:   app.PlaybookRunFilterOptions{TeamID: teamID},
+			expected:  []string{},
+		},
+		{
+			name:      "user removed from the team filtering on themselves",
+			requester: app.RequesterInfo{UserID: removed.ID},
+			options:   app.PlaybookRunFilterOptions{TeamID: teamID, ParticipantID: removed.ID},
+			expected:  []string{},
+		},
+		{
+			name:      "user of another team",
+			requester: app.RequesterInfo{UserID: bob.ID},
+			options:   app.PlaybookRunFilterOptions{TeamID: otherTeamID},
+			expected:  ids(otherTeamPublicRun, otherTeamParticipantRun),
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			options := tc.options
+			options.Sort = app.SortByCreateAt
+			options.Direction = app.DirectionAsc
+			options.PerPage = 100
+
+			want := referenceIDs(tc.requester, options)
+			if tc.expected != nil {
+				require.Equal(t, tc.expected, want, "reference expectation")
+			}
+
+			full, err := playbookRunStore.GetPlaybookRuns(tc.requester, options)
+			require.NoError(t, err)
+			got := make([]string, 0, len(full.Items))
+			for _, r := range full.Items {
+				got = append(got, r.ID)
+			}
+			require.Equal(t, want, got)
+			require.Equal(t, len(want), full.TotalCount)
+
+			summaries, err := playbookRunStore.GetPlaybookRunsSummaries(tc.requester, options)
+			require.NoError(t, err)
+			gotSummaries := make([]string, 0, len(summaries))
+			for _, s := range summaries {
+				gotSummaries = append(gotSummaries, s.ID)
+			}
+			require.Equal(t, want, gotSummaries)
+		})
+	}
+
+	t.Run("GetPlaybookRunIDsForUser matches the legacy expression", func(t *testing.T) {
+		for _, u := range []userInfo{alice, bob, guest, removed} {
+			info := app.RequesterInfo{UserID: u.ID}
+			query := store.builder.
+				Select("i.ID").
+				From("IR_Incident AS i").
+				Join("IR_Run_Participants AS p ON p.IncidentID = i.ID").
+				Where(sq.Or{sq.Eq{"p.IsParticipant": true}, sq.Eq{"p.IsFollower": true}}).
+				Where(sq.Eq{"p.UserID": u.ID}).
+				Where(buildTeamLimitExpr(info, "", tableAliasIncident)).
+				Where(legacyPermissionsExpr(info))
+			var want []string
+			require.NoError(t, store.selectBuilder(store.db, &want, query))
+
+			got, err := playbookRunStore.GetPlaybookRunIDsForUser(u.ID)
+			require.NoError(t, err)
+			require.ElementsMatch(t, want, got, u.Name)
+		}
+	})
+}

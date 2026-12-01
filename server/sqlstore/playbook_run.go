@@ -298,9 +298,11 @@ func NewPlaybookRunStore(pluginAPI PluginAPIClient, sqlStore *SQLStore) app.Play
 // applyPlaybookRunFilters adds the permission, team limit and filter conditions shared by every
 // query that lists runs from "IR_Incident AS i".
 func (s *playbookRunStore) applyPlaybookRunFilters(query sq.SelectBuilder, requesterInfo app.RequesterInfo, options app.PlaybookRunFilterOptions) sq.SelectBuilder {
-	query = query.
-		Where(s.buildPermissionsExpr(requesterInfo)).
-		Where(buildTeamLimitExpr(requesterInfo, options.TeamID, tableAliasIncident))
+	// Filtering to the requester as participant already implies the participant permission path.
+	if options.ParticipantID == "" || strings.ToLower(options.ParticipantID) != requesterInfo.UserID {
+		query = query.Where(s.buildPermissionsExpr(requesterInfo))
+	}
+	query = query.Where(buildTeamLimitExpr(requesterInfo, options.TeamID, tableAliasIncident))
 
 	if len(options.Statuses) != 0 {
 		query = query.Where(sq.Eq{"i.CurrentStatus": options.Statuses})
@@ -1097,53 +1099,37 @@ func (s *playbookRunStore) buildPermissionsExpr(info app.RequesterInfo) sq.Sqliz
 		return nil
 	}
 
+	participantExpr := sq.Expr(`i.ID IN (
+			SELECT rp.IncidentID
+				FROM IR_Run_Participants AS rp
+				WHERE rp.UserId = ?
+				  AND rp.IsParticipant = true
+		)`, info.UserID)
+
 	// Guests must be participants
 	if info.IsGuest {
-		return sq.Expr(`
-			  EXISTS(SELECT 1
-						 FROM IR_Run_Participants as rp
-						 WHERE rp.IncidentID = i.ID
-						   AND rp.UserId = ?
-						   AND rp.IsParticipant = true
-					   )
-		`, info.UserID)
+		return participantExpr
 	}
 
 	// 1. Is the user a participant of the run?
 	// 2. Is the playbook open to everyone on the team, or is the user a member of the playbook?
 	//    If so, they have permission to view the run.
 	// 3. For channelChecklists (runs without a playbook), is the user a member of the channel?
-	return sq.Expr(`
-        ((
-			EXISTS (
-                    SELECT 1
-						FROM IR_Run_Participants as rp
-						WHERE rp.IncidentID = i.ID
-						  AND rp.UserId = ?
-						  AND rp.IsParticipant = true
-					  )
-			) OR (
-				-- Playbook-based runs: check playbook permissions
-				(i.PlaybookID != '' AND i.PlaybookID IS NOT NULL) AND (
-					(SELECT Public
-						FROM IR_Playbook
-						WHERE ID = i.PlaybookID)
-					  OR EXISTS(
-							SELECT 1
-								FROM IR_PlaybookMember
-								WHERE PlaybookID = i.PlaybookID
-								  AND MemberID = ?)
-				)
-			) OR (
-				-- channelChecklists: check channel membership
-				(i.RunType = ? AND (i.PlaybookID = '' OR i.PlaybookID IS NULL)) AND
-				EXISTS(
-					SELECT 1
-					FROM ChannelMembers as cm
-					WHERE cm.ChannelId = i.ChannelID
-					  AND cm.UserId = ?
-				)
-		))`, info.UserID, info.UserID, app.RunTypeChannelChecklist, info.UserID)
+	return sq.Or{
+		participantExpr,
+		sq.Expr(`(
+			(i.PlaybookID != '' AND i.PlaybookID IS NOT NULL) AND i.PlaybookID IN (
+				SELECT ID FROM IR_Playbook WHERE Public
+				UNION
+				SELECT PlaybookID FROM IR_PlaybookMember WHERE MemberID = ?
+			)
+		)`, info.UserID),
+		sq.Expr(`(
+			(i.RunType = ? AND (i.PlaybookID = '' OR i.PlaybookID IS NULL)) AND i.ChannelID IN (
+				SELECT cm.ChannelId FROM ChannelMembers AS cm WHERE cm.UserId = ?
+			)
+		)`, app.RunTypeChannelChecklist, info.UserID),
+	}
 }
 
 // Table alias constants - these are the only allowed values for buildTeamLimitExpr
