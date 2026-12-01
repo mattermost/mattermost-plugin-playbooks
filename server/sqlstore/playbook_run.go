@@ -404,9 +404,18 @@ func (s *playbookRunStore) GetPlaybookRunsSummaries(requesterInfo app.RequesterI
 		return nil, errors.Wrap(err, "failed to apply sort options")
 	}
 
-	summaries := []app.PlaybookRunSummary{}
-	if err := s.store.selectBuilder(s.store.db, &summaries, query); err != nil {
+	// Metric sorts add a Metric column to the result, so it needs somewhere to land.
+	var rows []struct {
+		app.PlaybookRunSummary
+		Metric null.Int
+	}
+	if err := s.store.selectBuilder(s.store.db, &rows, query); err != nil {
 		return nil, errors.Wrap(err, "failed to query for playbook run summaries")
+	}
+
+	summaries := make([]app.PlaybookRunSummary, 0, len(rows))
+	for _, row := range rows {
+		summaries = append(summaries, row.PlaybookRunSummary)
 	}
 
 	return summaries, nil

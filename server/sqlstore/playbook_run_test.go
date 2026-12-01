@@ -2338,7 +2338,7 @@ func TestGetPlaybookRunsSummaries(t *testing.T) {
 		{
 			name:      "started since",
 			requester: admin,
-			options:   app.PlaybookRunFilterOptions{TeamID: teamID, StartedGTE: now + 3, Sort: app.SortByCreateAt, Direction: app.DirectionAsc, PerPage: 100},
+			options:   app.PlaybookRunFilterOptions{TeamID: teamID, StartedGTE: now + 3, StartedLT: now + 7, Sort: app.SortByCreateAt, Direction: app.DirectionAsc, PerPage: 100},
 			expected:  []string{run3.ID, run4.ID, run6.ID},
 		},
 		{
@@ -2419,6 +2419,29 @@ func TestGetPlaybookRunsSummaries(t *testing.T) {
 	t.Run("unsupported sort is rejected", func(t *testing.T) {
 		_, err := playbookRunStore.GetPlaybookRunsSummaries(admin, app.PlaybookRunFilterOptions{Sort: "bogus", PerPage: 10})
 		require.Error(t, err)
+	})
+
+	t.Run("metric sort", func(t *testing.T) {
+		playbookID := model.NewId()
+		_, err := store.execBuilder(store.db, sq.Update("IR_Incident").Set("PlaybookID", playbookID).Where(sq.Eq{"ID": []string{run1.ID, run2.ID}}))
+		require.NoError(t, err)
+		options := app.PlaybookRunFilterOptions{PlaybookID: playbookID, Sort: app.SortByMetric0, Direction: app.DirectionAsc, PerPage: 100}
+
+		summaries, err := playbookRunStore.GetPlaybookRunsSummaries(admin, options)
+		require.NoError(t, err)
+		full, err := playbookRunStore.GetPlaybookRuns(admin, options)
+		require.NoError(t, err)
+
+		summaryIDs := make([]string, 0, len(summaries))
+		for _, s := range summaries {
+			summaryIDs = append(summaryIDs, s.ID)
+		}
+		fullIDs := make([]string, 0, len(full.Items))
+		for _, r := range full.Items {
+			fullIDs = append(fullIDs, r.ID)
+		}
+		require.NotEmpty(t, summaryIDs)
+		require.ElementsMatch(t, fullIDs, summaryIDs)
 	})
 }
 
