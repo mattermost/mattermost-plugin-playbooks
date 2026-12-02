@@ -53,15 +53,21 @@ type FormatFunc func(field *PropertyField, raw json.RawMessage) (string, bool)
 type ResolveOptions struct {
 	Fields       []PropertyField
 	Values       map[string]json.RawMessage
-	SystemTokens map[string]string // Pre-resolved built-in tokens (SEQ, OWNER, CREATOR); take precedence over field names.
+	SystemTokens map[string]string // Pre-resolved built-in tokens (SEQ, OWNER, CREATOR, RUN_DATE); fields with the same name take precedence.
 	FormatFunc   FormatFunc        // Nil uses DefaultFormatPropertyValue.
 }
 
 // systemTokens are the built-in token names always valid in templates (even without property fields).
-// These names are reserved as property field names — enforced by validateReservedFieldName.
-// SEQ: sequential run number; OWNER: run owner display name; CREATOR: run creator display name.
+// These names are reserved as property field names — enforced by validateReservedFieldName when a
+// field is created or renamed. Fields that already had a reserved name are grandfathered and
+// take precedence over the token in ResolveTemplate.
+// SEQ: sequential run number; OWNER: run owner display name; CREATOR: run creator display name;
+// RUN_DATE: run creation date (YYYY-MM-DD) in the creator's timezone.
 // PROPERTY_USER: reserved assignee type name.
-var systemTokens = []string{"SEQ", "OWNER", "CREATOR", "PROPERTY_USER"}
+var systemTokens = []string{"SEQ", "OWNER", "CREATOR", "RUN_DATE", "PROPERTY_USER"}
+
+// runDateFormat is the layout for {RUN_DATE}; it matches how Date property fields are formatted.
+const runDateFormat = "2006-01-02"
 
 // isSystemToken checks if a name matches a built-in system token (case-insensitive).
 func isSystemToken(name string) bool {
@@ -74,7 +80,7 @@ func isSystemToken(name string) bool {
 }
 
 // validateReservedFieldName rejects field names that would conflict with built-in
-// template placeholders or assignee types. Reserved: SEQ, OWNER, CREATOR, PROPERTY_USER (case-insensitive).
+// template placeholders or assignee types. Reserved: SEQ, OWNER, CREATOR, RUN_DATE, PROPERTY_USER (case-insensitive).
 func validateReservedFieldName(name string) error {
 	name = strings.TrimSpace(name)
 	if isSystemToken(name) {
@@ -84,7 +90,8 @@ func validateReservedFieldName(name string) error {
 }
 
 // ResolveTemplate substitutes {TokenName} placeholders in a template string.
-// System tokens (opts.SystemTokens) are resolved first; unknown tokens are returned in unresolved.
+// Property fields take precedence over system tokens (opts.SystemTokens) with the same name, so a
+// field created before its name became reserved keeps working. Unknown tokens are returned in unresolved.
 func ResolveTemplate(template string, opts ResolveOptions) (string, []string) {
 	if template == "" {
 		return "", nil
@@ -118,16 +125,6 @@ func ResolveTemplate(template string, opts ResolveOptions) (string, []string) {
 		name := strings.TrimSpace(match[1 : len(match)-1])
 		nameLower := strings.ToLower(name)
 
-		// System tokens take precedence (case-insensitive lookup).
-		if val, ok := sysTokens[nameLower]; ok {
-			if val == "" {
-				unresolved = append(unresolved, name)
-				return match
-			}
-			return val
-		}
-
-		// Look up field by name (case-insensitive)
 		if idx, ok := fieldByName[nameLower]; ok {
 			if opts.Values == nil {
 				unresolved = append(unresolved, name)
@@ -144,6 +141,14 @@ func ResolveTemplate(template string, opts ResolveOptions) (string, []string) {
 				return match
 			}
 			return formatted
+		}
+
+		if val, ok := sysTokens[nameLower]; ok {
+			if val == "" {
+				unresolved = append(unresolved, name)
+				return match
+			}
+			return val
 		}
 
 		unresolved = append(unresolved, name)

@@ -219,17 +219,36 @@ func TestResolveTemplate(t *testing.T) {
 		require.Nil(t, unresolved)
 	})
 
-	t.Run("system token takes precedence over field with same name", func(t *testing.T) {
-		f := textField("fid1", "SEQ")
-		result, unresolved := ResolveTemplate("{SEQ}", ResolveOptions{
+	t.Run("RUN_DATE token resolved case-insensitively", func(t *testing.T) {
+		result, unresolved := ResolveTemplate("{SEQ} - {run_date}", ResolveOptions{
+			SystemTokens: map[string]string{"SEQ": "INC-00042", "RUN_DATE": "2026-12-02"},
+		})
+		require.Equal(t, "INC-00042 - 2026-12-02", result)
+		require.Nil(t, unresolved)
+	})
+
+	t.Run("field takes precedence over system token with same name", func(t *testing.T) {
+		f := textField("fid1", "Run_Date")
+		result, unresolved := ResolveTemplate("{SEQ} - {RUN_DATE}", ResolveOptions{
 			Fields: []PropertyField{f},
 			Values: map[string]json.RawMessage{
-				"fid1": mustJSON("should-not-appear"),
+				"fid1": mustJSON("from-field"),
 			},
-			SystemTokens: map[string]string{"SEQ": "INC-00099"},
+			SystemTokens: map[string]string{"SEQ": "INC-00099", "RUN_DATE": "2026-12-02"},
 		})
-		require.Equal(t, "INC-00099", result)
+		require.Equal(t, "INC-00099 - from-field", result)
 		require.Nil(t, unresolved)
+	})
+
+	t.Run("shadowing field with no value is unresolved instead of falling back to the token", func(t *testing.T) {
+		f := textField("fid1", "RUN_DATE")
+		result, unresolved := ResolveTemplate("{RUN_DATE}", ResolveOptions{
+			Fields:       []PropertyField{f},
+			Values:       map[string]json.RawMessage{},
+			SystemTokens: map[string]string{"RUN_DATE": "2026-12-02"},
+		})
+		require.Equal(t, "{RUN_DATE}", result)
+		require.Equal(t, []string{"RUN_DATE"}, unresolved)
 	})
 }
 
@@ -260,6 +279,11 @@ func TestValidateTemplate(t *testing.T) {
 
 	t.Run("CREATOR system token is always valid", func(t *testing.T) {
 		require.Nil(t, ValidateTemplate("{CREATOR}", ResolveOptions{}))
+	})
+
+	t.Run("RUN_DATE system token is always valid", func(t *testing.T) {
+		require.Nil(t, ValidateTemplate("{SEQ} - {RUN_DATE}", ResolveOptions{}))
+		require.Nil(t, ValidateTemplate("{run_date}", ResolveOptions{}))
 	})
 
 	t.Run("known field name is valid", func(t *testing.T) {

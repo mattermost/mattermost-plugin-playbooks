@@ -9,8 +9,11 @@ import (
 	"testing"
 
 	"github.com/mattermost/mattermost/server/public/model"
+	"github.com/mattermost/mattermost/server/public/plugin/plugintest"
+	"github.com/mattermost/mattermost/server/public/pluginapi"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )
 
@@ -898,6 +901,96 @@ func TestPropertyService_copyPropertyFieldForPlaybook(t *testing.T) {
 		require.Equal(t, "Feature", targetOptions[1].GetName())
 		require.Equal(t, "Improvement", targetOptions[2].GetName())
 	})
+
+	t.Run("field created before its name was reserved is still copied", func(t *testing.T) {
+		sourceProperty := &model.PropertyField{
+			ID:         model.NewId(),
+			Name:       "RUN_DATE",
+			Type:       model.PropertyFieldTypeText,
+			TargetType: PropertyTargetTypePlaybook,
+			TargetID:   sourcePlaybookID,
+			Attrs: model.StringInterface{
+				PropertyAttrsVisibility: PropertyFieldVisibilityDefault,
+			},
+		}
+
+		targetProperty, err := s.copyPropertyFieldForPlaybook(sourceProperty, targetPlaybookID)
+		require.NoError(t, err)
+		require.Equal(t, "RUN_DATE", targetProperty.Name)
+		require.Equal(t, targetPlaybookID, targetProperty.TargetID)
+	})
+}
+
+func TestPropertyService_copyPropertyFieldForRun_GrandfatheredReservedName(t *testing.T) {
+	s := &propertyService{groupID: "group-id"}
+	playbookProperty := &model.PropertyField{
+		ID:         model.NewId(),
+		Name:       "Run_Date",
+		Type:       model.PropertyFieldTypeText,
+		TargetType: PropertyTargetTypePlaybook,
+		TargetID:   model.NewId(),
+		Attrs: model.StringInterface{
+			PropertyAttrsVisibility: PropertyFieldVisibilityDefault,
+		},
+	}
+	runID := model.NewId()
+
+	runProperty, err := s.copyPropertyFieldForRun(playbookProperty, runID)
+	require.NoError(t, err)
+	require.Equal(t, "Run_Date", runProperty.Name)
+	require.Equal(t, PropertyTargetTypeRun, runProperty.TargetType)
+	require.Equal(t, runID, runProperty.TargetID)
+	require.Equal(t, playbookProperty.ID, runProperty.Attrs[PropertyAttrsParentID])
+}
+
+func TestPropertyService_UpdatePropertyField_ReservedNames(t *testing.T) {
+	const groupID = "group-id"
+	playbookID := model.NewId()
+
+	newService := func(t *testing.T, existing *model.PropertyField) (*propertyService, *plugintest.API) {
+		t.Helper()
+		mockAPI := &plugintest.API{}
+		mockAPI.On("GetPropertyField", groupID, existing.ID).Return(existing, nil)
+		t.Cleanup(func() { mockAPI.AssertExpectations(t) })
+		return &propertyService{api: pluginapi.NewClient(mockAPI, nil), groupID: groupID}, mockAPI
+	}
+	existingField := func(name string) *model.PropertyField {
+		return &model.PropertyField{
+			ID:         model.NewId(),
+			GroupID:    groupID,
+			Name:       name,
+			Type:       model.PropertyFieldTypeText,
+			TargetType: PropertyTargetTypePlaybook,
+			TargetID:   playbookID,
+			Attrs:      model.StringInterface{PropertyAttrsVisibility: PropertyFieldVisibilityDefault},
+		}
+	}
+	update := func(id, name string) PropertyField {
+		return PropertyField{
+			PropertyField: model.PropertyField{ID: id, Name: name, Type: model.PropertyFieldTypeText},
+			Attrs:         Attrs{Visibility: PropertyFieldVisibilityDefault},
+		}
+	}
+
+	t.Run("renaming a field to a reserved name is rejected", func(t *testing.T) {
+		existing := existingField("Zone")
+		s, mockAPI := newService(t, existing)
+
+		_, err := s.UpdatePropertyField(playbookID, update(existing.ID, "run_date"))
+		require.ErrorIs(t, err, ErrReservedPropertyFieldName)
+		mockAPI.AssertNotCalled(t, "UpdatePropertyField", mock.Anything, mock.Anything)
+	})
+
+	t.Run("a field that already has a reserved name can still be edited", func(t *testing.T) {
+		existing := existingField("RUN_DATE")
+		s, mockAPI := newService(t, existing)
+		mockAPI.On("UpdatePropertyField", groupID, mock.AnythingOfType("*model.PropertyField")).
+			Return(func(_ string, f *model.PropertyField) (*model.PropertyField, error) { return f, nil })
+
+		updated, err := s.UpdatePropertyField(playbookID, update(existing.ID, "Run_Date"))
+		require.NoError(t, err)
+		require.Equal(t, "Run_Date", updated.Name)
+	})
 }
 
 func TestValidateReservedFieldName(t *testing.T) {
@@ -942,6 +1035,11 @@ func TestValidateReservedFieldName(t *testing.T) {
 
 	t.Run("rejects property_user (lowercase)", func(t *testing.T) {
 		assert.Error(t, validateReservedFieldName("property_user"))
+	})
+
+	t.Run("rejects RUN_DATE (case-insensitive)", func(t *testing.T) {
+		assert.ErrorIs(t, validateReservedFieldName("RUN_DATE"), ErrReservedPropertyFieldName)
+		assert.ErrorIs(t, validateReservedFieldName("run_date"), ErrReservedPropertyFieldName)
 	})
 
 	t.Run("rejects name with surrounding whitespace", func(t *testing.T) {
