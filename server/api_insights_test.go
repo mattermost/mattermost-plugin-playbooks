@@ -52,7 +52,7 @@ func TestTopPlaybooksInsightsPagination(t *testing.T) {
 		for _, tc := range tests {
 			t.Run(endpointName+"/"+tc.name, func(t *testing.T) {
 				url := fmt.Sprintf("%s&page=%s&per_page=%s", path, tc.page, tc.perPage)
-				resp, err := e.DoPluginAPIRequestWithHeaders(context.Background(), e.ServerClient, http.MethodGet, url, "", nil)
+				resp, err := e.ServerClient.DoAPIRequestWithHeaders(context.Background(), http.MethodGet, e.ServerClient.URL+"/plugins/"+manifest.Id+url, "", nil)
 				require.NotNil(t, resp)
 				defer resp.Body.Close()
 				assert.Equal(t, tc.expectedStatus, resp.StatusCode)
@@ -72,7 +72,7 @@ func TestTopPlaybooksInsightsPagination(t *testing.T) {
 	}
 
 	// The plugin must still be serving requests after all of the above.
-	resp, err := e.DoPluginAPIRequestWithHeaders(context.Background(), e.ServerClient, http.MethodGet, endpoints["user"]+"&page=0&per_page=10", "", nil)
+	resp, err := e.ServerClient.DoAPIRequestWithHeaders(context.Background(), http.MethodGet, e.ServerClient.URL+"/plugins/"+manifest.Id+endpoints["user"]+"&page=0&per_page=10", "", nil)
 	require.NoError(t, err)
 	defer resp.Body.Close()
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
