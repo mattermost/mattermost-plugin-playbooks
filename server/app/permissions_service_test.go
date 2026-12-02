@@ -2004,22 +2004,22 @@ func TestPlaybookEditMembers(t *testing.T) {
 
 	t.Run("non admin-only: plain member with ManageMembers allowed", func(t *testing.T) {
 		f := setup(t)
-		assert.NoError(t, f.svc.PlaybookEditMembers(memberID, makePlaybook(false)))
+		assert.NoError(t, f.svc.PlaybookEditMembers(memberID, makePlaybook(false), "u-other"))
 	})
 
 	t.Run("admin-only: plain member with ManageMembers denied", func(t *testing.T) {
 		f := setup(t)
-		err := f.svc.PlaybookEditMembers(memberID, makePlaybook(true))
+		err := f.svc.PlaybookEditMembers(memberID, makePlaybook(true), "u-other")
 		assert.ErrorIs(t, err, ErrNoPermissions)
 	})
 
 	t.Run("admin-only: playbook admin allowed", func(t *testing.T) {
 		f := setup(t)
-		assert.NoError(t, f.svc.PlaybookEditMembers(adminID, makePlaybook(true)))
+		assert.NoError(t, f.svc.PlaybookEditMembers(adminID, makePlaybook(true), "u-other"))
 	})
 	t.Run("admin-only: system admin allowed", func(t *testing.T) {
 		f := setup(t)
-		assert.NoError(t, f.svc.PlaybookEditMembers(sysadminID, makePlaybook(true)))
+		assert.NoError(t, f.svc.PlaybookEditMembers(sysadminID, makePlaybook(true), "u-other"))
 	})
 
 	t.Run("admin-only: playbook admin without ManageMembers denied", func(t *testing.T) {
@@ -2027,6 +2027,16 @@ func TestPlaybookEditMembers(t *testing.T) {
 		f.denySysadmin(adminID)
 		f.allowTeamView(adminID, teamID)
 		f.api.On("RolesGrantPermission", mock.AnythingOfType("[]string"), model.PermissionPublicPlaybookManageMembers.Id).Return(false)
-		assert.ErrorIs(t, f.svc.PlaybookEditMembers(adminID, makePlaybook(true)), ErrNoPermissions)
+		assert.ErrorIs(t, f.svc.PlaybookEditMembers(adminID, makePlaybook(true), "u-other"), ErrNoPermissions)
+	})
+
+	t.Run("admin-only: plain member acting on themselves allowed", func(t *testing.T) {
+		f := setup(t)
+		assert.NoError(t, f.svc.PlaybookEditMembers(memberID, makePlaybook(true), memberID))
+	})
+
+	t.Run("admin-only: plain member acting on someone else still denied", func(t *testing.T) {
+		f := setup(t)
+		assert.ErrorIs(t, f.svc.PlaybookEditMembers(memberID, makePlaybook(true), adminID), ErrNoPermissions)
 	})
 }

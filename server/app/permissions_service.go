@@ -515,14 +515,15 @@ func (p *PermissionsService) PlaybookManageMembers(userID string, playbook Playb
 	return errors.Wrapf(ErrNoPermissions, "user `%s` does not have permission to manage members for playbook `%s`", userID, playbook.ID)
 }
 
-// PlaybookEditMembers authorizes adding or removing members of a playbook directly (outside a
+// PlaybookEditMembers authorizes adding or removing a member of a playbook directly (outside a
 // playbook update). It requires ManageMembers and, when the playbook is admin-only edit, also
-// requires the caller to pass PlaybookEdit (playbook admin or system admin).
-func (p *PermissionsService) PlaybookEditMembers(userID string, playbook Playbook) error {
+// requires PlaybookEdit (playbook admin or system admin) unless the caller is acting on
+// themselves (e.g. joining a public playbook).
+func (p *PermissionsService) PlaybookEditMembers(userID string, playbook Playbook, targetUserID string) error {
 	if err := p.PlaybookManageMembers(userID, playbook); err != nil {
 		return err
 	}
-	if playbook.AdminOnlyEdit {
+	if playbook.AdminOnlyEdit && userID != targetUserID {
 		return p.PlaybookEdit(userID, playbook)
 	}
 	return nil
