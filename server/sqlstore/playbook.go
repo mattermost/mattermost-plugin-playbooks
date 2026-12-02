@@ -1249,8 +1249,18 @@ func insightsQueryBuilder(p *playbookStore, teamID, userID string, opts *app.Ins
 	default:
 		whereCondition = sq.And{}
 	}
-	offset := opts.Page * opts.PerPage
-	limit := opts.PerPage
+	// Clamp negative values so the uint64 conversions below never wrap around.
+	page := max(opts.Page, 0)
+	limit := max(opts.PerPage, 0)
+	offset := 0
+	if limit > 0 {
+		if page > math.MaxInt/limit {
+			// page*limit would overflow; no rows can exist that far in anyway.
+			offset = math.MaxInt
+		} else {
+			offset = page * limit
+		}
+	}
 	query := p.queryBuilder.
 		Select(
 			"p.ID as PlaybookID",
@@ -1264,7 +1274,7 @@ func insightsQueryBuilder(p *playbookStore, teamID, userID string, opts *app.Ins
 		GroupBy("p.ID").
 		OrderBy("NumRuns desc").
 		Offset(uint64(offset)).
-		Limit(uint64(limit + 1))
+		Limit(uint64(limit) + 1)
 
 	return query
 }
@@ -1273,10 +1283,11 @@ func insightsQueryBuilder(p *playbookStore, teamID, userID string, opts *app.Ins
 // sorted by Runs(score). Returns a PlaybooksInsightsList.
 func GetTopPlaybooksInsightsListWithPagination(playbooks []*app.PlaybookInsight, limit int) *app.PlaybooksInsightsList {
 	// Add pagination support
+	// The query fetches limit+1 rows; an extra row means there is a next page.
 	var hasNext bool
-	if (limit != 0) && (len(playbooks) == limit+1) {
+	if limit > 0 && len(playbooks) > limit {
 		hasNext = true
-		playbooks = playbooks[:len(playbooks)-1]
+		playbooks = playbooks[:limit]
 	}
 
 	return &app.PlaybooksInsightsList{HasNext: hasNext, Items: playbooks}
