@@ -1,9 +1,42 @@
 // Copyright (c) 2020-present Mattermost, Inc. All Rights Reserved.
 // See LICENSE.txt for license information.
 
+import React from 'react';
+import renderer, {act} from 'react-test-renderer';
+
+import {useEnsureProfiles, useRun} from 'src/hooks/general';
 import {formatSequentialID} from 'src/utils/template_utils';
 
-import {computeStatusMessagePreview} from './update_run_status_modal';
+import {computeStatusMessagePreview, useStatusMessagePreview} from './update_run_status_modal';
+
+const mockState = {
+    entities: {
+        users: {
+            currentUserId: 'viewer-id',
+            profiles: {
+                'viewer-id': {id: 'viewer-id', timezone: {useAutomaticTimezone: 'false', manualTimezone: 'Asia/Tokyo', automaticTimezone: ''}},
+                'reporter-id': {id: 'reporter-id', timezone: {useAutomaticTimezone: 'false', manualTimezone: 'America/Los_Angeles', automaticTimezone: ''}},
+            },
+        },
+    },
+};
+
+jest.mock('react-redux', () => {
+    const useSelector = (selector: (state: unknown) => unknown) => selector(mockState);
+    useSelector.withTypes = () => useSelector;
+    const useDispatch = () => jest.fn();
+    useDispatch.withTypes = () => useDispatch;
+    return {...jest.requireActual('react-redux'), useSelector, useDispatch};
+});
+
+jest.mock('src/hooks/general', () => ({
+    useRun: jest.fn(),
+    useUserDisplayNameMap: () => ({}),
+    useEnsureProfiles: jest.fn(),
+}));
+
+const mockUseRun = useRun as jest.Mock;
+const mockUseEnsureProfiles = useEnsureProfiles as jest.Mock;
 
 const SEQ_3 = formatSequentialID('INC', 3);
 
@@ -109,5 +142,48 @@ describe('computeStatusMessagePreview', () => {
     it('token matching is case-insensitive for system tokens', () => {
         expect(computeStatusMessagePreview('By {owner}', makeRun(), userMap)).toBe('By Alice');
         expect(computeStatusMessagePreview('By {Owner}', makeRun(), userMap)).toBe('By Alice');
+    });
+
+    describe('{RUN_DATE}', () => {
+        // 2001-02-03 05:30 UTC is still 2001-02-02 in America/Los_Angeles, and far enough
+        // from today that resolving with the current time instead of create_at cannot match.
+        const createAt = Date.UTC(2001, 1, 3, 5, 30);
+
+        it('resolves to the run creation date in the creator timezone', () => {
+            const run = makeRun({create_at: createAt});
+            expect(computeStatusMessagePreview('Started {run_date}', run, userMap, 'America/Los_Angeles'))
+                .toBe('Started 2001-02-02');
+        });
+
+        it('uses UTC when the creator timezone is unknown', () => {
+            const run = makeRun({create_at: createAt});
+            expect(computeStatusMessagePreview('Started {RUN_DATE}', run, userMap)).toBe('Started 2001-02-03');
+        });
+
+        it('uses a run attribute with the same name instead of the date', () => {
+            const run = makeRun({
+                create_at: createAt,
+                property_fields: [{id: 'field-rd', name: 'Run_Date', type: 'text', attrs: {}}],
+                property_values: [{id: 'pv-rd', field_id: 'field-rd', value: 'Q4 freeze', create_at: 0, update_at: 0, delete_at: 0}],
+            });
+            expect(computeStatusMessagePreview('Started {RUN_DATE}', run, userMap, 'America/Los_Angeles'))
+                .toBe('Started Q4 freeze');
+        });
+    });
+});
+
+describe('useStatusMessagePreview', () => {
+    const PreviewHarness = ({message}: {message: string}) => <span>{useStatusMessagePreview('run-1', message)}</span>;
+
+    it("resolves {RUN_DATE} in the run creator's timezone, not the viewer's", () => {
+        mockUseRun.mockReturnValue([makeRun({create_at: Date.UTC(2001, 1, 3, 5, 30)})]);
+
+        let component: renderer.ReactTestRenderer;
+        act(() => {
+            component = renderer.create(<PreviewHarness message='Started {RUN_DATE}'/>);
+        });
+
+        expect(component!.toJSON()).toMatchObject({children: ['Started 2001-02-02']});
+        expect(mockUseEnsureProfiles).toHaveBeenCalledWith(['reporter-id']);
     });
 });

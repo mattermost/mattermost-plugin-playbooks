@@ -6,6 +6,7 @@ import styled from 'styled-components';
 import {FormattedMessage, useIntl} from 'react-intl';
 import {CodeBracketsIcon, SettingsOutlineIcon} from '@mattermost/compass-icons/components';
 import {getCurrentTeamId} from 'mattermost-redux/selectors/entities/teams';
+import {getCurrentTimezone} from 'mattermost-redux/selectors/entities/timezone';
 
 import {useAppDispatch, useAppSelector} from 'src/hooks/redux';
 
@@ -44,6 +45,7 @@ export const CreateAChannel = ({playbook, setPlaybook, setChangesMade, fieldName
     const {formatMessage} = useIntl();
     const dispatch = useAppDispatch();
     const teamId = useAppSelector(getCurrentTeamId);
+    const currentTimezone = useAppSelector(getCurrentTimezone);
     const disabled = disabledProp || playbook.delete_at !== 0;
     const [insertCounter, setInsertCounter] = useState(0);
     const templateEnabled = !disabled && playbook.channel_mode === 'create_new_channel';
@@ -211,6 +213,7 @@ export const CreateAChannel = ({playbook, setPlaybook, setChangesMade, fieldName
                             onChange={handleChannelNameTemplateChange}
                             fieldNames={fieldNames ?? []}
                             prefix={playbook.run_number_prefix ?? ''}
+                            previewTimezone={currentTimezone}
                             maxLength={1024}
                             testId='channel-access-run-name-template'
                             openInsertToggle={insertCounter}

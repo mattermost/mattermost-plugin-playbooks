@@ -5,8 +5,9 @@
 
 import {PropertyField, PropertyFieldType} from 'src/types/properties';
 
-// System token names recognized by the template engine (case-insensitive)
-export const SYSTEM_TOKENS = new Set(['SEQ', 'OWNER', 'CREATOR']);
+// System token names recognized by the template engine (case-insensitive).
+// A property field with the same name takes precedence over the token.
+export const SYSTEM_TOKENS = new Set(['SEQ', 'OWNER', 'CREATOR', 'RUN_DATE']);
 
 const DEFAULT_OWNER_TOKEN = "Owner's name";
 const DEFAULT_CREATOR_TOKEN = "Creator's name";
@@ -28,14 +29,39 @@ export function formatSequentialID(prefix: string, runNumber: number): string {
     return prefix ? `${prefix}-${padded}` : padded;
 }
 
-// Extract field names referenced in a template (excluding system tokens)
-export function extractTemplateFieldNames(template: string): string[] {
+/**
+ * Mirrors the server's {RUN_DATE} formatting: YYYY-MM-DD in the given IANA timezone,
+ * falling back to UTC when the timezone is empty or unknown.
+ */
+export function formatRunDate(epochMs: number, timeZone?: string): string {
+    const format = (tz: string) => {
+        const parts = new Intl.DateTimeFormat('en-US', {timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit'}).formatToParts(new Date(epochMs));
+        const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value ?? '';
+        return `${part('year')}-${part('month')}-${part('day')}`;
+    };
+    try {
+        return format(timeZone || 'UTC');
+    } catch {
+        return format('UTC');
+    }
+}
+
+// Names of system tokens hidden by a property field with the same name (upper-cased).
+export function shadowedSystemTokens(fieldNames: string[]): string[] {
+    return fieldNames.map((n) => n.trim().toUpperCase()).filter((n) => SYSTEM_TOKENS.has(n));
+}
+
+// Extract field names referenced in a template. System tokens are excluded unless one of
+// fieldNames has the same name, since such a field takes precedence over the token.
+export function extractTemplateFieldNames(template: string, fieldNames: string[] = []): string[] {
+    const shadowed = new Set(shadowedSystemTokens(fieldNames));
     const names: string[] = [];
     const re = /\{([^}]+)\}/g;
     let match;
     while ((match = re.exec(template)) !== null) {
         const name = match[1].trim();
-        if (!SYSTEM_TOKENS.has(name.toUpperCase())) {
+        const upper = name.toUpperCase();
+        if (!SYSTEM_TOKENS.has(upper) || shadowed.has(upper)) {
             names.push(name);
         }
     }
@@ -50,6 +76,9 @@ export type BuildTemplatePreviewOptions = {
     nextRunNumber?: number;
     ownerFallback?: string;
     creatorFallback?: string;
+
+    // IANA timezone of the run creator, used for {RUN_DATE}; defaults to UTC like the server.
+    creatorTimezone?: string;
 };
 
 // Build a template preview with standard system token substitution.
@@ -58,13 +87,14 @@ export type BuildTemplatePreviewOptions = {
 // OWNER and CREATOR resolve to the display name from userMap when ownerUserId/creatorUserId are
 // provided; otherwise they fall back to ownerFallback / creatorFallback (callers should pass
 // a localized string from formatMessage; defaults to English for non-React contexts).
+// RUN_DATE resolves to today's date in creatorTimezone.
 export function buildTemplatePreview(
     template: string,
     fields: PropertyField[],
     values: Record<string, unknown>,
     options: BuildTemplatePreviewOptions = {},
 ): string {
-    const {prefix, userMap, ownerUserId, creatorUserId, nextRunNumber, ownerFallback, creatorFallback} = options;
+    const {prefix, userMap, ownerUserId, creatorUserId, nextRunNumber, ownerFallback, creatorFallback, creatorTimezone} = options;
     const ownerName = (ownerUserId && userMap?.[ownerUserId]) || ownerFallback || DEFAULT_OWNER_TOKEN;
     const creatorName = (creatorUserId && userMap?.[creatorUserId]) || creatorFallback || DEFAULT_CREATOR_TOKEN;
     let seqValue: string;
@@ -77,12 +107,15 @@ export function buildTemplatePreview(
         SEQ: seqValue,
         OWNER: ownerName,
         CREATOR: creatorName,
+        RUN_DATE: formatRunDate(Date.now(), creatorTimezone),
     }, userMap);
 }
 
 // Resolve a template string client-side for preview purposes.
-// System tokens: {SEQ} → "N", {OWNER} → ownerFallback, {CREATOR} → creatorFallback.
+// System tokens: {SEQ} → "N", {OWNER} → ownerFallback, {CREATOR} → creatorFallback,
+// {RUN_DATE} → today's date (UTC).
 // Custom systemTokens parameter allows callers to provide display values (takes precedence).
+// A field with the same name as a system token takes precedence over the token, matching the server.
 // ownerFallback / creatorFallback should be a localized string from formatMessage when called
 // from React; defaults to English for non-React contexts.
 // userMap maps user IDs to display names for resolving user/multiuser field values.
@@ -103,6 +136,7 @@ export function resolveTemplatePreview(
         SEQ: 'N',
         OWNER: DEFAULT_OWNER_TOKEN,
         CREATOR: DEFAULT_CREATOR_TOKEN,
+        RUN_DATE: formatRunDate(Date.now()),
         ...normalizedSystemTokens,
     };
 
@@ -112,14 +146,9 @@ export function resolveTemplatePreview(
         const name = inner.trim();
         const upper = name.toUpperCase();
 
-        // System tokens
-        if (upper in defaultSystemTokens) {
-            return defaultSystemTokens[upper];
-        }
-
         const field = fieldByName.get(name.toLowerCase());
         if (!field) {
-            return match;
+            return upper in defaultSystemTokens ? defaultSystemTokens[upper] : match;
         }
         const val = values[field.id];
         if (val === undefined || val === null || val === '') {

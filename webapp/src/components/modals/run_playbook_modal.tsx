@@ -16,6 +16,7 @@ import styled from 'styled-components';
 import {getCurrentUserId, getUser} from 'mattermost-redux/selectors/entities/users';
 import {getProfilesByIds} from 'mattermost-redux/actions/users';
 import {getTeammateNameDisplaySetting} from 'mattermost-redux/selectors/entities/preferences';
+import {getCurrentTimezone} from 'mattermost-redux/selectors/entities/timezone';
 import {displayUsername} from 'mattermost-redux/utils/user_utils';
 import {ArrowLeftIcon, CloseIcon} from '@mattermost/compass-icons/components';
 import {Button} from '@mattermost/shared/components/button';
@@ -122,6 +123,7 @@ export const RunPlaybookModal = ({
     const currentChannel = useAppSelector(getCurrentChannel);
     const currentChannelIsDMOrGM = currentChannel?.type === General.DM_CHANNEL || currentChannel?.type === General.GM_CHANNEL;
     const currentUserId = useAppSelector(getCurrentUserId);
+    const currentTimezone = useAppSelector(getCurrentTimezone);
     const userId = (playbook?.default_owner_enabled && playbook.default_owner_id) ? playbook.default_owner_id : currentUserId;
 
     const teammateNameDisplaySetting = useAppSelector(getTeammateNameDisplaySetting) || '';
@@ -220,10 +222,11 @@ export const RunPlaybookModal = ({
     const templateFieldNames = useMemo(() => {
         const names = new Set<string>();
         if (playbook?.channel_name_template) {
-            extractTemplateFieldNames(playbook.channel_name_template).forEach((n) => names.add(n.toLowerCase()));
+            const attributeNames = (playbookAttributes ?? []).map((f) => f.name);
+            extractTemplateFieldNames(playbook.channel_name_template, attributeNames).forEach((n) => names.add(n.toLowerCase()));
         }
         return names;
-    }, [playbook?.channel_name_template]);
+    }, [playbook?.channel_name_template, playbookAttributes]);
 
     const templateFields = useMemo(() => {
         if (!playbookAttributes || playbookAttributes.length === 0 || templateFieldNames.size === 0) {
@@ -279,9 +282,10 @@ export const RunPlaybookModal = ({
                 nextRunNumber: playbook?.next_run_number,
                 ownerFallback: formatMessage({defaultMessage: "Owner's name"}),
                 creatorFallback: formatMessage({defaultMessage: "Creator's name"}),
+                creatorTimezone: currentTimezone,
             },
         );
-    }, [runName, runNameHasToken, playbook?.run_number_prefix, playbookAttributes, playbook?.next_run_number, propertyValues, effectiveUserMap, userId, currentUserId, formatMessage]);
+    }, [runName, runNameHasToken, playbook?.run_number_prefix, playbookAttributes, playbook?.next_run_number, propertyValues, effectiveUserMap, userId, currentUserId, currentTimezone, formatMessage]);
 
     const createNewChannel = channelMode === 'create_new_channel' || isNewChannelOnly;
 

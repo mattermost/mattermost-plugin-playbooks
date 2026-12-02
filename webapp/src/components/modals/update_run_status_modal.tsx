@@ -13,7 +13,8 @@ import styled from 'styled-components';
 import {useIntl} from 'react-intl';
 import {DateTime, Duration} from 'luxon';
 
-import {getCurrentUserId} from 'mattermost-redux/selectors/entities/users';
+import {getCurrentUserId, getUser} from 'mattermost-redux/selectors/entities/users';
+import {getUserCurrentTimezone} from 'mattermost-redux/utils/timezone_utils';
 import {getChannel} from 'mattermost-redux/selectors/entities/channels';
 
 import {ApolloProvider, useQuery} from '@apollo/client';
@@ -34,7 +35,7 @@ import {
 } from 'src/components/datetime_input';
 
 import {useFormattedUsernames, usePost} from 'src/hooks';
-import {useRun, useUserDisplayNameMap} from 'src/hooks/general';
+import {useEnsureProfiles, useRun, useUserDisplayNameMap} from 'src/hooks/general';
 import {usePlaybook} from 'src/hooks/crud';
 import {useIsBlockedByOwnerOnlyForFinishRestore} from 'src/hooks/permissions';
 
@@ -56,7 +57,7 @@ import {useFinishRunConfirmationMessage} from 'src/components/backstage/playbook
 import {getPlaybooksGraphQLClient} from 'src/graphql_client';
 import {getFragmentData, graphql} from 'src/graphql/generated';
 import {DefaultMessageFragment, ReminderTimerFragment} from 'src/graphql/generated/graphql';
-import {resolveTemplatePreview} from 'src/utils/template_utils';
+import {formatRunDate, resolveTemplatePreview} from 'src/utils/template_utils';
 import {PropertyField} from 'src/types/properties';
 import {PlaybookRun} from 'src/types/playbook_run';
 
@@ -98,7 +99,7 @@ const runStatusModalQueryDocument = graphql(/* GraphQL */`
     }
 `);
 
-function buildRunTemplateContext(run: PlaybookRun, userMap: Record<string, string>) {
+function buildRunTemplateContext(run: PlaybookRun, userMap: Record<string, string>, creatorTimezone?: string) {
     const fields = (run.property_fields ?? []) as PropertyField[];
     const values: Record<string, unknown> = {};
     for (const pv of run.property_values ?? []) {
@@ -112,6 +113,7 @@ function buildRunTemplateContext(run: PlaybookRun, userMap: Record<string, strin
         seqValue: run.sequential_id || (run.run_number == null ? '' : String(run.run_number)),
         ownerName: (run.owner_user_id && userMap[run.owner_user_id]) || run.owner_user_id || '',
         creatorName: (run.reporter_user_id && userMap[run.reporter_user_id]) || run.reporter_user_id || '',
+        runDate: formatRunDate(run.create_at || Date.now(), creatorTimezone),
     };
 }
 
@@ -121,12 +123,14 @@ export function computeStatusMessagePreview(
     message: string,
     run: PlaybookRun,
     userMap: Record<string, string>,
+    creatorTimezone?: string,
 ): string {
-    const ctx = buildRunTemplateContext(run, userMap);
+    const ctx = buildRunTemplateContext(run, userMap, creatorTimezone);
     const resolved = resolveTemplatePreview(message, ctx.fields, ctx.values, {
         SEQ: ctx.seqValue,
         OWNER: ctx.ownerName,
         CREATOR: ctx.creatorName,
+        RUN_DATE: ctx.runDate,
     }, userMap);
 
     // Only show preview when resolution actually changed something —
@@ -135,16 +139,19 @@ export function computeStatusMessagePreview(
     return resolved === message ? '' : resolved;
 }
 
-function useStatusMessagePreview(playbookRunId: string, message: string | undefined): string {
+export function useStatusMessagePreview(playbookRunId: string, message: string | undefined): string {
     const [run] = useRun(playbookRunId);
     const userMap = useUserDisplayNameMap();
+    const reporterIds = useMemo(() => (run?.reporter_user_id ? [run.reporter_user_id] : []), [run?.reporter_user_id]);
+    useEnsureProfiles(reporterIds);
+    const creatorTimezone = useAppSelector((state) => getUserCurrentTimezone(getUser(state, run?.reporter_user_id ?? '')?.timezone));
 
     const derived = useMemo(() => {
         if (!run) {
             return null;
         }
-        return buildRunTemplateContext(run, userMap);
-    }, [run, userMap]);
+        return buildRunTemplateContext(run, userMap, creatorTimezone);
+    }, [run, userMap, creatorTimezone]);
 
     return useMemo(() => {
         if (!message || !derived) {
@@ -154,6 +161,7 @@ function useStatusMessagePreview(playbookRunId: string, message: string | undefi
             SEQ: derived.seqValue,
             OWNER: derived.ownerName,
             CREATOR: derived.creatorName,
+            RUN_DATE: derived.runDate,
         }, userMap);
         return resolved === message ? '' : resolved;
     }, [message, derived, userMap]);

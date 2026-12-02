@@ -215,6 +215,7 @@ import {useSelector} from 'react-redux';
 import {getCurrentUserId} from 'mattermost-redux/selectors/entities/users';
 import {getCurrentChannelId} from 'mattermost-redux/selectors/entities/channels';
 import {getTeammateNameDisplaySetting} from 'mattermost-redux/selectors/entities/preferences';
+import {getCurrentTimezone} from 'mattermost-redux/selectors/entities/timezone';
 import {displayUsername} from 'mattermost-redux/utils/user_utils';
 
 import {usePlaybook, usePlaybookAttributes} from 'src/hooks';
@@ -722,6 +723,68 @@ describe('RunPlaybookModal — template mode', () => {
             const tree = component!.toJSON();
             const preview = findNodeByTestId(tree, 'run-name-preview');
             expect(JSON.stringify(preview)).toContain("Owner's name");
+        });
+    });
+
+    describe('{RUN_DATE}', () => {
+        // 2001-02-03 05:30 UTC is still 2001-02-02 in America/Los_Angeles.
+        const now = Date.UTC(2001, 1, 3, 5, 30);
+        const runDateField = {
+            id: 'field-rd',
+            name: 'Run_Date',
+            type: 'text',
+            group_id: 'playbook-1',
+            attrs: {visibility: 'always', sort_order: 1, options: null},
+        };
+        const runDatePlaybook = {
+            ...basePlaybook,
+            channel_name_template: '{SEQ} - {RUN_DATE}',
+            run_number_prefix: 'INC',
+        };
+
+        let dateNowSpy: jest.SpyInstance;
+
+        beforeEach(() => {
+            dateNowSpy = jest.spyOn(Date, 'now').mockReturnValue(now);
+            const defaultSelector = mockUseSelector.getMockImplementation()!;
+            mockUseSelector.mockImplementation((sel: (state: unknown) => unknown) => (
+                sel === getCurrentTimezone ? 'America/Los_Angeles' : defaultSelector(sel)
+            ));
+        });
+
+        afterEach(() => {
+            dateNowSpy.mockRestore();
+        });
+
+        const renderPreview = () => {
+            let component: renderer.ReactTestRenderer;
+            act(() => {
+                component = renderer.create(<RunPlaybookModal {...defaultProps}/>);
+            });
+            return {
+                json: toJson(component!),
+                preview: JSON.stringify(findNodeByTestId(component!.toJSON(), 'run-name-preview')),
+            };
+        };
+
+        it("previews today's date in the current user's timezone", () => {
+            mockUsePlaybook.mockReturnValue([runDatePlaybook, {isFetching: false, error: undefined}]);
+            mockUsePlaybookAttributes.mockReturnValue([]);
+
+            const {preview} = renderPreview();
+
+            expect(preview).toContain('2001-02-02');
+            expect(preview).not.toContain('{RUN_DATE}');
+        });
+
+        it('asks for the value of an attribute named like the token instead of using the date', () => {
+            mockUsePlaybook.mockReturnValue([{...runDatePlaybook, propertyFields: [runDateField]}, {isFetching: false, error: undefined}]);
+            mockUsePlaybookAttributes.mockReturnValue([runDateField]);
+
+            const {json, preview} = renderPreview();
+
+            expect(json).toContain('property-field-field-rd');
+            expect(preview).not.toContain('2001-02-0');
         });
     });
 

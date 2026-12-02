@@ -27,12 +27,6 @@ jest.mock('src/components/backstage/playbook_edit/automation/styles', () => ({
     SelectorWrapper: ({children}: {children: React.ReactNode}) => <div data-testid='selector-wrapper'>{children}</div>,
 }));
 
-jest.mock('src/utils/template_utils', () => ({
-    buildTemplatePreview: (template: string) => `preview:${template}`,
-    SYSTEM_TOKENS: new Set(['SEQ', 'OWNER', 'CREATOR']),
-    extractTemplateFieldNames: jest.requireActual('src/utils/template_utils').extractTemplateFieldNames,
-}));
-
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
@@ -263,6 +257,93 @@ describe('TemplateInput', () => {
         expect(findNodeByTestId(tree, 'tpl-seq-warning')).toBeNull();
         expect(findNodeByTestId(tree, 'tpl-unknown-fields-hint')).toBeNull();
         expect(findNodeByTestId(tree, 'tpl-unclosed-warning')).toBeNull();
+    });
+
+    describe('{RUN_DATE}', () => {
+        const previewText = (tree: renderer.ReactTestRendererJSON | renderer.ReactTestRendererJSON[] | null) =>
+            JSON.stringify(findNodeByTestId(tree, 'tpl-preview'));
+
+        beforeEach(() => {
+            jest.useFakeTimers();
+            jest.setSystemTime(Date.UTC(2026, 11, 3, 5, 30));
+        });
+        afterEach(() => {
+            jest.useRealTimers();
+        });
+
+        it('is offered as a suggestion', () => {
+            const component = renderer.create(
+                <TemplateInput
+                    enabled={true}
+                    placeholderText='Enter template'
+                    input='{SEQ} - {'
+                    onChange={jest.fn()}
+                    fieldNames={[]}
+                    testId='tpl'
+                />,
+            );
+            simulateInput(component, '{SEQ} - {RUN');
+
+            const suggestion = findNodeByTestId(component.toJSON(), 'tpl-suggestion-RUN_DATE');
+            expect(suggestion).not.toBeNull();
+            expect(JSON.stringify(suggestion)).toContain('Run start date (YYYY-MM-DD)');
+        });
+
+        it("previews today's date in the given timezone without warnings", () => {
+            const component = renderer.create(
+                <TemplateInput
+                    enabled={true}
+                    placeholderText='Enter template'
+                    input='{SEQ} - {RUN_DATE}'
+                    onChange={jest.fn()}
+                    fieldNames={['Zone']}
+                    prefix='INC'
+                    previewTimezone='America/Los_Angeles'
+                    testId='tpl'
+                />,
+            );
+
+            const tree = component.toJSON();
+            expect(previewText(tree)).toContain('INC-N - 2026-12-02');
+            expect(findNodeByTestId(tree, 'tpl-warning')).toBeNull();
+        });
+
+        it('warns when an attribute with the same name replaces the built-in variable', () => {
+            const component = renderer.create(
+                <TemplateInput
+                    enabled={true}
+                    placeholderText='Enter template'
+                    input='{SEQ} - {RUN_DATE}'
+                    onChange={jest.fn()}
+                    fieldNames={['Run_Date']}
+                    prefix='INC'
+                    testId='tpl'
+                />,
+            );
+
+            const tree = component.toJSON();
+            const hint = findNodeByTestId(tree, 'tpl-shadowed-token-hint');
+            expect(hint).not.toBeNull();
+            expect(JSON.stringify(hint)).toContain('{RUN_DATE} uses the attribute with the same name');
+            expect(previewText(tree)).toContain('INC-N - [RUN_DATE]');
+            expect(findNodeByTestId(tree, 'tpl-unknown-fields-hint')).toBeNull();
+        });
+
+        it('does not warn about a shadowing attribute the template does not use', () => {
+            const component = renderer.create(
+                <TemplateInput
+                    enabled={true}
+                    placeholderText='Enter template'
+                    input='{SEQ} - Incident'
+                    onChange={jest.fn()}
+                    fieldNames={['Run_Date']}
+                    prefix='INC'
+                    testId='tpl'
+                />,
+            );
+
+            expect(findNodeByTestId(component.toJSON(), 'tpl-shadowed-token-hint')).toBeNull();
+        });
     });
 
     it('navigates suggestions with ArrowDown/ArrowUp and selects with Enter', () => {

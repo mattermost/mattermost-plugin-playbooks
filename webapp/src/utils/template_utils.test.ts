@@ -7,16 +7,19 @@ import {
     SYSTEM_TOKENS,
     buildTemplatePreview,
     extractTemplateFieldNames,
+    formatRunDate,
     formatSequentialID,
     resolveTemplatePreview,
+    shadowedSystemTokens,
 } from './template_utils';
 
 describe('template_utils', () => {
     describe('SYSTEM_TOKENS', () => {
-        it('should contain SEQ, OWNER, and CREATOR', () => {
+        it('should contain SEQ, OWNER, CREATOR, and RUN_DATE', () => {
             expect(SYSTEM_TOKENS.has('SEQ')).toBe(true);
             expect(SYSTEM_TOKENS.has('OWNER')).toBe(true);
             expect(SYSTEM_TOKENS.has('CREATOR')).toBe(true);
+            expect(SYSTEM_TOKENS.has('RUN_DATE')).toBe(true);
         });
 
         it('should not contain unknown tokens', () => {
@@ -98,8 +101,36 @@ describe('template_utils', () => {
         });
 
         it('should handle template with only system tokens', () => {
-            const result = extractTemplateFieldNames('{SEQ}-{OWNER}-{CREATOR}');
+            const result = extractTemplateFieldNames('{SEQ}-{OWNER}-{CREATOR}-{RUN_DATE}');
             expect(result).toEqual([]);
+        });
+
+        it('should include a system token that an existing field shadows', () => {
+            expect(extractTemplateFieldNames('{SEQ} - {run_date}', ['Run_Date', 'Zone'])).toEqual(['run_date']);
+            expect(extractTemplateFieldNames('{SEQ} - {RUN_DATE}', ['Zone'])).toEqual([]);
+        });
+    });
+
+    describe('formatRunDate', () => {
+        // 2026-12-03 05:30 UTC is still 2026-12-02 in America/Los_Angeles.
+        const createAt = Date.UTC(2026, 11, 3, 5, 30);
+
+        it('formats as YYYY-MM-DD in the given timezone', () => {
+            expect(formatRunDate(createAt, 'America/Los_Angeles')).toBe('2026-12-02');
+            expect(formatRunDate(createAt, 'Asia/Tokyo')).toBe('2026-12-03');
+        });
+
+        it('falls back to UTC for an empty or unknown timezone, like the server', () => {
+            expect(formatRunDate(createAt)).toBe('2026-12-03');
+            expect(formatRunDate(createAt, '')).toBe('2026-12-03');
+            expect(formatRunDate(createAt, 'Not/AZone')).toBe('2026-12-03');
+        });
+    });
+
+    describe('shadowedSystemTokens', () => {
+        it('returns system token names that fields reuse, case-insensitively', () => {
+            expect(shadowedSystemTokens(['Run_Date', 'Zone', ' owner '])).toEqual(['RUN_DATE', 'OWNER']);
+            expect(shadowedSystemTokens(['Zone'])).toEqual([]);
         });
     });
 
@@ -265,6 +296,34 @@ describe('template_utils', () => {
             const userMap = {'user-1': 'Alice'};
             const result = buildTemplatePreview('{SEQ}-{Project}-{OWNER}', fields, {'field-1': 'Acme'}, {prefix: 'RUN', userMap, ownerUserId: 'user-1', nextRunNumber: 7});
             expect(result).toBe('RUN-00007-Acme-Alice');
+        });
+
+        describe('RUN_DATE', () => {
+            beforeEach(() => {
+                jest.useFakeTimers();
+                jest.setSystemTime(Date.UTC(2026, 11, 3, 5, 30));
+            });
+            afterEach(() => {
+                jest.useRealTimers();
+            });
+
+            it("should resolve to today's date in the creator timezone", () => {
+                const result = buildTemplatePreview('{SEQ} - {RUN_DATE}', fields, {}, {prefix: 'INC', nextRunNumber: 42, creatorTimezone: 'America/Los_Angeles'});
+                expect(result).toBe('INC-00042 - 2026-12-02');
+            });
+
+            it('should resolve in UTC when no creator timezone is given', () => {
+                expect(buildTemplatePreview('{run_date}', fields, {})).toBe('2026-12-03');
+            });
+
+            it('should use an attribute with the same name instead of the date', () => {
+                const shadowing = [
+                    ...fields,
+                    {id: 'field-rd', name: 'Run_Date', type: 'text', group_id: 'g1', attrs: {visibility: 'always', sort_order: 1}},
+                ] as PropertyField[];
+                expect(buildTemplatePreview('{RUN_DATE}', shadowing, {'field-rd': 'Sprint 12'})).toBe('Sprint 12');
+                expect(buildTemplatePreview('{RUN_DATE}', shadowing, {})).toBe('{RUN_DATE}');
+            });
         });
     });
 });
