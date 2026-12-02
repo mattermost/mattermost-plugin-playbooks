@@ -9,6 +9,7 @@ import {
     extractTemplateFieldNames,
     formatRunDate,
     formatSequentialID,
+    referencesSystemToken,
     resolveTemplatePreview,
     shadowedSystemTokens,
 } from './template_utils';
@@ -59,6 +60,20 @@ describe('template_utils', () => {
 
         it('should not truncate numbers exceeding 5 digits with prefix', () => {
             expect(formatSequentialID('INC', 100000)).toBe('INC-100000');
+        });
+    });
+
+    describe('referencesSystemToken', () => {
+        it('detects system tokens case-insensitively and ignoring whitespace', () => {
+            expect(referencesSystemToken('{SEQ} - {RUN_DATE}')).toBe(true);
+            expect(referencesSystemToken('x {run_date}')).toBe(true);
+            expect(referencesSystemToken('{ Owner }')).toBe(true);
+        });
+
+        it('ignores plain text and non-system tokens', () => {
+            expect(referencesSystemToken('')).toBe(false);
+            expect(referencesSystemToken('Run-001')).toBe(false);
+            expect(referencesSystemToken('{Severity} {Date}')).toBe(false);
         });
     });
 

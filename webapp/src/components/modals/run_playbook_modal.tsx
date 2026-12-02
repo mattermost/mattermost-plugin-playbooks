@@ -31,6 +31,7 @@ import {useAppDispatch, useAppSelector} from 'src/hooks/redux';
 import {getPlaybooksGraphQLClient} from 'src/graphql_client';
 import {useCanCreatePlaybooksInTeam, usePlaybook, usePlaybookAttributes} from 'src/hooks';
 import {usePlaybook as useRestPlaybook} from 'src/hooks/crud';
+import {useAllowPlaybookAttributes} from 'src/hooks/license';
 import {BaseInput, BaseTextArea} from 'src/components/assets/inputs';
 import ConditionalTooltip from 'src/components/widgets/conditional_tooltip';
 import GenericModal, {InlineLabel, ModalSideheading} from 'src/components/widgets/generic_modal';
@@ -46,7 +47,7 @@ import Profile from 'src/components/profile/profile';
 import ProfileSelector from 'src/components/profile/profile_selector';
 import {useProfilesInTeam, useUserDisplayNameMap} from 'src/hooks/general';
 import LoadingSpinner from 'src/components/assets/loading_spinner';
-import {buildTemplatePreview, extractTemplateFieldNames} from 'src/utils/template_utils';
+import {buildTemplatePreview, extractTemplateFieldNames, referencesSystemToken} from 'src/utils/template_utils';
 import {PropertyField, PropertyFieldType} from 'src/types/properties';
 import {HelpText} from 'src/components/backstage/playbook_runs/shared';
 
@@ -243,9 +244,15 @@ export const RunPlaybookModal = ({
         }) as unknown as PropertyField[];
     }, [playbookAttributes, templateFieldNames]);
 
-    // Block submission while attributes are loading for a template that references fields:
-    // we cannot validate required-field coverage until the attribute list arrives.
-    const attributesLoading = playbookAttributes === undefined && templateFieldNames.size > 0;
+    const allowPlaybookAttributes = useAllowPlaybookAttributes();
+
+    // Block submission until the attribute list is known for a template that references fields,
+    // or a system token an attribute with the same name could shadow: required-field coverage
+    // and shadowing cannot be determined before then.
+    const attributesLoading = playbookAttributes === undefined && (
+        templateFieldNames.size > 0 ||
+        (allowPlaybookAttributes && (referencesSystemToken(playbook?.channel_name_template ?? '') || referencesSystemToken(runName)))
+    );
 
     const locked = hasTemplate && (restPlaybook?.channel_name_template_locked ?? false);
 

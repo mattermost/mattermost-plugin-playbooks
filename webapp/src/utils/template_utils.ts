@@ -68,6 +68,11 @@ export function extractTemplateFieldNames(template: string, fieldNames: string[]
     return names;
 }
 
+// Whether the template references a system token that a property field could shadow.
+export function referencesSystemToken(template: string): boolean {
+    return [...template.matchAll(/\{([^}]+)\}/g)].some((m) => SYSTEM_TOKENS.has(m[1].trim().toUpperCase()));
+}
+
 export type BuildTemplatePreviewOptions = {
     prefix?: string;
     userMap?: Record<string, string>;

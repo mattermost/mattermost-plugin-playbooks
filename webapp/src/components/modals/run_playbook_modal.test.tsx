@@ -224,6 +224,7 @@ import {createPlaybookRun} from 'src/client';
 import {useUserDisplayNameMap} from 'src/hooks/general';
 import {findNodeByTestId} from 'src/utils/test_helpers';
 import {RUN_NAME_MAX_LENGTH} from 'src/constants';
+import {isEnterpriseLicensedOrDevelopment} from 'src/license';
 import ConditionalTooltip from 'src/components/widgets/conditional_tooltip';
 
 import {RunPlaybookModal} from './run_playbook_modal';
@@ -785,6 +786,34 @@ describe('RunPlaybookModal — template mode', () => {
 
             expect(json).toContain('property-field-field-rd');
             expect(preview).not.toContain('2001-02-0');
+        });
+
+        it('keeps Start run disabled until attributes load for a template using only system tokens', () => {
+            mockUsePlaybook.mockReturnValue([runDatePlaybook, {isFetching: false, error: undefined}]);
+            mockUsePlaybookAttributes.mockReturnValue(undefined);
+
+            let component: renderer.ReactTestRenderer;
+            act(() => {
+                component = renderer.create(<RunPlaybookModal {...defaultProps}/>);
+            });
+
+            expect(findNodeByTestId(component!.toJSON(), 'confirm-button').props.disabled).toBe(true);
+        });
+
+        it('does not wait for attributes when attributes are not licensed', () => {
+            mockUsePlaybook.mockReturnValue([runDatePlaybook, {isFetching: false, error: undefined}]);
+            mockUsePlaybookAttributes.mockReturnValue(undefined);
+            const defaultSelector = mockUseSelector.getMockImplementation()!;
+            mockUseSelector.mockImplementation((sel: (state: unknown) => unknown) => (
+                sel === isEnterpriseLicensedOrDevelopment ? false : defaultSelector(sel)
+            ));
+
+            let component: renderer.ReactTestRenderer;
+            act(() => {
+                component = renderer.create(<RunPlaybookModal {...defaultProps}/>);
+            });
+
+            expect(findNodeByTestId(component!.toJSON(), 'confirm-button').props.disabled).toBe(false);
         });
     });
 
