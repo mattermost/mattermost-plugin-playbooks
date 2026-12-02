@@ -7,6 +7,7 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	"fmt"
 	"net/http"
 
 	"github.com/gorilla/mux"
@@ -217,11 +218,7 @@ func (h *GraphQLHandler) graphQL(c *Context, w http.ResponseWriter, r *http.Requ
 	reqCtx := r.Context()
 	reqCtx = context.WithValue(reqCtx, ctxKey{}, graphQLContext)
 
-	response := h.schema.Exec(reqCtx,
-		params.Query,
-		params.OperationName,
-		params.Variables,
-	)
+	response := safeExec(h.schema, reqCtx, params.Query, params.OperationName, params.Variables, c.logger)
 	r.Header.Set("X-GQL-Operation", params.OperationName)
 
 	if len(response.Errors) > 0 {
@@ -285,4 +282,20 @@ var GraphiqlPage []byte
 func graphiQL(c *Context, w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html")
 	_, _ = w.Write(GraphiqlPage)
+}
+
+// safeExec runs schema.Exec and converts panics raised by graphql-go while parsing or validating
+// the document into a regular error response. The library only recovers panics from resolvers.
+func safeExec(schema *graphql.Schema, ctx context.Context, query, operationName string, variables map[string]interface{}, logger logrus.FieldLogger) (response *graphql.Response) {
+	defer func() {
+		if r := recover(); r != nil {
+			logger.WithField("operation", operationName).WithField("panic_type", fmt.Sprintf("%T", r)).Warn("Recovered panic while processing graphql document")
+			response = &graphql.Response{Errors: []*graphql_errors.QueryError{{
+				Message: "Error while executing your request",
+				Rule:    "InternalError",
+			}}}
+		}
+	}()
+
+	return schema.Exec(ctx, query, operationName, variables)
 }

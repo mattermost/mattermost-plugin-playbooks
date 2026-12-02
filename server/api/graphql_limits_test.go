@@ -4,6 +4,7 @@
 package api
 
 import (
+	"context"
 	"fmt"
 	"io/fs"
 	"os"
@@ -13,6 +14,8 @@ import (
 	"strings"
 	"testing"
 
+	graphql "github.com/graph-gophers/graphql-go"
+	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -298,4 +301,24 @@ func TestCheckGraphQLQueryLimitsFailsClosed(t *testing.T) {
 		// 1 run + 2^9 * 3 fields = 1537 selections.
 		assert.NoError(t, checkGraphQLQueryLimits(query.String()))
 	})
+}
+
+func TestSafeExecRecoversParserPanics(t *testing.T) {
+	schema, err := graphql.ParseSchema(SchemaFile, &RootResolver{}, graphql.UseFieldResolvers())
+	require.NoError(t, err)
+
+	for name, query := range map[string]string{
+		"invalid escape in overlapping args":   `query Q { playbook(id: "\777") { id } playbook(id: "\777") { id } }`,
+		"out of range int in overlapping args": `query Q { playbook(id: 99999999999999999999) { id } playbook(id: 99999999999999999999) { id } }`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			require.Panics(t, func() { schema.Exec(context.Background(), query, "Q", nil) }, "bare Exec should panic")
+
+			var resp *graphql.Response
+			require.NotPanics(t, func() {
+				resp = safeExec(schema, context.Background(), query, "Q", nil, logrus.New())
+			})
+			require.NotEmpty(t, resp.Errors)
+		})
+	}
 }
