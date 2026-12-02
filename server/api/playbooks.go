@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -234,7 +235,7 @@ func (h *PlaybookHandler) createPlaybook(c *Context, w http.ResponseWriter, r *h
 		return
 	}
 
-	if err := h.validateMetrics(playbook); err != nil {
+	if err := h.validateMetrics(playbook, nil); err != nil {
 		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "invalid metrics configs", err)
 		return
 	}
@@ -316,7 +317,7 @@ func (h *PlaybookHandler) updatePlaybook(c *Context, w http.ResponseWriter, r *h
 		playbook.ChannelNameTemplateLocked = oldPlaybook.ChannelNameTemplateLocked
 	}
 
-	if err = h.validateMetrics(playbook); err != nil {
+	if err = h.validateMetrics(playbook, oldPlaybook.Metrics); err != nil {
 		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "invalid metrics configs", err)
 		return
 	}
@@ -858,6 +859,11 @@ func (h *PlaybookHandler) importPlaybook(c *Context, w http.ResponseWriter, r *h
 		return
 	}
 
+	if err := h.validateMetrics(playbook, nil); err != nil {
+		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "invalid metrics configs", err)
+		return
+	}
+
 	importFields := make([]app.PropertyField, 0, len(importBlock.Properties))
 	for _, epf := range importBlock.Properties {
 		var pf app.PropertyField
@@ -889,14 +895,26 @@ func (h *PlaybookHandler) importPlaybook(c *Context, w http.ResponseWriter, r *h
 	ReturnJSON(w, &result, http.StatusCreated)
 }
 
-func (h *PlaybookHandler) validateMetrics(pb app.Playbook) error {
+// validateMetrics validates the metric configs of pb. existing holds the metrics already stored
+// for the playbook being updated; the store keeps the stored type for those, so only metrics
+// that are not among them need a valid type.
+func (h *PlaybookHandler) validateMetrics(pb app.Playbook, existing []app.PlaybookMetricConfig) error {
 	if len(pb.Metrics) > app.MaxMetricsPerPlaybook {
 		return errors.Errorf("playbook cannot have more than %d key metrics", app.MaxMetricsPerPlaybook)
 	}
 
 	//check if titles are unique
 	titles := make(map[string]bool)
+	existingIDs := make(map[string]bool, len(existing))
+	for _, m := range existing {
+		existingIDs[m.ID] = true
+	}
 	for _, m := range pb.Metrics {
+		if m.ID == "" || !existingIDs[m.ID] {
+			if err := app.ValidateMetricType(m.Type); err != nil {
+				return err
+			}
+		}
 		if titles[m.Title] {
 			return errors.Errorf("metrics names must be unique")
 		}
@@ -944,14 +962,9 @@ func (h *PlaybookHandler) getTopPlaybooksForUser(c *Context, w http.ResponseWrit
 		return
 	}
 
-	page, err := strconv.Atoi(params.Get("page"))
+	page, perPage, err := parseInsightsPaginationParams(params)
 	if err != nil {
-		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "error converting page parameter to integer", err)
-		return
-	}
-	perPage, err := strconv.Atoi(params.Get("per_page"))
-	if err != nil {
-		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "error converting per_page parameter to integer", err)
+		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, errInvalidInsightsPagination, err)
 		return
 	}
 
@@ -995,14 +1008,9 @@ func (h *PlaybookHandler) getTopPlaybooksForTeam(c *Context, w http.ResponseWrit
 	if !h.PermissionsCheck(w, c.logger, h.permissions.PlaybookList(userID, teamID)) {
 		return
 	}
-	page, err := strconv.Atoi(params.Get("page"))
+	page, perPage, err := parseInsightsPaginationParams(params)
 	if err != nil {
-		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "error converting page parameter to integer", err)
-		return
-	}
-	perPage, err := strconv.Atoi(params.Get("per_page"))
-	if err != nil {
-		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "error converting per_page parameter to integer", err)
+		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, errInvalidInsightsPagination, err)
 		return
 	}
 
@@ -1031,6 +1039,36 @@ func (h *PlaybookHandler) getTopPlaybooksForTeam(c *Context, w http.ResponseWrit
 		return
 	}
 	ReturnJSON(w, &topPlaybooks, http.StatusOK)
+}
+
+// errInvalidInsightsPagination is the public message returned for bad insights pagination values.
+const errInvalidInsightsPagination = "invalid page or per_page parameter"
+
+// parseInsightsPaginationParams parses the page and per_page query parameters of the
+// insights endpoints. Both are required and must be non-negative; per_page is capped at
+// MaxPerPage and page is bounded so that page*per_page cannot overflow.
+func parseInsightsPaginationParams(params url.Values) (page, perPage int, err error) {
+	page, err = strconv.Atoi(params.Get("page"))
+	if err != nil {
+		return 0, 0, errors.Wrap(err, "error converting page parameter to integer")
+	}
+	if page < 0 {
+		return 0, 0, errors.New("page parameter must be non-negative")
+	}
+	if page > math.MaxInt/MaxPerPage {
+		return 0, 0, errors.New("page parameter is too large")
+	}
+
+	perPage, err = strconv.Atoi(params.Get("per_page"))
+	if err != nil {
+		return 0, 0, errors.Wrap(err, "error converting per_page parameter to integer")
+	}
+	if perPage < 0 {
+		return 0, 0, errors.New("per_page parameter must be non-negative")
+	}
+	perPage = min(perPage, MaxPerPage)
+
+	return page, perPage, nil
 }
 
 // Copied from https://github.com/mattermost/mattermost/blob/e37459cd000bbcea6f09675285e2fe080bd52605/server/public/model/insights.go

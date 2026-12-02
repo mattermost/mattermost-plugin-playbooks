@@ -16,6 +16,7 @@ import (
 	"time"
 
 	graphql "github.com/graph-gophers/graphql-go"
+	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -358,4 +359,31 @@ func TestStripTypenameKeys(t *testing.T) {
 	assert.NotContains(t, item, "__typename")
 	assert.Equal(t, "t", item["title"])
 	assert.NotContains(t, item["items"].([]interface{})[0], "__typename")
+}
+
+func TestSafeExecRecoversParserPanics(t *testing.T) {
+	schema, err := graphql.ParseSchema(SchemaFile, &RootResolver{}, graphql.UseFieldResolvers())
+	require.NoError(t, err)
+
+	for name, tc := range map[string]struct {
+		query         string
+		bareExecPanic bool
+	}{
+		"invalid escape in overlapping args": {query: `query Q { playbook(id: "\777") { id } playbook(id: "\777") { id } }`, bareExecPanic: true},
+		// graphql-go v1.11.2 no longer panics here; safeExec must still return an error response.
+		"out of range int in overlapping args": {query: `query Q { playbook(id: 99999999999999999999) { id } playbook(id: 99999999999999999999) { id } }`},
+	} {
+		query := tc.query
+		t.Run(name, func(t *testing.T) {
+			if tc.bareExecPanic {
+				require.Panics(t, func() { schema.Exec(context.Background(), query, "Q", nil) }, "bare Exec should panic")
+			}
+
+			var resp *graphql.Response
+			require.NotPanics(t, func() {
+				resp = safeExec(schema, context.Background(), query, "Q", nil, logrus.New())
+			})
+			require.NotEmpty(t, resp.Errors)
+		})
+	}
 }

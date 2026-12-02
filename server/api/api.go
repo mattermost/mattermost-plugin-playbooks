@@ -5,6 +5,7 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 
 	"github.com/sirupsen/logrus"
@@ -49,6 +50,7 @@ func NewHandler(pluginAPI *pluginapi.Client, config config.Service, auditor app.
 
 	root := mux.NewRouter()
 	root.Use(LogRequest)
+	root.Use(recoverPanics)
 	api := root.PathPrefix("/api/v0").Subrouter()
 	api.Use(handler.MattermostAuthorizationRequired)
 
@@ -60,6 +62,21 @@ func NewHandler(pluginAPI *pluginapi.Client, config config.Service, auditor app.
 	handler.config = config
 
 	return handler
+}
+
+// recoverPanics prevents a panic in a request goroutine from terminating the whole plugin process.
+func recoverPanics(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if rec := recover(); rec != nil {
+				if rec == http.ErrAbortHandler { //nolint:errorlint
+					panic(rec)
+				}
+				HandleErrorWithCode(logrus.WithField("url", r.URL.Path), w, http.StatusInternalServerError, "Internal server error", fmt.Errorf("panic of type %T", rec))
+			}
+		}()
+		next.ServeHTTP(w, r)
+	})
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {

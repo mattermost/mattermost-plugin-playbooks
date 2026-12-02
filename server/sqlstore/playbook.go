@@ -4,15 +4,18 @@
 package sqlstore
 
 import (
+	"bytes"
 	"database/sql"
 	"encoding/json"
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 
 	sq "github.com/Masterminds/squirrel"
 	"github.com/lib/pq"
 	"github.com/pkg/errors"
+	"github.com/sirupsen/logrus"
 
 	"github.com/mattermost/mattermost/server/public/model"
 
@@ -411,22 +414,6 @@ func (p *playbookStore) GetActivePlaybooks() ([]app.Playbook, error) {
 	var playbooks []app.Playbook
 	err := p.store.selectBuilder(p.store.db, &playbooks,
 		selectAllPlaybooks(p.store.builder).Where(sq.Eq{"p.DeleteAt": 0}),
-	)
-	if err == sql.ErrNoRows {
-		return nil, errors.Wrap(app.ErrNotFound, "no playbooks found")
-	} else if err != nil {
-		return nil, errors.Wrap(err, "failed to get playbooks")
-	}
-
-	return playbooks, nil
-}
-
-// GetPlaybooks retrieves all playbooks, even deleted ones.
-// Members are not retrieved for this as the query would be large and we don't need it for this for now.
-func (p *playbookStore) GetPlaybooks() ([]app.Playbook, error) {
-	var playbooks []app.Playbook
-	err := p.store.selectBuilder(p.store.db, &playbooks,
-		selectAllPlaybooks(p.store.builder),
 	)
 	if err == sql.ErrNoRows {
 		return nil, errors.Wrap(app.ErrNotFound, "no playbooks found")
@@ -1241,11 +1228,61 @@ func toSQLPlaybook(playbook app.Playbook) (*sqlPlaybook, error) {
 	}, nil
 }
 
+var checklistItemInt64Fields = []string{
+	"state_modified",
+	"assignee_modified",
+	"command_last_run",
+	"delete_at",
+	"due_date",
+	"update_at",
+}
+
+// resetInvalidChecklistItemTimestamps zeroes checklist item numeric fields that cannot be
+// decoded into int64 (fractional or out of range), leaving all other values untouched.
+func resetInvalidChecklistItemTimestamps(checklistsJSON []byte) ([]byte, error) {
+	decoder := json.NewDecoder(bytes.NewReader(checklistsJSON))
+	decoder.UseNumber()
+
+	var checklists []map[string]any
+	if err := decoder.Decode(&checklists); err != nil {
+		return nil, err
+	}
+
+	for _, checklist := range checklists {
+		items, _ := checklist["items"].([]any)
+		for _, rawItem := range items {
+			item, ok := rawItem.(map[string]any)
+			if !ok {
+				continue
+			}
+			for _, field := range checklistItemInt64Fields {
+				number, ok := item[field].(json.Number)
+				if !ok {
+					continue
+				}
+				if _, err := strconv.ParseInt(number.String(), 10, 64); err != nil {
+					item[field] = 0
+				}
+			}
+		}
+	}
+
+	return json.Marshal(checklists)
+}
+
 func toPlaybook(rawPlaybook sqlPlaybook) (app.Playbook, error) {
 	p := rawPlaybook.Playbook
 	if len(rawPlaybook.ChecklistsJSON) > 0 {
 		if err := json.Unmarshal(rawPlaybook.ChecklistsJSON, &p.Checklists); err != nil {
-			return app.Playbook{}, errors.Wrapf(err, "failed to unmarshal checklists json for playbook id: '%s'", p.ID)
+			repaired, repairErr := resetInvalidChecklistItemTimestamps(rawPlaybook.ChecklistsJSON)
+			if repairErr != nil {
+				return app.Playbook{}, errors.Wrapf(err, "failed to unmarshal checklists json for playbook id: '%s'", p.ID)
+			}
+			p.Checklists = nil
+			if err2 := json.Unmarshal(repaired, &p.Checklists); err2 != nil {
+				return app.Playbook{}, errors.Wrapf(err, "failed to unmarshal checklists json for playbook id: '%s'", p.ID)
+			}
+			logrus.WithError(err).WithField("playbook_id", p.ID).Warn("reset invalid checklist item timestamps while loading playbook")
 		}
 	}
 
@@ -1341,8 +1378,18 @@ func insightsQueryBuilder(p *playbookStore, teamID, userID string, opts *app.Ins
 	default:
 		whereCondition = sq.And{}
 	}
-	offset := opts.Page * opts.PerPage
-	limit := opts.PerPage
+	// Clamp negative values so the uint64 conversions below never wrap around.
+	page := max(opts.Page, 0)
+	limit := max(opts.PerPage, 0)
+	offset := 0
+	if limit > 0 {
+		if page > math.MaxInt/limit {
+			// page*limit would overflow; no rows can exist that far in anyway.
+			offset = math.MaxInt
+		} else {
+			offset = page * limit
+		}
+	}
 	query := p.queryBuilder.
 		Select(
 			"p.ID as PlaybookID",
@@ -1356,7 +1403,7 @@ func insightsQueryBuilder(p *playbookStore, teamID, userID string, opts *app.Ins
 		GroupBy("p.ID").
 		OrderBy("NumRuns desc").
 		Offset(uint64(offset)).
-		Limit(uint64(limit + 1))
+		Limit(uint64(limit) + 1)
 
 	return query
 }
@@ -1365,10 +1412,11 @@ func insightsQueryBuilder(p *playbookStore, teamID, userID string, opts *app.Ins
 // sorted by Runs(score). Returns a PlaybooksInsightsList.
 func GetTopPlaybooksInsightsListWithPagination(playbooks []*app.PlaybookInsight, limit int) *app.PlaybooksInsightsList {
 	// Add pagination support
+	// The query fetches limit+1 rows; an extra row means there is a next page.
 	var hasNext bool
-	if (limit != 0) && (len(playbooks) == limit+1) {
+	if limit > 0 && len(playbooks) > limit {
 		hasNext = true
-		playbooks = playbooks[:len(playbooks)-1]
+		playbooks = playbooks[:limit]
 	}
 
 	return &app.PlaybooksInsightsList{HasNext: hasNext, Items: playbooks}
