@@ -47,7 +47,12 @@ import Profile from 'src/components/profile/profile';
 import ProfileSelector from 'src/components/profile/profile_selector';
 import {useProfilesInTeam, useUserDisplayNameMap} from 'src/hooks/general';
 import LoadingSpinner from 'src/components/assets/loading_spinner';
-import {buildTemplatePreview, extractTemplateFieldNames, referencesSystemToken} from 'src/utils/template_utils';
+import {
+    buildTemplatePreview,
+    extractTemplateFieldNames,
+    referencesSystemToken,
+    shadowedSystemTokens,
+} from 'src/utils/template_utils';
 import {PropertyField, PropertyFieldType} from 'src/types/properties';
 import {HelpText} from 'src/components/backstage/playbook_runs/shared';
 
@@ -222,12 +227,20 @@ export const RunPlaybookModal = ({
 
     const templateFieldNames = useMemo(() => {
         const names = new Set<string>();
+        const attributeNames = (playbookAttributes ?? []).map((f) => f.name);
         if (playbook?.channel_name_template) {
-            const attributeNames = (playbookAttributes ?? []).map((f) => f.name);
             extractTemplateFieldNames(playbook.channel_name_template, attributeNames).forEach((n) => names.add(n.toLowerCase()));
         }
+
+        // An edited name can reference a field that shadows a system token the template doesn't use.
+        const shadowed = new Set(shadowedSystemTokens(attributeNames));
+        if (shadowed.size > 0) {
+            extractTemplateFieldNames(runName, attributeNames)
+                .filter((n) => shadowed.has(n.trim().toUpperCase()))
+                .forEach((n) => names.add(n.toLowerCase()));
+        }
         return names;
-    }, [playbook?.channel_name_template, playbookAttributes]);
+    }, [playbook?.channel_name_template, playbookAttributes, runName]);
 
     const templateFields = useMemo(() => {
         if (!playbookAttributes || playbookAttributes.length === 0 || templateFieldNames.size === 0) {

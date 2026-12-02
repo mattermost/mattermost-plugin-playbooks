@@ -788,6 +788,26 @@ describe('RunPlaybookModal — template mode', () => {
             expect(preview).not.toContain('2001-02-0');
         });
 
+        it('asks for the value of an attribute named like the token when it is typed into an edited name', () => {
+            const unlockedPlaybook = {...basePlaybook, channel_name_template: 'Run', propertyFields: [runDateField]};
+            mockUsePlaybook.mockReturnValue([unlockedPlaybook, {isFetching: false, error: undefined}]);
+            mockUsePlaybookAttributes.mockReturnValue([runDateField]);
+            mockUseRestPlaybook.mockImplementation((id: string) => [{channel_name_template_locked: false, id}]);
+
+            let component: renderer.ReactTestRenderer;
+            act(() => {
+                component = renderer.create(<RunPlaybookModal {...defaultProps}/>);
+            });
+            expect(toJson(component!)).not.toContain('property-field-field-rd');
+
+            act(() => {
+                findNodeByTestId(component!.toJSON(), 'run-name-input').props.onChange({target: {value: 'Run {RUN_DATE}'}});
+            });
+
+            expect(toJson(component!)).toContain('property-field-field-rd');
+            expect(findNodeByTestId(component!.toJSON(), 'confirm-button').props.disabled).toBe(true);
+        });
+
         it('keeps Start run disabled until attributes load for a template using only system tokens', () => {
             mockUsePlaybook.mockReturnValue([runDatePlaybook, {isFetching: false, error: undefined}]);
             mockUsePlaybookAttributes.mockReturnValue(undefined);
