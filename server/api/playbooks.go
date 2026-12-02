@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -952,14 +953,9 @@ func (h *PlaybookHandler) getTopPlaybooksForUser(c *Context, w http.ResponseWrit
 		return
 	}
 
-	page, err := strconv.Atoi(params.Get("page"))
+	page, perPage, err := parseInsightsPaginationParams(params)
 	if err != nil {
-		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "error converting page parameter to integer", err)
-		return
-	}
-	perPage, err := strconv.Atoi(params.Get("per_page"))
-	if err != nil {
-		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "error converting per_page parameter to integer", err)
+		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, errInvalidInsightsPagination, err)
 		return
 	}
 
@@ -1003,14 +999,9 @@ func (h *PlaybookHandler) getTopPlaybooksForTeam(c *Context, w http.ResponseWrit
 	if !h.PermissionsCheck(w, c.logger, h.permissions.PlaybookList(userID, teamID)) {
 		return
 	}
-	page, err := strconv.Atoi(params.Get("page"))
+	page, perPage, err := parseInsightsPaginationParams(params)
 	if err != nil {
-		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "error converting page parameter to integer", err)
-		return
-	}
-	perPage, err := strconv.Atoi(params.Get("per_page"))
-	if err != nil {
-		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "error converting per_page parameter to integer", err)
+		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, errInvalidInsightsPagination, err)
 		return
 	}
 
@@ -1039,6 +1030,36 @@ func (h *PlaybookHandler) getTopPlaybooksForTeam(c *Context, w http.ResponseWrit
 		return
 	}
 	ReturnJSON(w, &topPlaybooks, http.StatusOK)
+}
+
+// errInvalidInsightsPagination is the public message returned for bad insights pagination values.
+const errInvalidInsightsPagination = "invalid page or per_page parameter"
+
+// parseInsightsPaginationParams parses the page and per_page query parameters of the
+// insights endpoints. Both are required and must be non-negative; per_page is capped at
+// MaxPerPage and page is bounded so that page*per_page cannot overflow.
+func parseInsightsPaginationParams(params url.Values) (page, perPage int, err error) {
+	page, err = strconv.Atoi(params.Get("page"))
+	if err != nil {
+		return 0, 0, errors.Wrap(err, "error converting page parameter to integer")
+	}
+	if page < 0 {
+		return 0, 0, errors.New("page parameter must be non-negative")
+	}
+	if page > math.MaxInt/MaxPerPage {
+		return 0, 0, errors.New("page parameter is too large")
+	}
+
+	perPage, err = strconv.Atoi(params.Get("per_page"))
+	if err != nil {
+		return 0, 0, errors.Wrap(err, "error converting per_page parameter to integer")
+	}
+	if perPage < 0 {
+		return 0, 0, errors.New("per_page parameter must be non-negative")
+	}
+	perPage = min(perPage, MaxPerPage)
+
+	return page, perPage, nil
 }
 
 // Copied from https://github.com/mattermost/mattermost/blob/e37459cd000bbcea6f09675285e2fe080bd52605/server/public/model/insights.go
