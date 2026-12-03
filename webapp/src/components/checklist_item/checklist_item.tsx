@@ -57,6 +57,7 @@ import {useAppSelector} from 'src/hooks/redux';
 import {selectTaskRequirementsEnabled} from 'src/selectors';
 
 import ChecklistItemHoverMenu, {HoverMenu} from './hover_menu';
+import TaskStatusMenu from './task_status_menu';
 import ChecklistItemDescription from './description';
 import ChecklistItemTitle from './title';
 import AssignTo, {EXTRA_OPTION_PREFIX_PROPERTY_USER, EXTRA_OPTION_PREFIX_ROLE} from './assign_to';
@@ -744,6 +745,25 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
         assigneeOnlyComplete && assigneeID && assigneeID !== currentUserId,
     );
 
+    const changeStatus = async (next: ChecklistItemState) => {
+        if (next === ChecklistItemState.Blocked) {
+            setShowBlockModal(true);
+            return;
+        }
+        if (next === ChecklistItemState.Closed && betaFeaturesEnabled && requirements.length > 0) {
+            setFillRequirementsEditMode(false);
+            setShowFillRequirementsModal(true);
+            return;
+        }
+        const response = await props.onChange?.(next);
+        if (response?.error) {
+            toaster.add({
+                content: formatMessage({defaultMessage: "Couldn't change the task status."}),
+                toastStyle: ToastStyle.Failure,
+            });
+        }
+    };
+
     const checkBoxButton = (
         <CheckBoxButton
             readOnly={props.readOnly}
@@ -879,6 +899,16 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
                             onSaveAndAddNew={props.onSaveAndAddNew ? handleSaveAndAddNew : undefined}
                         />
                     </ChecklistItemTitleWrapper>
+                    {props.playbookRunId && !props.isChannelChecklist && !props.newItem && !isEditing && (
+                        <TaskStatusMenu
+                            state={props.checklistItem.state}
+                            disabledStates={props.disabledTaskStates}
+                            readOnly={props.readOnly || isAssigneeOnlyLocked}
+                            readOnlyReason={isAssigneeOnlyLocked ? formatMessage({defaultMessage: 'Only the assignee can change this task'}) : undefined}
+                            onSelect={changeStatus}
+                            onOpenChange={setIsHoverMenuItemOpen}
+                        />
+                    )}
                 </CheckboxContainer>
                 {(descValue || isEditing) &&
                 <ChecklistItemDescription
