@@ -2535,6 +2535,7 @@ func (s *PlaybookRunServiceImpl) modifyCheckedState(playbookRunID, userID, newSt
 	}
 
 	var stateChanges []ChecklistItemStateChange
+	var assignedToBlocker, handedBack bool
 	if stateChanged {
 		fromState := itemToCheck.State
 		itemToCheck.State = newState
@@ -2544,6 +2545,9 @@ func (s *PlaybookRunServiceImpl) modifyCheckedState(playbookRunID, userID, newSt
 		if newState == ChecklistItemStateBlocked {
 			itemToCheck.BlockedReason = blockedReason
 			itemToCheck.BlockedByUserIDs = blockedByUserIDs
+			assignedToBlocker = assignToBlocker(&itemToCheck, timestamp)
+		} else if fromState == ChecklistItemStateBlocked {
+			handedBack = handBackFromBlocker(&itemToCheck, playbookRunToModify, timestamp)
 		}
 		if newState == ChecklistItemStateSkipped {
 			// Keeps this endpoint a strict superset of SkipChecklistItem, which is the only other way to
@@ -2563,6 +2567,14 @@ func (s *PlaybookRunServiceImpl) modifyCheckedState(playbookRunID, userID, newSt
 
 	if err := s.createTaskStateModifiedEvent(playbookRunID, userID, action, itemToCheck, timestamp); err != nil {
 		return err
+	}
+	if assignedToBlocker || handedBack {
+		if err := s.createBlockAssigneeEvent(playbookRunID, userID, itemToCheck, handedBack); err != nil {
+			return err
+		}
+	}
+	if assignedToBlocker {
+		s.addAssigneeParticipantAndDM(playbookRunID, userID, itemToCheck.AssigneeID, playbookRunToModify.ParticipantIDs, playbookRunToModify.OwnerUserID, "")
 	}
 	s.sendPlaybookRunObjectUpdatedWS(playbookRunID, originalRun, nil)
 
@@ -2684,6 +2696,9 @@ func (s *PlaybookRunServiceImpl) validateBlock(run *PlaybookRun, item ChecklistI
 // assignee and the acting user is not that assignee. Unassigned locked items are not restricted.
 func checkAssigneeOnlyComplete(item ChecklistItem, userID string) error {
 	if !item.AssigneeOnlyComplete || item.AssigneeID == "" || item.AssigneeID == userID {
+		return nil
+	}
+	if item.BlockHandback != nil && item.BlockHandback.AssigneeID == userID {
 		return nil
 	}
 	return ErrAssigneeOnlyComplete
@@ -3043,6 +3058,7 @@ func (s *PlaybookRunServiceImpl) SetRoleAssignee(playbookRunID, userID, assignee
 	itemToCheck.AssigneeType = assigneeType
 	itemToCheck.AssigneeID = resolvedAssigneeID
 	itemToCheck.AssigneePropertyFieldID = ""
+	itemToCheck.BlockHandback = nil
 	itemToCheck.AssigneeModified = timestamp
 	updateChecklistAndItemTimestamp(&playbookRunToModify.Checklists[checklistNumber], itemToCheck, timestamp)
 
@@ -3670,6 +3686,7 @@ func (s *PlaybookRunServiceImpl) skipChecklist(playbookRunID, userID string, tar
 		item.StateModified = timestamp
 		item.BlockedReason = ""
 		item.BlockedByUserIDs = nil
+		handBackFromBlocker(item, playbookRunToModify, timestamp)
 		stateChanges = append(stateChanges, newChecklistItemStateChange(playbookRunID, userID, *checklist, *item, fromState, timestamp))
 	}
 	updateAllChecklistsAndItemsTimestamps([]Checklist{*checklist}, timestamp)
@@ -3708,6 +3725,7 @@ func (s *PlaybookRunServiceImpl) restoreChecklist(playbookRunID, userID string, 
 		item.StateModified = timestamp
 		item.BlockedReason = ""
 		item.BlockedByUserIDs = nil
+		handBackFromBlocker(item, playbookRunToModify, timestamp)
 		stateChanges = append(stateChanges, newChecklistItemStateChange(playbookRunID, userID, *checklist, *item, fromState, timestamp))
 	}
 	updateAllChecklistsAndItemsTimestamps([]Checklist{*checklist}, timestamp)
@@ -3764,6 +3782,7 @@ func (s *PlaybookRunServiceImpl) skipChecklistItem(playbookRunID, userID string,
 	itemToSkip.StateModified = timestamp
 	itemToSkip.BlockedReason = ""
 	itemToSkip.BlockedByUserIDs = nil
+	handedBack := handBackFromBlocker(itemToSkip, playbookRunToModify, timestamp)
 	updateChecklistAndItemTimestamp(&playbookRunToModify.Checklists[checklistNumber], itemToSkip, timestamp)
 
 	skippedItem := *itemToSkip
@@ -3777,6 +3796,11 @@ func (s *PlaybookRunServiceImpl) skipChecklistItem(playbookRunID, userID string,
 
 	if err := s.createTaskStateModifiedEvent(playbookRunID, userID, taskStateActionSkip, skippedItem, timestamp); err != nil {
 		return err
+	}
+	if handedBack {
+		if err := s.createBlockAssigneeEvent(playbookRunID, userID, skippedItem, true); err != nil {
+			return err
+		}
 	}
 
 	// Pass a nil current run so the run is refetched and the WS payload carries the timeline event
@@ -6506,6 +6530,9 @@ func applyAssigneeUpdate(item *ChecklistItem, assigneeID string) (noChangeNeeded
 	noChangeNeeded = assigneeID == item.AssigneeID && item.AssigneeType == AssigneeTypeSpecificUser && item.AssigneePropertyFieldID == ""
 	item.AssigneeType = AssigneeTypeSpecificUser
 	item.AssigneePropertyFieldID = ""
+	if !noChangeNeeded {
+		item.BlockHandback = nil
+	}
 	return noChangeNeeded
 }
 
@@ -6518,6 +6545,9 @@ func applyPropertyUserAssigneeUpdate(item *ChecklistItem, propertyFieldID string
 	item.AssigneeType = AssigneeTypePropertyUser
 	item.AssigneePropertyFieldID = propertyFieldID
 	item.AssigneeID = resolvedUserID
+	if !noChangeNeeded {
+		item.BlockHandback = nil
+	}
 	return noChangeNeeded
 }
 

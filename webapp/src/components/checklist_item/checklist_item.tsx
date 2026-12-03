@@ -565,30 +565,42 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
             return null;
         }
 
+        const waitingOn = props.checklistItem.state === ChecklistItemState.Blocked && Boolean(props.checklistItem.block_handback);
+
         return (
-            <AssignTo
-                participantUserIds={props.participantUserIds}
-                assignee_id={assigneeID || ''}
-                assignee_type={assigneeType}
-                assignee_property_field_id={assigneePropertyFieldID}
-                assignee_only_complete={assigneeOnlyComplete}
-                editable={canChangeAssignee && !props.readOnly && !isSkipped()}
-                disabledReason={assigneeDisabledReason}
-                onSelectedChange={onAssigneeChange}
-                onExtraOptionSelected={onExtraOptionSelected}
-                onAssigneeOnlyCompleteChange={canChangeAssignee ? onAssigneeOnlyCompleteChange : undefined}
-                onOpenChange={onAssigneeMenuOpenChange}
-                roleOptions={roleOptions}
-                propertyFields={props.propertyFields}
-                propertyValues={props.propertyValues}
-                runOwnerUserId={props.runOwnerId}
-                runCreatorUserId={props.runCreatorId}
-                mode={props.playbookRunId ? 'run' : 'template'}
-                placement={'bottom-start'}
-                isEditing={false}
-                teamId={props.teamId}
-                channelId={props.channelId}
-            />
+            <AssigneeGroup>
+                {waitingOn && (
+                    <WaitingOnLabel
+                        data-testid='task-waiting-on'
+                        title={formatMessage({defaultMessage: 'Assigned while the task is blocked. It goes back to the previous assignee when unblocked.'})}
+                    >
+                        {formatMessage({defaultMessage: 'Waiting on'})}
+                    </WaitingOnLabel>
+                )}
+                <AssignTo
+                    participantUserIds={props.participantUserIds}
+                    assignee_id={assigneeID || ''}
+                    assignee_type={assigneeType}
+                    assignee_property_field_id={assigneePropertyFieldID}
+                    assignee_only_complete={assigneeOnlyComplete}
+                    editable={canChangeAssignee && !props.readOnly && !isSkipped()}
+                    disabledReason={assigneeDisabledReason}
+                    onSelectedChange={onAssigneeChange}
+                    onExtraOptionSelected={onExtraOptionSelected}
+                    onAssigneeOnlyCompleteChange={canChangeAssignee ? onAssigneeOnlyCompleteChange : undefined}
+                    onOpenChange={onAssigneeMenuOpenChange}
+                    roleOptions={roleOptions}
+                    propertyFields={props.propertyFields}
+                    propertyValues={props.propertyValues}
+                    runOwnerUserId={props.runOwnerId}
+                    runCreatorUserId={props.runCreatorId}
+                    mode={props.playbookRunId ? 'run' : 'template'}
+                    placement={'bottom-start'}
+                    isEditing={false}
+                    teamId={props.teamId}
+                    channelId={props.channelId}
+                />
+            </AssigneeGroup>
         );
     };
 
@@ -742,7 +754,8 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
     };
 
     const isAssigneeOnlyLocked = Boolean(
-        assigneeOnlyComplete && assigneeID && assigneeID !== currentUserId,
+        assigneeOnlyComplete && assigneeID && assigneeID !== currentUserId &&
+        props.checklistItem.block_handback?.assignee_id !== currentUserId,
     );
 
     const changeStatus = async (next: ChecklistItemState) => {
@@ -1043,6 +1056,18 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
 
 const AssigneeOnlyLockedCheckboxWrapper = styled.span`
     display: inline-flex;
+`;
+
+const AssigneeGroup = styled.div`
+    display: inline-flex;
+    align-items: center;
+    gap: var(--spacing-xxxs);
+`;
+
+const WaitingOnLabel = styled.span`
+    color: rgba(var(--center-channel-color-rgb), 0.64);
+    font-size: 12px;
+    line-height: 16px;
 `;
 
 const StatusRow = styled.div`
