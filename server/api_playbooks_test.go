@@ -1514,6 +1514,30 @@ func TestPlaybooksImportExport(t *testing.T) {
 		assert.Len(t, rawOptions, 2, "options should be preserved")
 	})
 
+	t.Run("Import skips properties with null options", func(t *testing.T) {
+		if testing.Short() {
+			t.Skip()
+		}
+
+		e.SetEnterpriseLicence()
+
+		importJSON := []byte(`{"title":"Null options","version":1,"properties":[
+			{"id":"p1","name":"Sev","type":"select","attrs":{"options":[null]}},
+			{"id":"p2","name":"Tags","type":"multiselect","attrs":{"options":[{"id":"o1","name":"A"},null]}},
+			{"id":"p3","name":"Owner","type":"user","attrs":{"options":[null]}},
+			{"id":"p4","name":"Owners","type":"multiuser","attrs":{"options":[null]}},
+			{"id":"p5","name":"Notes","type":"text","attrs":{}}
+		]}`)
+
+		newPlaybookID, err := e.PlaybooksClient.Playbooks.Import(context.Background(), importJSON, e.BasicTeam.Id)
+		require.NoError(t, err)
+
+		newFields, err := e.PlaybooksClient.Playbooks.GetPropertyFields(context.Background(), newPlaybookID)
+		require.NoError(t, err)
+		require.Len(t, newFields, 1)
+		assert.Equal(t, "Notes", newFields[0].Name)
+	})
+
 	t.Run("Export and import with conditions", func(t *testing.T) {
 		if testing.Short() {
 			t.Skip()
