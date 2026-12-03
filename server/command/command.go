@@ -175,6 +175,9 @@ func getAutocompleteData(addTestCommands bool) *model.AutocompleteData {
 		testData.AddTextArgument("An integer in case you need random, but reproducible, results", "Random seed (optional)", "")
 		test.AddCommand(testData)
 
+		testDemo := model.NewAutocompleteData("demo", "", "Create a demo playbook with a live run and finished runs for the timing report")
+		test.AddCommand(testDemo)
+
 		testSelf := model.NewAutocompleteData("self", "", "DESTRUCTIVE ACTION - Perform a series of self tests to ensure everything works as expected.")
 		test.AddCommand(testSelf)
 
@@ -1378,6 +1381,8 @@ func (r *Runner) actionTest(args []string) {
 		return
 	case "bulk-data":
 		r.actionTestData(params)
+	case "demo":
+		r.actionTestDemo()
 	case "self":
 		r.actionTestSelf(params)
 	case "dev-create-fields":
