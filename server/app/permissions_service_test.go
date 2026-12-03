@@ -645,6 +645,12 @@ func (s *stubRunService) AddPostToTimeline(*PlaybookRun, string, *model.Post, st
 func (s *stubRunService) RemoveTimelineEvent(string, string, string) error {
 	panic("stubRunService: RemoveTimelineEvent not implemented")
 }
+func (s *stubRunService) AddManualTimelineEvent(string, string, int64, string, string) (*TimelineEvent, error) {
+	panic("stubRunService: AddManualTimelineEvent not implemented")
+}
+func (s *stubRunService) VerifyTimeline(string) (*TimelineVerification, error) {
+	panic("stubRunService: VerifyTimeline not implemented")
+}
 func (s *stubRunService) UpdateStatus(string, string, StatusUpdateOptions) error {
 	panic("stubRunService: UpdateStatus not implemented")
 }

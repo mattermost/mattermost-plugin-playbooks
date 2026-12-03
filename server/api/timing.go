@@ -23,7 +23,7 @@ func validateTiming(playbook *app.Playbook, previous []app.TimingMetric) error {
 		return err
 	}
 	app.RebindTimingMetrics(playbook.TimingMetrics, app.EnsureChecklistItemIDs(playbook.Checklists))
-	return app.ValidateTimingMetrics(playbook.TimingMetrics, playbook.Checklists, previous)
+	return app.ValidateTimingMetrics(playbook.TimingMetrics, playbook.Checklists, app.TimingPhaseIDs(playbook), previous)
 }
 
 type playbookTiming struct {
@@ -64,7 +64,7 @@ func (h *PlaybookHandler) updatePlaybookTiming(c *Context, w http.ResponseWriter
 	if params.TimingMetrics == nil {
 		params.TimingMetrics = []app.TimingMetric{}
 	}
-	if err := app.ValidateTimingMetrics(params.TimingMetrics, playbook.Checklists, playbook.TimingMetrics); err != nil {
+	if err := app.ValidateTimingMetrics(params.TimingMetrics, playbook.Checklists, app.TimingPhaseIDs(&playbook), playbook.TimingMetrics); err != nil {
 		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "invalid timing metrics", err)
 		return
 	}

@@ -109,6 +109,9 @@ type Playbook struct {
 
 	TimingMetrics []TimingMetric `json:"timing_metrics" export:"timing_metrics"`
 
+	// DisabledTaskStates are the OptionalTaskStates people cannot move this playbook's tasks to.
+	DisabledTaskStates []string `json:"disabled_task_states" export:"disabled_task_states"`
+
 	// Deprecated: preserved for backwards compatibility with v1.27
 	BroadcastEnabled             bool `json:"broadcast_enabled" export:"-"`
 	WebhookOnStatusUpdateEnabled bool `json:"webhook_on_status_update_enabled" export:"-"`
@@ -169,6 +172,7 @@ func (p Playbook) Clone() Playbook {
 	newPlaybook.Checklists = newChecklists
 	newPlaybook.Metrics = append([]PlaybookMetricConfig(nil), p.Metrics...)
 	newPlaybook.TimingMetrics = append([]TimingMetric(nil), p.TimingMetrics...)
+	newPlaybook.DisabledTaskStates = append([]string(nil), p.DisabledTaskStates...)
 	if p.CustomPhases != nil {
 		newPlaybook.CustomPhases = append([]CustomPhase{}, p.CustomPhases...)
 	}

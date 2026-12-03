@@ -184,6 +184,8 @@ const TimingReportPage = () => {
                                 <th>{formatMessage({defaultMessage: 'p90'})}</th>
                                 <th>{formatMessage({defaultMessage: 'Target'})}</th>
                                 <th>{formatMessage({defaultMessage: 'Hit rate'})}</th>
+                                <th>{formatMessage({defaultMessage: 'Never completed'})}</th>
+                                <th>{formatMessage({defaultMessage: 'Reopened'})}</th>
                                 <th>{formatMessage({defaultMessage: 'In progress'})}</th>
                                 <th>{formatMessage({defaultMessage: "Can't be measured"})}</th>
                             </tr>
@@ -208,6 +210,13 @@ const TimingReportPage = () => {
                                             </HitRate>
                                         )}
                                     </td>
+                                    <td data-testid='timing-report-never-completed'>
+                                        {metric.not_reached_rate < 0 ? NONE : formatMessage(
+                                            {defaultMessage: '{count, number} ({rate, number, percent})'},
+                                            {count: metric.not_reached_count, rate: metric.not_reached_rate},
+                                        )}
+                                    </td>
+                                    <td>{metric.reopened_count}</td>
                                     <td>{metric.in_progress_count}</td>
                                     <td>{metric.unmeasurable_count}</td>
                                 </tr>

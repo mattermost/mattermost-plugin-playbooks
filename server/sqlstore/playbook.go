@@ -30,6 +30,7 @@ type sqlPlaybook struct {
 	ConcatenatedInvitedUserIDs            string
 	ConcatenatedInvitedGroupIDs           string
 	ConcatenatedSignalAnyKeywords         string
+	ConcatenatedDisabledTaskStates        string
 	ConcatenatedBroadcastChannelIDs       string
 	ConcatenatedWebhookOnCreationURLs     string
 	ConcatenatedWebhookOnStatusUpdateURLs string
@@ -181,6 +182,7 @@ func NewPlaybookStore(pluginAPI PluginAPIClient, sqlStore *SQLStore) app.Playboo
 			"p.ChecklistsJSON",
 			"p.PlaybookType",
 			"p.TimingMetricsJSON",
+			"p.ConcatenatedDisabledTaskStates",
 			"COALESCE(p.CategoryName, '') CategoryName",
 			"p.RunSummaryTemplateEnabled",
 			"COALESCE(p.RunSummaryTemplate, '') RunSummaryTemplate",
@@ -293,15 +295,16 @@ func (p *playbookStore) Create(playbook app.Playbook) (id string, err error) {
 			"ChannelMode":                             rawPlaybook.ChannelMode,
 			"RunNumberPrefix":                         rawPlaybook.RunNumberPrefix,
 			// NextRunNumber omitted: DB default (1) is always correct for new playbooks.
-			"AdminOnlyEdit":         rawPlaybook.AdminOnlyEdit,
-			"OwnerGroupOnlyActions": rawPlaybook.OwnerGroupOnlyActions,
-			"NewChannelOnly":        rawPlaybook.NewChannelOnly,
-			"AutoArchiveChannel":    rawPlaybook.AutoArchiveChannel,
-			"UseChecklistsAsPhases": rawPlaybook.UseChecklistsAsPhases,
-			"PhasesEnabled":         rawPlaybook.PhasesEnabled,
-			"CustomPhasesJSON":      rawPlaybook.CustomPhasesJSON,
-			"PlaybookType":          rawPlaybook.PlaybookType,
-			"TimingMetricsJSON":     rawPlaybook.TimingMetricsJSON,
+			"AdminOnlyEdit":                  rawPlaybook.AdminOnlyEdit,
+			"OwnerGroupOnlyActions":          rawPlaybook.OwnerGroupOnlyActions,
+			"NewChannelOnly":                 rawPlaybook.NewChannelOnly,
+			"AutoArchiveChannel":             rawPlaybook.AutoArchiveChannel,
+			"UseChecklistsAsPhases":          rawPlaybook.UseChecklistsAsPhases,
+			"PhasesEnabled":                  rawPlaybook.PhasesEnabled,
+			"CustomPhasesJSON":               rawPlaybook.CustomPhasesJSON,
+			"PlaybookType":                   rawPlaybook.PlaybookType,
+			"TimingMetricsJSON":              rawPlaybook.TimingMetricsJSON,
+			"ConcatenatedDisabledTaskStates": rawPlaybook.ConcatenatedDisabledTaskStates,
 		}))
 	if err != nil {
 		if pe, ok := errors.Cause(err).(*pq.Error); ok && pe.Code == pgUniqueViolation {
@@ -766,6 +769,7 @@ func (p *playbookStore) Update(playbook app.Playbook) (err error) {
 			"CustomPhasesJSON":                        rawPlaybook.CustomPhasesJSON,
 			"PlaybookType":                            rawPlaybook.PlaybookType,
 			"TimingMetricsJSON":                       rawPlaybook.TimingMetricsJSON,
+			"ConcatenatedDisabledTaskStates":          rawPlaybook.ConcatenatedDisabledTaskStates,
 		}).
 		Where(sq.Eq{"ID": rawPlaybook.ID}))
 
@@ -1283,6 +1287,7 @@ func toSQLPlaybook(playbook app.Playbook) (*sqlPlaybook, error) {
 		ConcatenatedInvitedUserIDs:            strings.Join(playbook.InvitedUserIDs, ","),
 		ConcatenatedInvitedGroupIDs:           strings.Join(playbook.InvitedGroupIDs, ","),
 		ConcatenatedSignalAnyKeywords:         strings.Join(playbook.SignalAnyKeywords, ","),
+		ConcatenatedDisabledTaskStates:        strings.Join(playbook.DisabledTaskStates, ","),
 		ConcatenatedBroadcastChannelIDs:       strings.Join(playbook.BroadcastChannelIDs, ","),
 		ConcatenatedWebhookOnCreationURLs:     strings.Join(playbook.WebhookOnCreationURLs, ","),
 		ConcatenatedWebhookOnStatusUpdateURLs: strings.Join(playbook.WebhookOnStatusUpdateURLs, ","),
@@ -1319,6 +1324,9 @@ func toPlaybook(rawPlaybook sqlPlaybook) (app.Playbook, error) {
 	}
 
 	p.SignalAnyKeywords = []string(nil)
+	if rawPlaybook.ConcatenatedDisabledTaskStates != "" {
+		p.DisabledTaskStates = strings.Split(rawPlaybook.ConcatenatedDisabledTaskStates, ",")
+	}
 	if rawPlaybook.ConcatenatedSignalAnyKeywords != "" {
 		p.SignalAnyKeywords = strings.Split(rawPlaybook.ConcatenatedSignalAnyKeywords, ",")
 	}

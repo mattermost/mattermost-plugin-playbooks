@@ -21,7 +21,7 @@ import {clientFetchPlaybook, savePlaybook} from 'src/client';
 import {useToaster} from 'src/components/backstage/toast_banner';
 import {ToastStyle} from 'src/components/backstage/toast';
 import {useAllowRetrospectiveAccess} from 'src/hooks';
-import {Checklist, PlaybookWithChecklist} from 'src/types/playbook';
+import {Checklist, OptionalTaskState, PlaybookWithChecklist} from 'src/types/playbook';
 import {PlaybookType, TimingMetric} from 'src/types/timing_metrics';
 import OwnerGroupOnlyActionsToggle from 'src/components/backstage/playbook_editor/owner_group_only_actions_toggle';
 
@@ -29,6 +29,7 @@ import StatusUpdates from './section_status_updates';
 import SectionAdminSettings from './section_admin_settings';
 import Retrospective from './section_retrospective';
 import SectionTiming from './section_timing';
+import SectionTaskStates from './section_task_states';
 import Actions, {PhasesChange} from './section_actions';
 import ScrollNavBase from './scroll_nav';
 import Section from './section';
@@ -73,6 +74,8 @@ const Outline = ({playbook, refetch, canEdit = true, adminOnlyEdit, showAdminSet
     const [timingOverride, setTimingOverride] = useState<{playbookType: PlaybookType, timingMetrics: TimingMetric[]} | undefined>(undefined);
     const playbookType = timingOverride?.playbookType ?? restPlaybook?.playbook_type ?? PlaybookType.Operational;
     const timingMetrics = timingOverride?.timingMetrics ?? restPlaybook?.timing_metrics ?? [];
+    const [disabledTaskStatesOverride, setDisabledTaskStatesOverride] = useState<OptionalTaskState[] | undefined>(undefined);
+    const disabledTaskStates = disabledTaskStatesOverride ?? restPlaybook?.disabled_task_states ?? [];
 
     // Settings are saved by fetching the latest playbook and PUTting it whole, so two saves in
     // flight at once could each overwrite the other's change. Run them one after another.
@@ -140,6 +143,21 @@ const Outline = ({playbook, refetch, canEdit = true, adminOnlyEdit, showAdminSet
             .catch(() => {
                 setPhasesOverride({});
                 refetch();
+                toaster.add({
+                    content: formatMessage({defaultMessage: 'Failed to save setting. Please try again.'}),
+                    toastStyle: ToastStyle.Failure,
+                });
+            });
+    };
+
+    const changeDisabledTaskStates = (next: OptionalTaskState[]) => {
+        if (archived || !canEdit || !restPlaybook) {
+            return;
+        }
+        setDisabledTaskStatesOverride(next);
+        saveWithLatest(restPlaybook.id, (latest) => ({...latest, disabled_task_states: next}))
+            .catch(() => {
+                setDisabledTaskStatesOverride(undefined);
                 toaster.add({
                     content: formatMessage({defaultMessage: 'Failed to save setting. Please try again.'}),
                     toastStyle: ToastStyle.Failure,
@@ -297,12 +315,25 @@ const Outline = ({playbook, refetch, canEdit = true, adminOnlyEdit, showAdminSet
             </Section>
             {restPlaybook && (
                 <Section
+                    id={'task-states'}
+                    title={formatMessage({defaultMessage: 'Task states'})}
+                >
+                    <SectionTaskStates
+                        disabledStates={disabledTaskStates}
+                        canEdit={canEdit && !archived}
+                        onChange={changeDisabledTaskStates}
+                    />
+                </Section>
+            )}
+            {restPlaybook && (
+                <Section
                     id={'timing'}
                     title={formatMessage({defaultMessage: 'Timing'})}
                 >
                     <SectionTiming
                         playbookId={playbook.id}
                         checklists={playbook.checklists as Checklist[]}
+                        phases={effectivePhases.enabled && !effectivePhases.useTaskLists ? effectivePhases.custom : []}
                         playbookType={playbookType}
                         timingMetrics={timingMetrics}
                         canEdit={canEdit && !archived}

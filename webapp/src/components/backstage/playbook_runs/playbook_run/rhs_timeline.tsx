@@ -1,7 +1,7 @@
 // Copyright (c) 2020-present Mattermost, Inc. All Rights Reserved.
 // See LICENSE.txt for license information.
 
-import React from 'react';
+import React, {useState} from 'react';
 import styled from 'styled-components';
 
 import {getChannelsNameMapInCurrentTeam} from 'mattermost-redux/selectors/entities/channels';
@@ -10,6 +10,7 @@ import {GlobalState} from '@mattermost/types/store';
 import {DateTime} from 'luxon';
 import {useIntl} from 'react-intl';
 import Scrollbars from 'react-custom-scrollbars';
+import {Button} from '@mattermost/compass-ui/components/button';
 
 import {useAppSelector} from 'src/hooks/redux';
 
@@ -17,11 +18,14 @@ import {renderThumbVertical, renderTrackHorizontal, renderView} from 'src/compon
 
 import TimelineEventItem from 'src/components/backstage/playbook_runs/playbook_run/retrospective/timeline_event_item';
 import {PlaybookRun} from 'src/types/playbook_run';
-import {clientRemoveTimelineEvent} from 'src/client';
+import {clientRemoveTimelineEvent, clientVerifyTimeline} from 'src/client';
 import MultiCheckbox, {CheckboxOption} from 'src/components/multi_checkbox';
 import {Role} from 'src/components/backstage/playbook_runs/shared';
 import {useTimelineEvents} from 'src/components/backstage/playbook_runs/playbook_run/timeline_utils';
-import {TimelineEventsFilter} from 'src/types/rhs';
+import {TimelineEventsFilter, TimelineVerification} from 'src/types/rhs';
+
+import AddTimelineEventModal from './add_timeline_event_modal';
+import TimelineIntegrityNotice from './timeline_integrity_notice';
 
 interface Props {
     playbookRun: PlaybookRun;
@@ -40,6 +44,20 @@ const RHSTimeline = ({playbookRun, role, options, selectOption, eventsFilter}: P
     );
 
     const [filteredEvents] = useTimelineEvents(playbookRun, eventsFilter);
+    const [addingEvent, setAddingEvent] = useState(false);
+    const [verifying, setVerifying] = useState(false);
+    const [verification, setVerification] = useState<TimelineVerification | 'error' | null>(null);
+
+    const verify = async () => {
+        setVerifying(true);
+        try {
+            setVerification((await clientVerifyTimeline(playbookRun.id)) ?? 'error');
+        } catch {
+            setVerification('error');
+        } finally {
+            setVerifying(false);
+        }
+    };
 
     if (!team) {
         return null;
@@ -69,6 +87,40 @@ const RHSTimeline = ({playbookRun, role, options, selectOption, eventsFilter}: P
                     />
                 </FilterButton>
             </Filters>
+            <Actions>
+                {role === Role.Participant && (
+                    <Button
+                        data-testid='timeline-add-event'
+                        emphasis='tertiary'
+                        size='x-small'
+                        onClick={() => setAddingEvent(true)}
+                    >
+                        {formatMessage({defaultMessage: 'Add event'})}
+                    </Button>
+                )}
+                <Button
+                    data-testid='timeline-verify'
+                    emphasis='tertiary'
+                    size='x-small'
+                    loading={verifying}
+                    onClick={verify}
+                >
+                    {formatMessage({defaultMessage: 'Check integrity'})}
+                </Button>
+            </Actions>
+            {verification && (
+                <Notice>
+                    <TimelineIntegrityNotice
+                        result={verification}
+                        onDismiss={() => setVerification(null)}
+                    />
+                </Notice>
+            )}
+            <AddTimelineEventModal
+                playbookRunId={playbookRun.id}
+                open={addingEvent}
+                onClose={() => setAddingEvent(false)}
+            />
             <Body>
                 <Scrollbars
                     autoHide={true}
@@ -132,6 +184,17 @@ const FilterText = styled.div`
 `;
 
 const FilterButton = styled.div`/* stylelint-disable no-empty-source */`;
+
+const Actions = styled.div`
+    display: flex;
+    justify-content: flex-end;
+    padding: var(--spacing-xs) var(--spacing-l);
+    gap: var(--spacing-xs);
+`;
+
+const Notice = styled.div`
+    padding: 0 var(--spacing-l) var(--spacing-s);
+`;
 
 const Body = styled.div`
     display: flex;
