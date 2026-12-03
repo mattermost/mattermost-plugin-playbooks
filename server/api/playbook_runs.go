@@ -834,14 +834,14 @@ func (h *PlaybookRunHandler) getChannels(c *Context, w http.ResponseWriter, r *h
 		return
 	}
 
-	playbookRuns, err := h.playbookRunService.GetPlaybookRuns(requesterInfo, *filterOptions)
+	playbookRuns, err := h.playbookRunService.GetPlaybookRunsSummaries(requesterInfo, *filterOptions)
 	if err != nil {
 		h.HandleError(w, c.logger, errors.Wrapf(err, "failed to get playbookRuns"))
 		return
 	}
 
-	channelIDs := make([]string, 0, len(playbookRuns.Items))
-	for _, playbookRun := range playbookRuns.Items {
+	channelIDs := make([]string, 0, len(playbookRuns))
+	for _, playbookRun := range playbookRuns {
 		channelIDs = append(channelIDs, playbookRun.ChannelID)
 	}
 

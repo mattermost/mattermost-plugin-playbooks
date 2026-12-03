@@ -36,6 +36,8 @@ var orderByClauses = map[string]string{
 	"Name:DESC":               "Name DESC",
 	"OwnerUserID:ASC":         "OwnerUserID ASC",
 	"OwnerUserID:DESC":        "OwnerUserID DESC",
+	"CommanderUserID:ASC":     "CommanderUserID ASC",
+	"CommanderUserID:DESC":    "CommanderUserID DESC",
 	"TeamID:ASC":              "TeamID ASC",
 	"TeamID:DESC":             "TeamID DESC",
 	"EndAt:ASC":               "EndAt ASC",
@@ -116,7 +118,7 @@ func applyPlaybookRunFilterOptionsSort(builder sq.SelectBuilder, options app.Pla
 	case app.SortByName:
 		sort = "Name"
 	case app.SortByOwnerUserID:
-		sort = "OwnerUserID"
+		sort = "CommanderUserID"
 	case app.SortByTeamID:
 		sort = "TeamID"
 	case app.SortByEndAt:
@@ -293,34 +295,25 @@ func NewPlaybookRunStore(pluginAPI PluginAPIClient, sqlStore *SQLStore) app.Play
 	}
 }
 
-// GetPlaybookRuns returns filtered playbook runs and the total count before paging.
-func (s *playbookRunStore) GetPlaybookRuns(requesterInfo app.RequesterInfo, options app.PlaybookRunFilterOptions) (*app.GetPlaybookRunsResults, error) {
-	permissionsExpr := s.buildPermissionsExpr(requesterInfo)
-	teamLimitExpr := buildTeamLimitExpr(requesterInfo, options.TeamID, tableAliasIncident)
-
-	queryForResults := s.playbookRunSelect.
-		Where(permissionsExpr).
-		Where(teamLimitExpr)
-
-	queryForTotal := s.store.builder.
-		Select("COUNT(*)").
-		From("IR_Incident AS i").
-		Where(permissionsExpr).
-		Where(teamLimitExpr)
+// applyPlaybookRunFilters adds the permission, team limit and filter conditions shared by every
+// query that lists runs from "IR_Incident AS i".
+func (s *playbookRunStore) applyPlaybookRunFilters(query sq.SelectBuilder, requesterInfo app.RequesterInfo, options app.PlaybookRunFilterOptions) sq.SelectBuilder {
+	// Filtering to the requester as participant already implies the participant permission path.
+	if options.ParticipantID == "" || strings.ToLower(options.ParticipantID) != requesterInfo.UserID {
+		query = query.Where(s.buildPermissionsExpr(requesterInfo))
+	}
+	query = query.Where(buildTeamLimitExpr(requesterInfo, options.TeamID, tableAliasIncident))
 
 	if len(options.Statuses) != 0 {
-		queryForResults = queryForResults.Where(sq.Eq{"i.CurrentStatus": options.Statuses})
-		queryForTotal = queryForTotal.Where(sq.Eq{"i.CurrentStatus": options.Statuses})
+		query = query.Where(sq.Eq{"i.CurrentStatus": options.Statuses})
 	}
 
 	if len(options.Types) != 0 {
-		queryForResults = queryForResults.Where(sq.Eq{"i.RunType": options.Types})
-		queryForTotal = queryForTotal.Where(sq.Eq{"i.RunType": options.Types})
+		query = query.Where(sq.Eq{"i.RunType": options.Types})
 	}
 
 	if options.OwnerID != "" {
-		queryForResults = queryForResults.Where(sq.Eq{"i.CommanderUserID": options.OwnerID})
-		queryForTotal = queryForTotal.Where(sq.Eq{"i.CommanderUserID": options.OwnerID})
+		query = query.Where(sq.Eq{"i.CommanderUserID": options.OwnerID})
 	}
 
 	if options.ParticipantID != "" {
@@ -333,8 +326,7 @@ func (s *playbookRunStore) GetPlaybookRuns(requesterInfo app.RequesterInfo, opti
 			Where(sq.Eq{"p.UserID": strings.ToLower(options.ParticipantID)}).
 			Suffix(")")
 
-		queryForResults = queryForResults.Where(membershipClause)
-		queryForTotal = queryForTotal.Where(membershipClause)
+		query = query.Where(membershipClause)
 	}
 
 	if options.ParticipantOrFollowerID != "" {
@@ -362,18 +354,15 @@ func (s *playbookRunStore) GetPlaybookRuns(requesterInfo app.RequesterInfo, opti
 			myRunsClause = append(myRunsClause, favoriteFilterExpr)
 		}
 
-		queryForResults = queryForResults.Where(myRunsClause)
-		queryForTotal = queryForTotal.Where(myRunsClause)
+		query = query.Where(myRunsClause)
 	}
 
 	if options.PlaybookID != "" {
-		queryForResults = queryForResults.Where(sq.Eq{"i.PlaybookID": options.PlaybookID})
-		queryForTotal = queryForTotal.Where(sq.Eq{"i.PlaybookID": options.PlaybookID})
+		query = query.Where(sq.Eq{"i.PlaybookID": options.PlaybookID})
 	}
 
 	if options.OmitEnded {
-		queryForResults = queryForResults.Where(sq.Eq{"i.EndAt": 0})
-		queryForTotal = queryForTotal.Where(sq.Eq{"i.EndAt": 0})
+		query = query.Where(sq.Eq{"i.EndAt": 0})
 	}
 
 	if options.SearchTerm != "" {
@@ -382,28 +371,65 @@ func (s *playbookRunStore) GetPlaybookRuns(requesterInfo app.RequesterInfo, opti
 		// Use sq.Expr with parameterized query to avoid Go-level string concatenation.
 		// The LIKE pattern is built in SQL using || operator with the parameter.
 		searchString := strings.ToLower(options.SearchTerm)
-		likeExpr := sq.Expr("LOWER(i.Name) LIKE '%' || ? || '%'", searchString)
-
-		queryForResults = queryForResults.Where(likeExpr)
-		queryForTotal = queryForTotal.Where(likeExpr)
+		query = query.Where(sq.Expr("LOWER(i.Name) LIKE '%' || ? || '%'", searchString))
 	}
 
 	if options.ChannelID != "" {
-		queryForResults = queryForResults.Where(sq.Eq{"i.ChannelId": options.ChannelID})
-		queryForTotal = queryForTotal.Where(sq.Eq{"i.ChannelId": options.ChannelID})
+		query = query.Where(sq.Eq{"i.ChannelId": options.ChannelID})
 	}
 
-	queryForResults = queryActiveBetweenTimes(queryForResults, options.ActiveGTE, options.ActiveLT)
-	queryForTotal = queryActiveBetweenTimes(queryForTotal, options.ActiveGTE, options.ActiveLT)
-
-	queryForResults = queryStartedBetweenTimes(queryForResults, options.StartedGTE, options.StartedLT)
-	queryForTotal = queryStartedBetweenTimes(queryForTotal, options.StartedGTE, options.StartedLT)
+	query = queryActiveBetweenTimes(query, options.ActiveGTE, options.ActiveLT)
+	query = queryStartedBetweenTimes(query, options.StartedGTE, options.StartedLT)
 
 	// Filter by UpdateAt for the activity since parameter
 	if options.ActivitySince > 0 {
-		queryForResults = queryForResults.Where(sq.GtOrEq{"i.UpdateAt": options.ActivitySince})
-		queryForTotal = queryForTotal.Where(sq.GtOrEq{"i.UpdateAt": options.ActivitySince})
+		query = query.Where(sq.GtOrEq{"i.UpdateAt": options.ActivitySince})
 	}
+
+	return query
+}
+
+// GetPlaybookRunsSummaries returns the ID, name, channel and team of the runs matching the options,
+// with the same filtering, permissions, sorting and paging as GetPlaybookRuns but without loading
+// the rest of each run, the extras or the total count.
+func (s *playbookRunStore) GetPlaybookRunsSummaries(requesterInfo app.RequesterInfo, options app.PlaybookRunFilterOptions) ([]app.PlaybookRunSummary, error) {
+	query := s.applyPlaybookRunFilters(
+		s.store.builder.
+			Select("i.ID", "i.Name AS Name", "i.TeamID", "i.ChannelID").
+			From("IR_Incident AS i"),
+		requesterInfo, options)
+
+	query, err := applyPlaybookRunFilterOptionsSort(query, options)
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to apply sort options")
+	}
+
+	// Metric sorts add a Metric column to the result, so it needs somewhere to land.
+	var rows []struct {
+		app.PlaybookRunSummary
+		Metric null.Int
+	}
+	if err := s.store.selectBuilder(s.store.db, &rows, query); err != nil {
+		return nil, errors.Wrap(err, "failed to query for playbook run summaries")
+	}
+
+	summaries := make([]app.PlaybookRunSummary, 0, len(rows))
+	for _, row := range rows {
+		summaries = append(summaries, row.PlaybookRunSummary)
+	}
+
+	return summaries, nil
+}
+
+// GetPlaybookRuns returns filtered playbook runs and the total count before paging.
+func (s *playbookRunStore) GetPlaybookRuns(requesterInfo app.RequesterInfo, options app.PlaybookRunFilterOptions) (*app.GetPlaybookRunsResults, error) {
+	queryForResults := s.applyPlaybookRunFilters(s.playbookRunSelect, requesterInfo, options)
+
+	queryForTotal := s.applyPlaybookRunFilters(
+		s.store.builder.
+			Select("COUNT(*)").
+			From("IR_Incident AS i"),
+		requesterInfo, options)
 
 	queryForResults, err := applyPlaybookRunFilterOptionsSort(queryForResults, options)
 	if err != nil {
@@ -1082,53 +1108,47 @@ func (s *playbookRunStore) buildPermissionsExpr(info app.RequesterInfo) sq.Sqliz
 		return nil
 	}
 
+	// Kept as a per-run primary key probe: as an IN set it stops being hashed once a user
+	// participates in a very large number of runs, and then scans the whole set per run.
+	participantExpr := sq.Expr(`EXISTS (
+			SELECT 1
+				FROM IR_Run_Participants AS rp
+				WHERE rp.IncidentID = i.ID
+				  AND rp.UserId = ?
+				  AND rp.IsParticipant = true
+		)`, info.UserID)
+
 	// Guests must be participants
 	if info.IsGuest {
-		return sq.Expr(`
-			  EXISTS(SELECT 1
-						 FROM IR_Run_Participants as rp
-						 WHERE rp.IncidentID = i.ID
-						   AND rp.UserId = ?
-						   AND rp.IsParticipant = true
-					   )
-		`, info.UserID)
+		return participantExpr
 	}
 
 	// 1. Is the user a participant of the run?
 	// 2. Is the playbook open to everyone on the team, or is the user a member of the playbook?
 	//    If so, they have permission to view the run.
 	// 3. For channelChecklists (runs without a playbook), is the user a member of the channel?
-	return sq.Expr(`
-        ((
-			EXISTS (
-                    SELECT 1
-						FROM IR_Run_Participants as rp
-						WHERE rp.IncidentID = i.ID
-						  AND rp.UserId = ?
-						  AND rp.IsParticipant = true
-					  )
-			) OR (
-				-- Playbook-based runs: check playbook permissions
-				(i.PlaybookID != '' AND i.PlaybookID IS NOT NULL) AND (
-					(SELECT Public
-						FROM IR_Playbook
-						WHERE ID = i.PlaybookID)
-					  OR EXISTS(
-							SELECT 1
-								FROM IR_PlaybookMember
-								WHERE PlaybookID = i.PlaybookID
-								  AND MemberID = ?)
-				)
-			) OR (
-				-- channelChecklists: check channel membership
-				(i.RunType = ? AND (i.PlaybookID = '' OR i.PlaybookID IS NULL)) AND
-				EXISTS(
-					SELECT 1
-					FROM ChannelMembers as cm
-					WHERE cm.ChannelId = i.ChannelID
-					  AND cm.UserId = ?
-				)
-		))`, info.UserID, info.UserID, app.RunTypeChannelChecklist, info.UserID)
+	return sq.Or{
+		participantExpr,
+		sq.Expr(`(
+			(i.PlaybookID != '' AND i.PlaybookID IS NOT NULL) AND i.PlaybookID IN (
+				SELECT ID FROM IR_Playbook WHERE Public
+				UNION
+				SELECT PlaybookID FROM IR_PlaybookMember WHERE MemberID = ?
+			)
+		)`, info.UserID),
+		// Restricted to channels hosting a checklist so the set stays small (and hashed) even
+		// for accounts that belong to a very large number of channels.
+		sq.Expr(`(
+			(i.RunType = ? AND (i.PlaybookID = '' OR i.PlaybookID IS NULL)) AND i.ChannelID IN (
+				SELECT cm.ChannelId
+					FROM ChannelMembers AS cm
+					JOIN IR_Incident AS ci ON ci.ChannelID = cm.ChannelId
+					WHERE cm.UserId = ?
+					  AND ci.RunType = ?
+					  AND (ci.PlaybookID = '' OR ci.PlaybookID IS NULL)
+			)
+		)`, app.RunTypeChannelChecklist, info.UserID, app.RunTypeChannelChecklist),
+	}
 }
 
 // Table alias constants - these are the only allowed values for buildTeamLimitExpr
