@@ -166,7 +166,7 @@ func ResolveTemplate(template string, opts ResolveOptions) (string, []string) {
 		nameLower := strings.ToLower(name)
 
 		idx, isField := fieldByName[nameLower]
-		if val, ok := sysTokens[nameLower]; ok && !(isField && isFieldOverridableToken(nameLower)) {
+		if val, ok := sysTokens[nameLower]; ok && (!isField || !isFieldOverridableToken(nameLower)) {
 			if val == "" {
 				unresolved = append(unresolved, name)
 				return match
