@@ -50,7 +50,10 @@ func (s *propertyService) CreatePropertyField(playbookID string, propertyField P
 	if err := validateReservedFieldName(propertyField.Name); err != nil {
 		return nil, err
 	}
+	return s.ImportPropertyField(playbookID, propertyField)
+}
 
+func (s *propertyService) ImportPropertyField(playbookID string, propertyField PropertyField) (*PropertyField, error) {
 	if err := propertyField.SanitizeAndValidate(); err != nil {
 		return nil, errors.Wrap(err, "invalid property field")
 	}

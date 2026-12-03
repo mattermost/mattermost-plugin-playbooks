@@ -3046,6 +3046,52 @@ func TestRunDateToken(t *testing.T) {
 		})
 		requireErrorWithStatusCode(t, err, http.StatusBadRequest)
 	})
+
+	t.Run("import keeps a grandfathered RUN_DATE attribute", func(t *testing.T) {
+		sourceID, err := e.PlaybooksAdminClient.Playbooks.Create(context.Background(), client.PlaybookCreateOptions{
+			Title:  "Run Date Import Source",
+			TeamID: e.BasicTeam.Id,
+			Public: true,
+		})
+		require.NoError(t, err)
+		_, err = e.PlaybooksAdminClient.Playbooks.CreatePropertyField(context.Background(), sourceID, client.PropertyFieldRequest{
+			Name: "Zone",
+			Type: "text",
+		})
+		require.NoError(t, err)
+
+		exported, err := e.PlaybooksAdminClient.Playbooks.Export(context.Background(), sourceID)
+		require.NoError(t, err)
+
+		// Simulate an export from a server where a RUN_DATE field predates the token.
+		var exportData map[string]any
+		require.NoError(t, json.Unmarshal(exported, &exportData))
+		props := exportData["properties"].([]any)
+		require.Len(t, props, 1)
+		props[0].(map[string]any)["name"] = "RUN_DATE"
+		exportData["channel_name_template"] = "{SEQ} - {RUN_DATE}"
+		exportData["channel_name_template_locked"] = true
+		exported, err = json.Marshal(exportData)
+		require.NoError(t, err)
+
+		importedID, err := e.PlaybooksAdminClient.Playbooks.Import(context.Background(), exported, e.BasicTeam.Id)
+		require.NoError(t, err)
+
+		fields, err := e.PlaybooksAdminClient.Playbooks.GetPropertyFields(context.Background(), importedID)
+		require.NoError(t, err)
+		require.Len(t, fields, 1, "the RUN_DATE attribute must survive the import")
+		require.Equal(t, "RUN_DATE", fields[0].Name)
+
+		run, err := e.PlaybooksClient.PlaybookRuns.Create(context.Background(), client.PlaybookRunCreateOptions{
+			Name:           "ignored because the template is locked",
+			OwnerUserID:    e.RegularUser.Id,
+			TeamID:         e.BasicTeam.Id,
+			PlaybookID:     importedID,
+			PropertyValues: map[string]json.RawMessage{fields[0].ID: json.RawMessage(`"Sprint 12"`)},
+		})
+		require.NoError(t, err)
+		require.Equal(t, run.SequentialID+" - Sprint 12", run.Name, "the attribute, not the date, fills {RUN_DATE}")
+	})
 }
 
 func stringPtr(s string) *string {

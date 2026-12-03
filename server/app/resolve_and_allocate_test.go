@@ -108,6 +108,9 @@ func (s *allocPropertyServiceStub) SanitizePropertyValue(_ model.PropertyFieldTy
 func (s *allocPropertyServiceStub) CreatePropertyField(string, PropertyField) (*PropertyField, error) {
 	panic("not called")
 }
+func (s *allocPropertyServiceStub) ImportPropertyField(string, PropertyField) (*PropertyField, error) {
+	panic("not called")
+}
 func (s *allocPropertyServiceStub) GetPropertyField(string) (*PropertyField, error) {
 	panic("not called")
 }

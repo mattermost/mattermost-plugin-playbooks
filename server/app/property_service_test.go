@@ -993,6 +993,37 @@ func TestPropertyService_UpdatePropertyField_ReservedNames(t *testing.T) {
 	})
 }
 
+func TestPropertyService_CreateAndImportPropertyField_ReservedNames(t *testing.T) {
+	const groupID = "group-id"
+	playbookID := model.NewId()
+	field := PropertyField{
+		PropertyField: model.PropertyField{Name: "RUN_DATE", Type: model.PropertyFieldTypeText},
+		Attrs:         Attrs{Visibility: PropertyFieldVisibilityDefault},
+	}
+
+	t.Run("creating a field with a reserved name is rejected", func(t *testing.T) {
+		mockAPI := &plugintest.API{}
+		s := &propertyService{api: pluginapi.NewClient(mockAPI, nil), groupID: groupID}
+
+		_, err := s.CreatePropertyField(playbookID, field)
+		require.ErrorIs(t, err, ErrReservedPropertyFieldName)
+		mockAPI.AssertNotCalled(t, "CreatePropertyField", mock.Anything)
+	})
+
+	t.Run("importing a field with a reserved name keeps it", func(t *testing.T) {
+		mockAPI := &plugintest.API{}
+		mockAPI.On("CountPropertyFieldsForTarget", groupID, PropertyTargetTypePlaybook, playbookID, false).Return(int64(0), nil)
+		mockAPI.On("CreatePropertyField", mock.AnythingOfType("*model.PropertyField")).
+			Return(func(f *model.PropertyField) (*model.PropertyField, error) { return f, nil })
+		t.Cleanup(func() { mockAPI.AssertExpectations(t) })
+		s := &propertyService{api: pluginapi.NewClient(mockAPI, nil), groupID: groupID}
+
+		imported, err := s.ImportPropertyField(playbookID, field)
+		require.NoError(t, err)
+		require.Equal(t, "RUN_DATE", imported.Name)
+	})
+}
+
 func TestValidateReservedFieldName(t *testing.T) {
 	t.Run("rejects OWNER (uppercase)", func(t *testing.T) {
 		err := validateReservedFieldName("OWNER")

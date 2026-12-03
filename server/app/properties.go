@@ -195,6 +195,9 @@ type PropertyServiceReader interface {
 
 type PropertyService interface {
 	CreatePropertyField(playbookID string, propertyField PropertyField) (*PropertyField, error)
+	// ImportPropertyField is CreatePropertyField without the reserved-name check, for fields
+	// recreated from an export that may predate their name becoming reserved.
+	ImportPropertyField(playbookID string, propertyField PropertyField) (*PropertyField, error)
 	GetPropertyField(propertyID string) (*PropertyField, error)
 	GetPropertyFields(playbookID string) ([]PropertyField, error)
 	GetPropertyFieldsSince(playbookID string, updatedSince int64) ([]PropertyField, error)
