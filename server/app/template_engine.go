@@ -145,7 +145,7 @@ func ResolveTemplate(template string, opts ResolveOptions) (string, []string) {
 	// Pre-build a case-insensitive index for O(1) field lookups.
 	fieldByName := make(map[string]int, len(opts.Fields))
 	for i := range opts.Fields {
-		fieldByName[strings.ToLower(opts.Fields[i].Name)] = i
+		fieldByName[strings.ToLower(strings.TrimSpace(opts.Fields[i].Name))] = i
 	}
 
 	// Pre-build a case-insensitive index for system tokens.

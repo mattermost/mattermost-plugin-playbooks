@@ -240,6 +240,17 @@ func TestResolveTemplate(t *testing.T) {
 		require.Nil(t, unresolved)
 	})
 
+	t.Run("field name with surrounding whitespace still overrides the token", func(t *testing.T) {
+		f := textField("fid1", " Run_Date ")
+		result, unresolved := ResolveTemplate("{RUN_DATE}", ResolveOptions{
+			Fields:       []PropertyField{f},
+			Values:       map[string]json.RawMessage{"fid1": mustJSON("from-field")},
+			SystemTokens: map[string]string{"RUN_DATE": "2026-12-02"},
+		})
+		require.Equal(t, "from-field", result)
+		require.Nil(t, unresolved)
+	})
+
 	t.Run("shadowing field with no value is unresolved instead of falling back to the token", func(t *testing.T) {
 		f := textField("fid1", "RUN_DATE")
 		result, unresolved := ResolveTemplate("{RUN_DATE}", ResolveOptions{

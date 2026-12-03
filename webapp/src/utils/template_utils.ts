@@ -172,7 +172,7 @@ export function resolveTemplatePreview(
         defaultSystemTokens.RUN_DATE = formatRunDate(Date.now());
     }
 
-    const fieldByName = new Map(fields.map((f) => [f.name.toLowerCase(), f]));
+    const fieldByName = new Map(fields.map((f) => [f.name.trim().toLowerCase(), f]));
 
     return template.replace(/\{([^}]+)\}/g, (match, inner: string) => {
         const name = inner.trim();

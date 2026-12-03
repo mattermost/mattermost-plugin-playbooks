@@ -372,6 +372,13 @@ describe('template_utils', () => {
                 expect(buildTemplatePreview('{RUN_DATE}', shadowing, {'field-rd': 'Sprint 12'})).toBe('Sprint 12');
                 expect(buildTemplatePreview('{RUN_DATE}', shadowing, {})).toBe('{RUN_DATE}');
             });
+
+            it('should match an attribute name with surrounding whitespace', () => {
+                const padded = [
+                    {id: 'field-rd', name: ' Run_Date ', type: 'text', group_id: 'g1', attrs: {visibility: 'always', sort_order: 1}},
+                ] as PropertyField[];
+                expect(buildTemplatePreview('{RUN_DATE}', padded, {'field-rd': 'Sprint 12'})).toBe('Sprint 12');
+            });
         });
     });
 });
