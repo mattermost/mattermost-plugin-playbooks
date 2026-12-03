@@ -13,6 +13,8 @@ import {TimingReport, TimingReportRow} from 'src/types/timing_metrics';
 import {Badge, humanizeMillis} from 'src/components/backstage/playbook_runs/playbook_run/rhs_info_waiting_time';
 import {SecondaryButton} from 'src/components/assets/buttons';
 
+import TimingMetricCards from './timing_metric_cards';
+
 const DAY = 24 * 60 * 60 * 1000;
 const NONE = '—';
 
@@ -171,6 +173,8 @@ const TimingReportPage = () => {
             {data && data.metrics.length === 0 && (
                 <Empty>{formatMessage({defaultMessage: 'No runs with timing metrics yet. Add timing metrics in a playbook\'s Timing section.'})}</Empty>
             )}
+
+            {data && data.metrics.length > 0 && <TimingMetricCards metrics={data.metrics}/>}
 
             {data && data.metrics.length > 0 && (
                 <Card>
