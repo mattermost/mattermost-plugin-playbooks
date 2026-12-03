@@ -24,6 +24,7 @@ import (
 
 	"github.com/mattermost/mattermost-plugin-playbooks/server/api"
 	"github.com/mattermost/mattermost-plugin-playbooks/server/app"
+	"github.com/mattermost/mattermost-plugin-playbooks/server/boardssource"
 	"github.com/mattermost/mattermost-plugin-playbooks/server/bot"
 	"github.com/mattermost/mattermost-plugin-playbooks/server/command"
 	"github.com/mattermost/mattermost-plugin-playbooks/server/config"
@@ -63,6 +64,7 @@ type Plugin struct {
 	mcpServer            *mcphelper.Server
 	mcpExposeExternal    bool
 	mcpMu                sync.RWMutex
+	boardsRegistrar      *boardssource.Registrar
 
 	cancelRunning     context.CancelFunc
 	cancelRunningLock sync.Mutex
@@ -269,6 +271,8 @@ func (p *Plugin) OnActivate() error {
 	api.NewActionsHandler(p.handler.APIRouter, p.channelActionService, p.pluginAPI, p.permissions)
 	api.NewCategoryHandler(p.handler.APIRouter, pluginAPIClient, p.categoryService, p.playbookService, p.playbookRunService, p.permissions)
 	api.NewConditionHandler(p.handler.APIRouter, p.conditionService, p.playbookService, p.playbookRunService, p.propertyService, p.permissions, pluginAPIClient)
+	p.handler.MountRootHandler(boardssource.PathPrefix, p.newBoardsSourceHandler(auditorService))
+
 	api.NewTabAppHandler(
 		p.handler,
 		p.playbookRunService,
@@ -313,6 +317,9 @@ func (p *Plugin) OnActivate() error {
 		}
 		p.registerMCPServerBestEffort()
 	}
+
+	p.boardsRegistrar = boardssource.NewRegistrar(p.API, manifest.Id)
+	p.boardsRegistrar.Start()
 
 	return nil
 }
@@ -447,6 +454,10 @@ func (p *Plugin) getErrorCounterHandler() func(next http.Handler) http.Handler {
 
 func (p *Plugin) OnDeactivate() error {
 	p.unregisterMCPServerBestEffort()
+
+	if p.boardsRegistrar != nil {
+		p.boardsRegistrar.Stop()
+	}
 
 	p.cancelRunningLock.Lock()
 	if p.cancelRunning != nil {
