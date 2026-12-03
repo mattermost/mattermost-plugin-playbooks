@@ -13,7 +13,6 @@ import {useIntl} from 'react-intl';
 
 import {SelectorWrapper} from 'src/components/backstage/playbook_edit/automation/styles';
 import {
-    FIELD_OVERRIDABLE_TOKENS,
     SYSTEM_TOKENS,
     buildTemplatePreview,
     extractTemplateFieldNames,
@@ -67,25 +66,26 @@ export const TemplateInput = ({enabled, placeholderText, input, onChange, onBlur
 
     // Each name is offered once, as whatever it resolves to: an attribute that overrides a token
     // replaces the token's option, and an attribute named like any other token is hidden by it.
-    const systemTokenOptions = useMemo<TokenOption[]>(() => {
-        const overridden = new Set(shadowedSystemTokens(fieldNames));
-        return [...SYSTEM_TOKENS].filter((token) => !overridden.has(token)).map((token) => ({
+    const overriddenTokens = useMemo(() => new Set(shadowedSystemTokens(fieldNames)), [fieldNames]);
+
+    const systemTokenOptions = useMemo<TokenOption[]>(() => [...SYSTEM_TOKENS]
+        .filter((token) => !overriddenTokens.has(token))
+        .map((token) => ({
             value: token,
             description: TOKEN_DESCRIPTIONS[token] ? formatMessage(TOKEN_DESCRIPTIONS[token]) : '',
             isSystem: true,
-        }));
-    }, [fieldNames, formatMessage]);
+        })), [overriddenTokens, formatMessage]);
 
     const fieldOptions = useMemo<TokenOption[]>(() => fieldNames
         .filter((name) => {
             const upper = name.trim().toUpperCase();
-            return !SYSTEM_TOKENS.has(upper) || FIELD_OVERRIDABLE_TOKENS.has(upper);
+            return !SYSTEM_TOKENS.has(upper) || overriddenTokens.has(upper);
         })
         .map((name) => ({
             value: name,
             description: '',
             isSystem: false,
-        })), [fieldNames]);
+        })), [fieldNames, overriddenTokens]);
 
     const allOptions = useMemo<TokenOption[]>(() => [
         ...systemTokenOptions,
@@ -116,8 +116,8 @@ export const TemplateInput = ({enabled, placeholderText, input, onChange, onBlur
 
     const shadowedTokensInUse = useMemo(() => {
         const used = new Set(extractTemplateFieldNames(input, fieldNames).map((n) => n.toUpperCase()));
-        return shadowedSystemTokens(fieldNames).filter((token) => used.has(token));
-    }, [input, fieldNames]);
+        return [...overriddenTokens].filter((token) => used.has(token));
+    }, [input, fieldNames, overriddenTokens]);
 
     // Only warn for intentional-looking tokens — avoids false positives on bare `{` chars.
     const hasUnclosedKnownToken = useMemo(() => {

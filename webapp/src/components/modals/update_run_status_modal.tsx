@@ -145,25 +145,10 @@ export function useStatusMessagePreview(playbookRunId: string, message: string |
     useEnsureProfiles(reporterIds);
     const creatorTimezone = useAppSelector((state) => runDateTimezone(getUser(state, run?.reporter_user_id ?? '')?.timezone));
 
-    const derived = useMemo(() => {
-        if (!run) {
-            return null;
-        }
-        return buildRunTemplateContext(run, userMap, creatorTimezone);
-    }, [run, userMap, creatorTimezone]);
-
-    return useMemo(() => {
-        if (!message || !derived) {
-            return '';
-        }
-        const resolved = resolveTemplatePreview(message, derived.fields, derived.values, {
-            SEQ: derived.seqValue,
-            OWNER: derived.ownerName,
-            CREATOR: derived.creatorName,
-            RUN_DATE: derived.runDate,
-        }, userMap);
-        return resolved === message ? '' : resolved;
-    }, [message, derived, userMap]);
+    return useMemo(
+        () => (message && run ? computeStatusMessagePreview(message, run, userMap, creatorTimezone) : ''),
+        [message, run, userMap, creatorTimezone],
+    );
 }
 
 export const UpdateRunStatusModal = ({

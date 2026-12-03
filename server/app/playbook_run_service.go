@@ -6858,7 +6858,7 @@ func formatRunDate(createAt int64, creator *model.User) string {
 			loc = tz
 		}
 	}
-	return time.UnixMilli(createAt).In(loc).Format(runDateFormat)
+	return time.UnixMilli(createAt).In(loc).Format(time.DateOnly)
 }
 
 // resolveUserDisplayName resolves a user ID to a display name, falling back to the raw ID.

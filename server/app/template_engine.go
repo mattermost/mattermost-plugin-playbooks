@@ -109,9 +109,6 @@ func hasFieldNamed(fields []PropertyField, name string) bool {
 	return false
 }
 
-// runDateFormat is the layout for {RUN_DATE}; it matches how Date property fields are formatted.
-const runDateFormat = "2006-01-02"
-
 // isSystemToken checks if a name matches a built-in system token (case-insensitive).
 func isSystemToken(name string) bool {
 	for _, tok := range systemTokens {
@@ -168,7 +165,8 @@ func ResolveTemplate(template string, opts ResolveOptions) (string, []string) {
 		name := strings.TrimSpace(match[1 : len(match)-1])
 		nameLower := strings.ToLower(name)
 
-		if val, ok := sysTokens[nameLower]; ok && !isFieldOverridableToken(nameLower) {
+		idx, isField := fieldByName[nameLower]
+		if val, ok := sysTokens[nameLower]; ok && !(isField && isFieldOverridableToken(nameLower)) {
 			if val == "" {
 				unresolved = append(unresolved, name)
 				return match
@@ -176,7 +174,7 @@ func ResolveTemplate(template string, opts ResolveOptions) (string, []string) {
 			return val
 		}
 
-		if idx, ok := fieldByName[nameLower]; ok {
+		if isField {
 			if opts.Values == nil {
 				unresolved = append(unresolved, name)
 				return match
@@ -192,14 +190,6 @@ func ResolveTemplate(template string, opts ResolveOptions) (string, []string) {
 				return match
 			}
 			return formatted
-		}
-
-		if val, ok := sysTokens[nameLower]; ok {
-			if val == "" {
-				unresolved = append(unresolved, name)
-				return match
-			}
-			return val
 		}
 
 		unresolved = append(unresolved, name)
@@ -345,21 +335,21 @@ func DefaultFormatPropertyValue(field *PropertyField, raw json.RawMessage) (stri
 		// First try unmarshaling as a number (JSON numeric date stored as millis)
 		var numValue float64
 		if json.Unmarshal(raw, &numValue) == nil && numValue > epochMsMin {
-			return time.UnixMilli(int64(numValue)).UTC().Format("2006-01-02"), false
+			return time.UnixMilli(int64(numValue)).UTC().Format(time.DateOnly), false
 		}
 		var stringValue string
 		if err := json.Unmarshal(raw, &stringValue); err != nil {
 			return string(raw), false
 		}
 		if t, err := time.Parse(time.RFC3339, stringValue); err == nil {
-			return t.Format("2006-01-02"), false
+			return t.Format(time.DateOnly), false
 		}
-		if t, err := time.Parse("2006-01-02", stringValue); err == nil {
-			return t.Format("2006-01-02"), false
+		if t, err := time.Parse(time.DateOnly, stringValue); err == nil {
+			return t.Format(time.DateOnly), false
 		}
 		// Numeric-string millisecond timestamp
 		if ms, err := strconv.ParseInt(stringValue, 10, 64); err == nil && ms > epochMsMin {
-			return time.UnixMilli(ms).UTC().Format("2006-01-02"), false
+			return time.UnixMilli(ms).UTC().Format(time.DateOnly), false
 		}
 		return stringValue, false
 

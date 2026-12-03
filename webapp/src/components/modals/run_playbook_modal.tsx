@@ -227,14 +227,15 @@ export const RunPlaybookModal = ({
 
     const locked = hasTemplate && (restPlaybook?.channel_name_template_locked ?? false);
 
+    const attributeNames = useMemo(() => (playbookAttributes ?? []).map((f) => f.name), [playbookAttributes]);
+
     const templateFieldNames = useMemo(() => {
         const names = new Set<string>();
-        const attributeNames = (playbookAttributes ?? []).map((f) => f.name);
         if (playbook?.channel_name_template) {
             extractTemplateFieldNames(playbook.channel_name_template, attributeNames).forEach((n) => names.add(n.toLowerCase()));
         }
         return names;
-    }, [playbook?.channel_name_template, playbookAttributes]);
+    }, [playbook?.channel_name_template, attributeNames]);
 
     // An edited (unlocked) name can reference an attribute that overrides a system token the
     // template doesn't use. Its input is offered but optional: the server resolves a typed name
@@ -244,16 +245,15 @@ export const RunPlaybookModal = ({
         if (locked) {
             return names;
         }
-        const attributeNames = (playbookAttributes ?? []).map((f) => f.name);
         const overridden = new Set(shadowedSystemTokens(attributeNames));
         extractTemplateFieldNames(runName, attributeNames)
-            .filter((n) => overridden.has(n.trim().toUpperCase()) && !templateFieldNames.has(n.toLowerCase()))
+            .filter((n) => overridden.has(n.trim().toUpperCase()))
             .forEach((n) => names.add(n.toLowerCase()));
         return names;
-    }, [locked, playbookAttributes, runName, templateFieldNames]);
+    }, [locked, attributeNames, runName]);
 
     const templateFields = useMemo(() => {
-        if (!playbookAttributes || playbookAttributes.length === 0 || (templateFieldNames.size === 0 && editedNameFieldNames.size === 0)) {
+        if (!playbookAttributes) {
             return [];
         }
         const seen = new Set<string>();

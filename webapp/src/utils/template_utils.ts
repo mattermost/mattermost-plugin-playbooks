@@ -3,6 +3,7 @@
 
 // KEEP IN SYNC with server/app/template_engine.go (same token syntax, system tokens, and per-type formatting rules).
 
+import {DateTime} from 'luxon';
 import {GlobalState} from '@mattermost/types/store';
 import {getCurrentUser} from 'mattermost-redux/selectors/entities/users';
 
@@ -41,16 +42,11 @@ export function formatSequentialID(prefix: string, runNumber: number): string {
  * falling back to UTC when the timezone is empty or unknown.
  */
 export function formatRunDate(epochMs: number, timeZone?: string): string {
-    const format = (tz: string) => {
-        const parts = new Intl.DateTimeFormat('en-US', {timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit'}).formatToParts(new Date(epochMs));
-        const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value ?? '';
-        return `${part('year')}-${part('month')}-${part('day')}`;
-    };
-    try {
-        return format(timeZone || 'UTC');
-    } catch {
-        return format('UTC');
+    let date = DateTime.fromMillis(epochMs, {zone: timeZone || 'UTC'});
+    if (!date.isValid) {
+        date = DateTime.fromMillis(epochMs, {zone: 'UTC'});
     }
+    return date.toISODate() ?? '';
 }
 
 type UserTimezoneSettings = {
@@ -170,9 +166,11 @@ export function resolveTemplatePreview(
         SEQ: 'N',
         OWNER: DEFAULT_OWNER_TOKEN,
         CREATOR: DEFAULT_CREATOR_TOKEN,
-        RUN_DATE: formatRunDate(Date.now()),
         ...normalizedSystemTokens,
     };
+    if (!('RUN_DATE' in defaultSystemTokens)) {
+        defaultSystemTokens.RUN_DATE = formatRunDate(Date.now());
+    }
 
     const fieldByName = new Map(fields.map((f) => [f.name.toLowerCase(), f]));
 
@@ -180,13 +178,12 @@ export function resolveTemplatePreview(
         const name = inner.trim();
         const upper = name.toUpperCase();
 
-        if (upper in defaultSystemTokens && !FIELD_OVERRIDABLE_TOKENS.has(upper)) {
+        const field = fieldByName.get(name.toLowerCase());
+        if (upper in defaultSystemTokens && !(field && FIELD_OVERRIDABLE_TOKENS.has(upper))) {
             return defaultSystemTokens[upper];
         }
-
-        const field = fieldByName.get(name.toLowerCase());
         if (!field) {
-            return upper in defaultSystemTokens ? defaultSystemTokens[upper] : match;
+            return match;
         }
         const val = values[field.id];
         if (val === undefined || val === null || val === '') {
