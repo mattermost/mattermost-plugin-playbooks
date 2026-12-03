@@ -16,6 +16,9 @@ const mockState = {
             profiles: {
                 'viewer-id': {id: 'viewer-id', timezone: {useAutomaticTimezone: 'false', manualTimezone: 'Asia/Tokyo', automaticTimezone: ''}},
                 'reporter-id': {id: 'reporter-id', timezone: {useAutomaticTimezone: 'false', manualTimezone: 'America/Los_Angeles', automaticTimezone: ''}},
+
+                // No useAutomaticTimezone key: the server uses automaticTimezone.
+                'auto-reporter-id': {id: 'auto-reporter-id', timezone: {manualTimezone: 'Asia/Tokyo', automaticTimezone: 'America/Los_Angeles'}},
             },
         },
     },
@@ -185,5 +188,16 @@ describe('useStatusMessagePreview', () => {
 
         expect(component!.toJSON()).toMatchObject({children: ['Started 2001-02-02']});
         expect(mockUseEnsureProfiles).toHaveBeenCalledWith(['reporter-id']);
+    });
+
+    it('uses the automatic timezone when the creator has no useAutomaticTimezone setting, like the server', () => {
+        mockUseRun.mockReturnValue([makeRun({reporter_user_id: 'auto-reporter-id', create_at: Date.UTC(2001, 1, 3, 5, 30)})]);
+
+        let component: renderer.ReactTestRenderer;
+        act(() => {
+            component = renderer.create(<PreviewHarness message='Started {RUN_DATE}'/>);
+        });
+
+        expect(component!.toJSON()).toMatchObject({children: ['Started 2001-02-02']});
     });
 });

@@ -13,6 +13,7 @@ import {useIntl} from 'react-intl';
 
 import {SelectorWrapper} from 'src/components/backstage/playbook_edit/automation/styles';
 import {
+    FIELD_OVERRIDABLE_TOKENS,
     SYSTEM_TOKENS,
     buildTemplatePreview,
     extractTemplateFieldNames,
@@ -64,19 +65,27 @@ export const TemplateInput = ({enabled, placeholderText, input, onChange, onBlur
     // isInsert=true when opened via the insert button (no `{` was typed).
     const [trigger, setTrigger] = useState<TriggerState>(null);
 
-    const systemTokenOptions = useMemo<TokenOption[]>(() =>
-        [...SYSTEM_TOKENS].map((token) => ({
+    // Each name is offered once, as whatever it resolves to: an attribute that overrides a token
+    // replaces the token's option, and an attribute named like any other token is hidden by it.
+    const systemTokenOptions = useMemo<TokenOption[]>(() => {
+        const overridden = new Set(shadowedSystemTokens(fieldNames));
+        return [...SYSTEM_TOKENS].filter((token) => !overridden.has(token)).map((token) => ({
             value: token,
             description: TOKEN_DESCRIPTIONS[token] ? formatMessage(TOKEN_DESCRIPTIONS[token]) : '',
             isSystem: true,
-        })),
-    [formatMessage]);
+        }));
+    }, [fieldNames, formatMessage]);
 
-    const fieldOptions = useMemo<TokenOption[]>(() => fieldNames.map((name) => ({
-        value: name,
-        description: '',
-        isSystem: false,
-    })), [fieldNames]);
+    const fieldOptions = useMemo<TokenOption[]>(() => fieldNames
+        .filter((name) => {
+            const upper = name.trim().toUpperCase();
+            return !SYSTEM_TOKENS.has(upper) || FIELD_OVERRIDABLE_TOKENS.has(upper);
+        })
+        .map((name) => ({
+            value: name,
+            description: '',
+            isSystem: false,
+        })), [fieldNames]);
 
     const allOptions = useMemo<TokenOption[]>(() => [
         ...systemTokenOptions,

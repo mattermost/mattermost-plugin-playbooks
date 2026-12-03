@@ -6,7 +6,6 @@ import styled from 'styled-components';
 import {FormattedMessage, useIntl} from 'react-intl';
 import {CodeBracketsIcon, SettingsOutlineIcon} from '@mattermost/compass-icons/components';
 import {getCurrentTeamId} from 'mattermost-redux/selectors/entities/teams';
-import {getCurrentTimezone} from 'mattermost-redux/selectors/entities/timezone';
 
 import {useAppDispatch, useAppSelector} from 'src/hooks/redux';
 
@@ -24,6 +23,7 @@ import ChannelSelector from 'src/components/backstage/channel_selector';
 import ClearIndicator from 'src/components/backstage/playbook_edit/automation/clear_indicator';
 import MenuList from 'src/components/backstage/playbook_edit/automation/menu_list';
 import {TemplateInput} from 'src/components/backstage/playbook_edit/automation/template_input';
+import {getCurrentUserRunDateTimezone} from 'src/utils/template_utils';
 import {BaseInput} from 'src/components/assets/inputs';
 import CheckboxInput from 'src/components/backstage/runs_list/checkbox_input';
 
@@ -45,7 +45,7 @@ export const CreateAChannel = ({playbook, setPlaybook, setChangesMade, fieldName
     const {formatMessage} = useIntl();
     const dispatch = useAppDispatch();
     const teamId = useAppSelector(getCurrentTeamId);
-    const currentTimezone = useAppSelector(getCurrentTimezone);
+    const currentTimezone = useAppSelector(getCurrentUserRunDateTimezone);
     const disabled = disabledProp || playbook.delete_at !== 0;
     const [insertCounter, setInsertCounter] = useState(0);
     const templateEnabled = !disabled && playbook.channel_mode === 'create_new_channel';

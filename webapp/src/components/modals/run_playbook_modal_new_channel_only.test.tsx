@@ -68,6 +68,13 @@ jest.mock('src/hooks', () => ({
     useCanCreatePlaybooksInTeam: () => true,
     usePlaybook: jest.fn(),
     usePlaybookAttributes: jest.fn(() => null),
+
+    // Mirrors the real hook from the usePlaybookAttributes mock: undefined means still fetching.
+    usePlaybookAttributesWithStatus: (playbookId: string) => {
+        const {usePlaybookAttributes} = jest.requireMock('src/hooks');
+        const attributes = usePlaybookAttributes(playbookId);
+        return {attributes: attributes ?? undefined, loading: attributes === undefined};
+    },
 }));
 
 jest.mock('src/hooks/crud', () => ({

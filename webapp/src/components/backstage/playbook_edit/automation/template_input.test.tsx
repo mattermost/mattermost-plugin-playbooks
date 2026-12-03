@@ -289,6 +289,43 @@ describe('TemplateInput', () => {
             expect(JSON.stringify(suggestion)).toContain('Run start date (YYYY-MM-DD)');
         });
 
+        it('offers an overriding attribute instead of the built-in variable', () => {
+            const component = renderer.create(
+                <TemplateInput
+                    enabled={true}
+                    placeholderText='Enter template'
+                    input='{SEQ} - {'
+                    onChange={jest.fn()}
+                    fieldNames={['Run_Date']}
+                    testId='tpl'
+                />,
+            );
+            simulateInput(component, '{SEQ} - {RUN');
+
+            const tree = component.toJSON();
+            expect(findNodeByTestId(tree, 'tpl-suggestion-Run_Date')).not.toBeNull();
+            expect(findNodeByTestId(tree, 'tpl-suggestion-RUN_DATE')).toBeNull();
+        });
+
+        it('offers {OWNER} rather than an attribute named Owner, without a warning', () => {
+            const component = renderer.create(
+                <TemplateInput
+                    enabled={true}
+                    placeholderText='Enter template'
+                    input='{OWNER} {'
+                    onChange={jest.fn()}
+                    fieldNames={['Owner']}
+                    testId='tpl'
+                />,
+            );
+            simulateInput(component, '{OWNER} {OW');
+
+            const tree = component.toJSON();
+            expect(findNodeByTestId(tree, 'tpl-suggestion-OWNER')).not.toBeNull();
+            expect(findNodeByTestId(tree, 'tpl-suggestion-Owner')).toBeNull();
+            expect(findNodeByTestId(tree, 'tpl-shadowed-token-hint')).toBeNull();
+        });
+
         it("previews today's date in the given timezone without warnings", () => {
             const component = renderer.create(
                 <TemplateInput

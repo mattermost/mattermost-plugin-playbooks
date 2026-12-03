@@ -16,7 +16,6 @@ import styled from 'styled-components';
 import {getCurrentUserId, getUser} from 'mattermost-redux/selectors/entities/users';
 import {getProfilesByIds} from 'mattermost-redux/actions/users';
 import {getTeammateNameDisplaySetting} from 'mattermost-redux/selectors/entities/preferences';
-import {getCurrentTimezone} from 'mattermost-redux/selectors/entities/timezone';
 import {displayUsername} from 'mattermost-redux/utils/user_utils';
 import {ArrowLeftIcon, CloseIcon} from '@mattermost/compass-icons/components';
 import {Button} from '@mattermost/shared/components/button';
@@ -29,7 +28,7 @@ import General from 'mattermost-redux/constants/general';
 import {useAppDispatch, useAppSelector} from 'src/hooks/redux';
 
 import {getPlaybooksGraphQLClient} from 'src/graphql_client';
-import {useCanCreatePlaybooksInTeam, usePlaybook, usePlaybookAttributes} from 'src/hooks';
+import {useCanCreatePlaybooksInTeam, usePlaybook, usePlaybookAttributesWithStatus} from 'src/hooks';
 import {usePlaybook as useRestPlaybook} from 'src/hooks/crud';
 import {useAllowPlaybookAttributes} from 'src/hooks/license';
 import {BaseInput, BaseTextArea} from 'src/components/assets/inputs';
@@ -50,7 +49,8 @@ import LoadingSpinner from 'src/components/assets/loading_spinner';
 import {
     buildTemplatePreview,
     extractTemplateFieldNames,
-    referencesSystemToken,
+    getCurrentUserRunDateTimezone,
+    referencesFieldOverridableToken,
     shadowedSystemTokens,
 } from 'src/utils/template_utils';
 import {PropertyField, PropertyFieldType} from 'src/types/properties';
@@ -90,7 +90,7 @@ export const RunPlaybookModal = ({
     const [step, setStep] = useState(playbookId === undefined ? 'select-playbook' : 'run-details');
     const [selectedPlaybookId, setSelectedPlaybookId] = useState(playbookId);
     const [playbook, {isFetching: playbookLoading, error: playbookError}] = usePlaybook(selectedPlaybookId || '');
-    const playbookAttributes = usePlaybookAttributes(selectedPlaybookId || '');
+    const {attributes: playbookAttributes, loading: attributesFetching} = usePlaybookAttributesWithStatus(selectedPlaybookId || '');
 
     // useRestPlaybook's isFetching flips to false as soon as the fetch is fired, not once it
     // resolves (see useThing), so it can't signal "still loading" here — restPlaybook itself
@@ -129,7 +129,7 @@ export const RunPlaybookModal = ({
     const currentChannel = useAppSelector(getCurrentChannel);
     const currentChannelIsDMOrGM = currentChannel?.type === General.DM_CHANNEL || currentChannel?.type === General.GM_CHANNEL;
     const currentUserId = useAppSelector(getCurrentUserId);
-    const currentTimezone = useAppSelector(getCurrentTimezone);
+    const currentTimezone = useAppSelector(getCurrentUserRunDateTimezone);
     const userId = (playbook?.default_owner_enabled && playbook.default_owner_id) ? playbook.default_owner_id : currentUserId;
 
     const teammateNameDisplaySetting = useAppSelector(getTeammateNameDisplaySetting) || '';
@@ -225,49 +225,59 @@ export const RunPlaybookModal = ({
         setCreatePublicRun(playbook.create_public_playbook_run);
     }, [playbook?.id, selectedPlaybookId, playbookInitializationKey]);
 
+    const locked = hasTemplate && (restPlaybook?.channel_name_template_locked ?? false);
+
     const templateFieldNames = useMemo(() => {
         const names = new Set<string>();
         const attributeNames = (playbookAttributes ?? []).map((f) => f.name);
         if (playbook?.channel_name_template) {
             extractTemplateFieldNames(playbook.channel_name_template, attributeNames).forEach((n) => names.add(n.toLowerCase()));
         }
-
-        // An edited name can reference a field that shadows a system token the template doesn't use.
-        const shadowed = new Set(shadowedSystemTokens(attributeNames));
-        if (shadowed.size > 0) {
-            extractTemplateFieldNames(runName, attributeNames)
-                .filter((n) => shadowed.has(n.trim().toUpperCase()))
-                .forEach((n) => names.add(n.toLowerCase()));
-        }
         return names;
-    }, [playbook?.channel_name_template, playbookAttributes, runName]);
+    }, [playbook?.channel_name_template, playbookAttributes]);
+
+    // An edited (unlocked) name can reference an attribute that overrides a system token the
+    // template doesn't use. Its input is offered but optional: the server resolves a typed name
+    // best-effort and leaves unresolved tokens as literal text.
+    const editedNameFieldNames = useMemo(() => {
+        const names = new Set<string>();
+        if (locked) {
+            return names;
+        }
+        const attributeNames = (playbookAttributes ?? []).map((f) => f.name);
+        const overridden = new Set(shadowedSystemTokens(attributeNames));
+        extractTemplateFieldNames(runName, attributeNames)
+            .filter((n) => overridden.has(n.trim().toUpperCase()) && !templateFieldNames.has(n.toLowerCase()))
+            .forEach((n) => names.add(n.toLowerCase()));
+        return names;
+    }, [locked, playbookAttributes, runName, templateFieldNames]);
 
     const templateFields = useMemo(() => {
-        if (!playbookAttributes || playbookAttributes.length === 0 || templateFieldNames.size === 0) {
+        if (!playbookAttributes || playbookAttributes.length === 0 || (templateFieldNames.size === 0 && editedNameFieldNames.size === 0)) {
             return [];
         }
         const seen = new Set<string>();
         return playbookAttributes.filter((f) => {
             const lower = f.name.toLowerCase();
-            if (templateFieldNames.has(lower) && !seen.has(lower)) {
+            if ((templateFieldNames.has(lower) || editedNameFieldNames.has(lower)) && !seen.has(lower)) {
                 seen.add(lower);
                 return true;
             }
             return false;
         }) as unknown as PropertyField[];
-    }, [playbookAttributes, templateFieldNames]);
+    }, [playbookAttributes, templateFieldNames, editedNameFieldNames]);
 
     const allowPlaybookAttributes = useAllowPlaybookAttributes();
 
-    // Block submission until the attribute list is known for a template that references fields,
-    // or a system token an attribute with the same name could shadow: required-field coverage
-    // and shadowing cannot be determined before then.
-    const attributesLoading = playbookAttributes === undefined && (
+    // Block submission while the attribute list is being fetched for a name that needs it:
+    // one referencing attributes, or a token an attribute could override. Required-field
+    // coverage and overriding cannot be determined before then.
+    const template = playbook?.channel_name_template ?? '';
+    const attributesLoading = attributesFetching && (
         templateFieldNames.size > 0 ||
-        (allowPlaybookAttributes && (referencesSystemToken(playbook?.channel_name_template ?? '') || referencesSystemToken(runName)))
+        extractTemplateFieldNames(runName).length > 0 ||
+        (allowPlaybookAttributes && (referencesFieldOverridableToken(template) || referencesFieldOverridableToken(runName)))
     );
-
-    const locked = hasTemplate && (restPlaybook?.channel_name_template_locked ?? false);
 
     const unmatchedTemplateNames = useMemo(() => {
         if (!playbook?.channel_name_template || templateFieldNames.size === 0) {
@@ -330,6 +340,9 @@ export const RunPlaybookModal = ({
     const namePreviewTooLong = effectiveResolvedName !== '' && [...effectiveResolvedName].length > RUN_NAME_MAX_LENGTH;
 
     const requiredFieldsFilled = useMemo(() => templateFields.every((field) => {
+        if (!templateFieldNames.has(field.name.toLowerCase())) {
+            return true;
+        }
         const val = propertyValues[field.id];
         if (val === undefined || val === null || val === '') {
             return false;
@@ -338,7 +351,7 @@ export const RunPlaybookModal = ({
             return false;
         }
         return true;
-    }), [templateFields, propertyValues]);
+    }), [templateFields, templateFieldNames, propertyValues]);
 
     const isFormValid = !attributesLoading && nameValid && !namePreviewTooLong && requiredFieldsFilled && unmatchedTemplateNames.length === 0 && (createNewChannel || channelId !== '');
 
@@ -532,9 +545,7 @@ export const RunPlaybookModal = ({
                     )}
                     {namePreviewTooLong && (
                         <ErrorMessage data-testid='run-name-preview-error'>
-                            {locked ?
-                                formatMessage({defaultMessage: 'The resolved run name exceeds the {maxLength}-character limit. Shorten the field values used in the template.'}, {maxLength: RUN_NAME_MAX_LENGTH}) :
-                                formatMessage({defaultMessage: 'The resolved run name exceeds the {maxLength}-character limit. Shorten the name or use fewer fields.'}, {maxLength: RUN_NAME_MAX_LENGTH})}
+                            {locked ? formatMessage({defaultMessage: 'The resolved run name exceeds the {maxLength}-character limit. Shorten the field values used in the template.'}, {maxLength: RUN_NAME_MAX_LENGTH}) : formatMessage({defaultMessage: 'The resolved run name exceeds the {maxLength}-character limit. Shorten the name or use fewer fields.'}, {maxLength: RUN_NAME_MAX_LENGTH})}
                         </ErrorMessage>
                     )}
                     {templateFields.length > 0 && (

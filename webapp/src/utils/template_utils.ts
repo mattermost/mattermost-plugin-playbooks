@@ -3,11 +3,18 @@
 
 // KEEP IN SYNC with server/app/template_engine.go (same token syntax, system tokens, and per-type formatting rules).
 
+import {GlobalState} from '@mattermost/types/store';
+import {getCurrentUser} from 'mattermost-redux/selectors/entities/users';
+
 import {PropertyField, PropertyFieldType} from 'src/types/properties';
 
 // System token names recognized by the template engine (case-insensitive).
-// A property field with the same name takes precedence over the token.
 export const SYSTEM_TOKENS = new Set(['SEQ', 'OWNER', 'CREATOR', 'RUN_DATE']);
+
+// System tokens that a property field with the same name overrides, so templates written against
+// such a field before the token existed keep their meaning. Every other token wins over a field.
+// KEEP IN SYNC with fieldOverridableTokens in server/app/template_engine.go.
+export const FIELD_OVERRIDABLE_TOKENS = new Set(['RUN_DATE']);
 
 const DEFAULT_OWNER_TOKEN = "Owner's name";
 const DEFAULT_CREATOR_TOKEN = "Creator's name";
@@ -46,13 +53,35 @@ export function formatRunDate(epochMs: number, timeZone?: string): string {
     }
 }
 
-// Names of system tokens hidden by a property field with the same name (upper-cased).
-export function shadowedSystemTokens(fieldNames: string[]): string[] {
-    return fieldNames.map((n) => n.trim().toUpperCase()).filter((n) => SYSTEM_TOKENS.has(n));
+type UserTimezoneSettings = {
+    useAutomaticTimezone?: string | boolean;
+    automaticTimezone?: string;
+    manualTimezone?: string;
+};
+
+/**
+ * The IANA timezone the server uses for {RUN_DATE}, mirroring timeutils.GetUserTimezone: the
+ * automatic timezone unless useAutomaticTimezone is exactly "false". This intentionally differs
+ * from mattermost-redux's getUserCurrentTimezone when the key is missing or empty.
+ */
+export function runDateTimezone(timezone?: UserTimezoneSettings | null): string {
+    if (!timezone) {
+        return '';
+    }
+    const useManual = String(timezone.useAutomaticTimezone) === 'false';
+    return (useManual ? timezone.manualTimezone : timezone.automaticTimezone) ?? '';
 }
 
-// Extract field names referenced in a template. System tokens are excluded unless one of
-// fieldNames has the same name, since such a field takes precedence over the token.
+// The current user's timezone as the server resolves it for {RUN_DATE}.
+export const getCurrentUserRunDateTimezone = (state: GlobalState) => runDateTimezone(getCurrentUser(state)?.timezone);
+
+// Names of field-overridable system tokens hidden by a property field with the same name (upper-cased).
+export function shadowedSystemTokens(fieldNames: string[]): string[] {
+    return fieldNames.map((n) => n.trim().toUpperCase()).filter((n) => FIELD_OVERRIDABLE_TOKENS.has(n));
+}
+
+// Extract field names referenced in a template. System tokens are excluded unless they are
+// field-overridable and one of fieldNames has the same name, since that field then wins.
 export function extractTemplateFieldNames(template: string, fieldNames: string[] = []): string[] {
     const shadowed = new Set(shadowedSystemTokens(fieldNames));
     const names: string[] = [];
@@ -68,9 +97,9 @@ export function extractTemplateFieldNames(template: string, fieldNames: string[]
     return names;
 }
 
-// Whether the template references a system token that a property field could shadow.
-export function referencesSystemToken(template: string): boolean {
-    return [...template.matchAll(/\{([^}]+)\}/g)].some((m) => SYSTEM_TOKENS.has(m[1].trim().toUpperCase()));
+// Whether the template references a system token that a property field could override.
+export function referencesFieldOverridableToken(template: string): boolean {
+    return [...template.matchAll(/\{([^}]+)\}/g)].some((m) => FIELD_OVERRIDABLE_TOKENS.has(m[1].trim().toUpperCase()));
 }
 
 export type BuildTemplatePreviewOptions = {
@@ -120,7 +149,7 @@ export function buildTemplatePreview(
 // System tokens: {SEQ} → "N", {OWNER} → ownerFallback, {CREATOR} → creatorFallback,
 // {RUN_DATE} → today's date (UTC).
 // Custom systemTokens parameter allows callers to provide display values (takes precedence).
-// A field with the same name as a system token takes precedence over the token, matching the server.
+// System tokens win over a field with the same name, except FIELD_OVERRIDABLE_TOKENS, matching the server.
 // ownerFallback / creatorFallback should be a localized string from formatMessage when called
 // from React; defaults to English for non-React contexts.
 // userMap maps user IDs to display names for resolving user/multiuser field values.
@@ -150,6 +179,10 @@ export function resolveTemplatePreview(
     return template.replace(/\{([^}]+)\}/g, (match, inner: string) => {
         const name = inner.trim();
         const upper = name.toUpperCase();
+
+        if (upper in defaultSystemTokens && !FIELD_OVERRIDABLE_TOKENS.has(upper)) {
+            return defaultSystemTokens[upper];
+        }
 
         const field = fieldByName.get(name.toLowerCase());
         if (!field) {

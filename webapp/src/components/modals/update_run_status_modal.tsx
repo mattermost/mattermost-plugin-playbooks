@@ -14,7 +14,6 @@ import {useIntl} from 'react-intl';
 import {DateTime, Duration} from 'luxon';
 
 import {getCurrentUserId, getUser} from 'mattermost-redux/selectors/entities/users';
-import {getUserCurrentTimezone} from 'mattermost-redux/utils/timezone_utils';
 import {getChannel} from 'mattermost-redux/selectors/entities/channels';
 
 import {ApolloProvider, useQuery} from '@apollo/client';
@@ -57,7 +56,7 @@ import {useFinishRunConfirmationMessage} from 'src/components/backstage/playbook
 import {getPlaybooksGraphQLClient} from 'src/graphql_client';
 import {getFragmentData, graphql} from 'src/graphql/generated';
 import {DefaultMessageFragment, ReminderTimerFragment} from 'src/graphql/generated/graphql';
-import {formatRunDate, resolveTemplatePreview} from 'src/utils/template_utils';
+import {formatRunDate, resolveTemplatePreview, runDateTimezone} from 'src/utils/template_utils';
 import {PropertyField} from 'src/types/properties';
 import {PlaybookRun} from 'src/types/playbook_run';
 
@@ -144,7 +143,7 @@ export function useStatusMessagePreview(playbookRunId: string, message: string |
     const userMap = useUserDisplayNameMap();
     const reporterIds = useMemo(() => (run?.reporter_user_id ? [run.reporter_user_id] : []), [run?.reporter_user_id]);
     useEnsureProfiles(reporterIds);
-    const creatorTimezone = useAppSelector((state) => getUserCurrentTimezone(getUser(state, run?.reporter_user_id ?? '')?.timezone));
+    const creatorTimezone = useAppSelector((state) => runDateTimezone(getUser(state, run?.reporter_user_id ?? '')?.timezone));
 
     const derived = useMemo(() => {
         if (!run) {
