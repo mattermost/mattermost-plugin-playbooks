@@ -640,6 +640,11 @@ func (p *PermissionsService) RunManageProperties(userID, runID string) error {
 	return p.runManagePropertiesWithPlaybookRun(userID, run)
 }
 
+// RunManagePropertiesWithRun checks property management access on an already-loaded run.
+func (p *PermissionsService) RunManagePropertiesWithRun(userID string, run *PlaybookRun) error {
+	return p.runManagePropertiesWithPlaybookRun(userID, run)
+}
+
 func (p *PermissionsService) runManagePropertiesWithPlaybookRun(userID string, run *PlaybookRun) error {
 	// For DM/GM runs (empty TeamID), skip team check and use channel-based permissions
 	if run.TeamID != "" && !p.canViewTeam(userID, run.TeamID) {
@@ -683,6 +688,11 @@ func (p *PermissionsService) RunView(userID, runID string) error {
 		return errors.Wrapf(err, "Unable to get run to determine permissions, run id `%s`", runID)
 	}
 
+	return p.RunViewWithRun(userID, run)
+}
+
+// RunViewWithRun applies the RunView check to an already-loaded run.
+func (p *PermissionsService) RunViewWithRun(userID string, run *PlaybookRun) error {
 	return p.runViewWithPlaybook(nil, userID, run, func() (Playbook, error) {
 		return p.playbookService.Get(run.PlaybookID)
 	})
