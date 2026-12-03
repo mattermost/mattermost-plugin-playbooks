@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	graphql "github.com/graph-gophers/graphql-go"
 	"github.com/sirupsen/logrus"
@@ -303,16 +304,80 @@ func TestCheckGraphQLQueryLimitsFailsClosed(t *testing.T) {
 	})
 }
 
+func TestGraphQLOverlapValidationLimit(t *testing.T) {
+	schema, err := graphql.ParseSchema(SchemaFile, &RootResolver{}, baseGraphQLSchemaOpts()...)
+	require.NoError(t, err)
+
+	for name, query := range map[string]string{
+		"unused fragment repeating one field": `query Q { __typename } fragment F on Run { ` + strings.Repeat("id ", 10000) + ` }`,
+		// ~45k pairs: above the 10k cap but below graphql-go's own default of 100k.
+		"unused fragment between the cap and the library default": `query Q { __typename } fragment F on Run { ` + strings.Repeat("id ", 300) + ` }`,
+		"unused fragment pair": `query Q { __typename } fragment F on Playbook { ` + strings.Repeat("id ", 150) + ` } fragment G on Query { playbook(id: "a") { ...F } playbook(id: "a") { ...F } }`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			require.LessOrEqual(t, len(query), maxGraphQLQueryLength)
+
+			start := time.Now()
+			resp := schema.Exec(context.Background(), query, "Q", nil)
+			assert.Less(t, time.Since(start), 30*time.Second)
+
+			require.NotEmpty(t, resp.Errors)
+			rules := []string{}
+			for _, e := range resp.Errors {
+				rules = append(rules, e.Rule)
+			}
+			assert.Contains(t, rules, "OverlapValidationLimitExceeded")
+		})
+	}
+
+	t.Run("webapp documents still validate", func(t *testing.T) {
+		for name, document := range webappDocuments(t) {
+			for _, e := range schema.Validate(document) {
+				assert.NotEqual(t, "OverlapValidationLimitExceeded", e.Rule, name)
+			}
+		}
+	})
+}
+
+func TestStripTypenameKeys(t *testing.T) {
+	vars := map[string]interface{}{
+		"__typename": "X",
+		"updates": map[string]interface{}{
+			"checklists": []interface{}{
+				map[string]interface{}{"__typename": "Checklist", "title": "t", "items": []interface{}{
+					map[string]interface{}{"__typename": "ChecklistItem", "title": "i"},
+				}},
+			},
+		},
+	}
+	vars["__typename"] = "playbook-id" // a variable that happens to be named __typename
+	stripVariableTypenames(vars)
+	stripVariableTypenames(nil)
+
+	item := vars["updates"].(map[string]interface{})["checklists"].([]interface{})[0].(map[string]interface{})
+	assert.Equal(t, "playbook-id", vars["__typename"])
+	assert.NotContains(t, item, "__typename")
+	assert.Equal(t, "t", item["title"])
+	assert.NotContains(t, item["items"].([]interface{})[0], "__typename")
+}
+
 func TestSafeExecRecoversParserPanics(t *testing.T) {
 	schema, err := graphql.ParseSchema(SchemaFile, &RootResolver{}, graphql.UseFieldResolvers())
 	require.NoError(t, err)
 
-	for name, query := range map[string]string{
-		"invalid escape in overlapping args":   `query Q { playbook(id: "\777") { id } playbook(id: "\777") { id } }`,
-		"out of range int in overlapping args": `query Q { playbook(id: 99999999999999999999) { id } playbook(id: 99999999999999999999) { id } }`,
+	for name, tc := range map[string]struct {
+		query         string
+		bareExecPanic bool
+	}{
+		"invalid escape in overlapping args": {query: `query Q { playbook(id: "\777") { id } playbook(id: "\777") { id } }`, bareExecPanic: true},
+		// graphql-go v1.11.2 no longer panics here; safeExec must still return an error response.
+		"out of range int in overlapping args": {query: `query Q { playbook(id: 99999999999999999999) { id } playbook(id: 99999999999999999999) { id } }`},
 	} {
+		query := tc.query
 		t.Run(name, func(t *testing.T) {
-			require.Panics(t, func() { schema.Exec(context.Background(), query, "Q", nil) }, "bare Exec should panic")
+			if tc.bareExecPanic {
+				require.Panics(t, func() { schema.Exec(context.Background(), query, "Q", nil) }, "bare Exec should panic")
+			}
 
 			var resp *graphql.Response
 			require.NotPanics(t, func() {

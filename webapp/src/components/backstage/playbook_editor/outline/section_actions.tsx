@@ -252,7 +252,7 @@ const LegacyActionsEdit = ({playbook, canEdit = true, newChannelOnly = false, on
     const handleRemovePreAssignedUserInvited = (userId: string) => {
         // Iterate all checklists and their tasks and unassign the given user from all tasks
         const checklists = playbook.checklists.map((cl) => ({
-            ...cl,
+            title: cl.title,
             items: cl.items.map((ci) => ({
                 ...mapChecklistItemToInput(ci),
                 conditionID: ci.condition_id || '',
@@ -269,7 +269,7 @@ const LegacyActionsEdit = ({playbook, canEdit = true, newChannelOnly = false, on
     const handleRemovePreAssignedUsers = () => {
         // Iterate all checklists and their tasks and unassign all assignees
         const checklists = playbook.checklists.map((cl) => ({
-            ...cl,
+            title: cl.title,
             items: cl.items.map((ci) => ({
                 ...mapChecklistItemToInput(ci),
                 conditionID: ci.condition_id || '',
