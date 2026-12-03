@@ -128,7 +128,7 @@ const ChecklistList = ({
     const propertyFields = playbookRun ? (playbookRun.property_fields ?? []) : playbookPropertyFields;
     const [playbook, setPlaybook] = useProxyState(inPlaybook, useCallback((updatedPlaybook) => {
         const updatedChecklists = updatedPlaybook?.checklists.map((cl) => ({
-            ...cl,
+            title: cl.title,
             items: cl.items.map(mapChecklistItemToInput),
         }));
         const updates: PlaybookUpdates = {
