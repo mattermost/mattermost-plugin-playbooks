@@ -72,6 +72,14 @@ describe('TaskStatusMenu', () => {
         expect(onSelect).not.toHaveBeenCalled();
     });
 
+    it('closes on Escape', () => {
+        renderMenu(ChecklistItemState.Open);
+        fireEvent.click(trigger());
+        fireEvent.keyDown(document, {key: 'Escape'});
+
+        expect(screen.queryByTestId('task-status-menu')).toBeNull();
+    });
+
     it('cannot be opened when read-only', () => {
         renderMenu(ChecklistItemState.Open, [], true);
 

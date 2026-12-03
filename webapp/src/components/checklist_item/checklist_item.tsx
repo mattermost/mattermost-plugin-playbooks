@@ -899,16 +899,6 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
                             onSaveAndAddNew={props.onSaveAndAddNew ? handleSaveAndAddNew : undefined}
                         />
                     </ChecklistItemTitleWrapper>
-                    {props.playbookRunId && !props.isChannelChecklist && !props.newItem && !isEditing && (
-                        <TaskStatusMenu
-                            state={props.checklistItem.state}
-                            disabledStates={props.disabledTaskStates}
-                            readOnly={props.readOnly || isAssigneeOnlyLocked}
-                            readOnlyReason={isAssigneeOnlyLocked ? formatMessage({defaultMessage: 'Only the assignee can change this task'}) : undefined}
-                            onSelect={changeStatus}
-                            onOpenChange={setIsHoverMenuItemOpen}
-                        />
-                    )}
                 </CheckboxContainer>
                 {(descValue || isEditing) &&
                 <ChecklistItemDescription
@@ -936,6 +926,18 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
                             setShowFillRequirementsModal(true);
                         } : undefined}
                     />
+                )}
+                {props.playbookRunId && !props.isChannelChecklist && !props.newItem && !isEditing && (
+                    <StatusRow>
+                        <TaskStatusMenu
+                            state={props.checklistItem.state}
+                            disabledStates={props.disabledTaskStates}
+                            readOnly={props.readOnly || isAssigneeOnlyLocked}
+                            readOnlyReason={isAssigneeOnlyLocked ? formatMessage({defaultMessage: 'Only the assignee can change this task'}) : undefined}
+                            onSelect={changeStatus}
+                            onOpenChange={setIsHoverMenuItemOpen}
+                        />
+                    </StatusRow>
                 )}
                 {props.playbookRunId && !props.isChannelChecklist && !isEditing && (
                     <TaskTiming item={props.checklistItem}/>
@@ -1041,6 +1043,11 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
 
 const AssigneeOnlyLockedCheckboxWrapper = styled.span`
     display: inline-flex;
+`;
+
+const StatusRow = styled.div`
+    display: flex;
+    margin: 4px 0 0 36px;
 `;
 
 export const CheckboxContainer = styled.div`

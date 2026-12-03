@@ -1,7 +1,7 @@
 // Copyright (c) 2020-present Mattermost, Inc. All Rights Reserved.
 // See LICENSE.txt for license information.
 
-import React, {useRef, useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {useIntl} from 'react-intl';
 import styled from 'styled-components';
 import {Tag, TagType} from '@mattermost/compass-ui/components/tag';
@@ -62,6 +62,21 @@ const TaskStatusMenu = ({state, disabledStates, readOnly, readOnlyReason, onSele
     const {renderPortal, portalRef, style} = useAnchoredPopupPortal(anchorRef, open, {preferredHeight: 220, side: 'auto', gap: 4});
     useOutsideClose(anchorRef, open, () => setMenuOpen(false), portalRef);
 
+    useEffect(() => {
+        if (!open) {
+            return undefined;
+        }
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') {
+                setOpen(false);
+                onOpenChange?.(false);
+                anchorRef.current?.focus();
+            }
+        };
+        document.addEventListener('keydown', onKeyDown);
+        return () => document.removeEventListener('keydown', onKeyDown);
+    }, [open, onOpenChange]);
+
     const choices = STATES.filter((s) => s === current || !isTaskStateDisabled(disabledStates, s));
 
     return (
@@ -88,15 +103,7 @@ const TaskStatusMenu = ({state, disabledStates, readOnly, readOnlyReason, onSele
                 {!readOnly && <i className='icon icon-chevron-down icon-12'/>}
             </Trigger>
             {open && renderPortal(
-                <div
-                    style={style}
-                    onKeyDown={(e) => {
-                        if (e.key === 'Escape') {
-                            setMenuOpen(false);
-                            anchorRef.current?.focus();
-                        }
-                    }}
-                >
+                <div style={style}>
                     <PopoverMenu
                         open={open}
                         role='menu'
@@ -110,7 +117,8 @@ const TaskStatusMenu = ({state, disabledStates, readOnly, readOnlyReason, onSele
                                 data-testid={`task-status-option-${choice || 'open'}`}
                                 label={labels[choice]}
                                 active={choice === current}
-                                trailingVisual={choice === current ? <i className='icon icon-check icon-16'/> : undefined}
+                                leadingElement={false}
+                                trailingElement={choice === current}
                                 onClick={() => {
                                     setMenuOpen(false);
                                     if (choice !== current) {
@@ -130,11 +138,9 @@ const Trigger = styled.button`
     display: inline-flex;
     flex-shrink: 0;
     align-items: center;
-    align-self: center;
     padding: 0 var(--spacing-xxxs);
     border: none;
     border-radius: var(--radius-s);
-    margin-left: var(--spacing-xs);
     background: transparent;
     color: rgba(var(--center-channel-color-rgb), 0.56);
     gap: var(--spacing-xxxs);
