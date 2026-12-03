@@ -377,7 +377,7 @@ func (r *PlaybookRootResolver) AddPlaybookMember(ctx context.Context, args struc
 		return "", err
 	}
 
-	if err := c.permissions.PlaybookManageMembers(userID, currentPlaybook); err != nil {
+	if err := c.permissions.PlaybookEditMembers(userID, currentPlaybook, args.UserID); err != nil {
 		return "", err
 	}
 
@@ -413,7 +413,7 @@ func (r *PlaybookRootResolver) RemovePlaybookMember(ctx context.Context, args st
 
 	// do not require manageMembers permission if the user want to leave playbook
 	if userID != args.UserID {
-		if err := c.permissions.PlaybookManageMembers(userID, currentPlaybook); err != nil {
+		if err := c.permissions.PlaybookEditMembers(userID, currentPlaybook, args.UserID); err != nil {
 			return "", err
 		}
 	}
