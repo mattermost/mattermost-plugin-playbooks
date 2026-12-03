@@ -572,6 +572,51 @@ func TestResolveAndAllocate_GrandfatheredRunDateFieldWinsOverToken(t *testing.T)
 		require.ErrorIs(t, err, ErrMalformedPlaybookRun)
 		assert.Contains(t, err.Error(), "RUN_DATE")
 	})
+
+	for source, wantErr := range map[string]string{
+		RunSourceDialog:  "cannot be provided via the dialog",
+		RunSourceCommand: "please create runs via the web interface",
+	} {
+		t.Run("locked template is rejected from "+source+" because the attribute needs a value", func(t *testing.T) {
+			before := pbStub.incrementCalled
+			run := &PlaybookRun{PlaybookID: pb.ID, CreateAt: runDateTestCreateAt}
+			_, err := svc.resolveAndAllocate(run, &pb, nil, source)
+
+			require.ErrorIs(t, err, ErrMalformedPlaybookRun)
+			assert.Contains(t, err.Error(), wantErr)
+			assert.Equal(t, before, pbStub.incrementCalled, "the counter must not be consumed")
+		})
+	}
+}
+
+func TestResolveAndAllocate_OwnerAttributeDoesNotOverrideOwnerToken(t *testing.T) {
+	owner := &model.User{Id: "owner", Username: "alice", FirstName: "Alice", LastName: "Owner"}
+	mockAPI := &plugintest.API{}
+	mockAPI.On("GetUser", owner.Id).Return(owner, nil)
+	mockAPI.On("GetConfig").Return(&model.Config{})
+
+	ownerField := PropertyField{
+		PropertyField: model.PropertyField{ID: "fld_owner", Name: "Owner", Type: model.PropertyFieldTypeText},
+	}
+	pb := Playbook{
+		ID:                        "pb_1",
+		RunNumberPrefix:           "INC",
+		ChannelNameTemplate:       "{SEQ} - {OWNER}",
+		ChannelNameTemplateLocked: true,
+	}
+	pbStub := &allocPlaybookServiceStub{getResult: pb, incrementResult: 42}
+	svc := &PlaybookRunServiceImpl{
+		playbookService: pbStub,
+		propertyService: &allocPropertyServiceStub{fields: []PropertyField{ownerField}},
+		licenseChecker:  &allocLicenseCheckerWithAttributes{},
+		pluginAPI:       pluginapi.NewClient(mockAPI, nil),
+	}
+
+	run := &PlaybookRun{PlaybookID: pb.ID, OwnerUserID: owner.Id}
+	_, err := svc.resolveAndAllocate(run, &pb, map[string]json.RawMessage{"fld_owner": mustJSON("legacy value")}, RunSourceCommand)
+
+	require.NoError(t, err, "{OWNER} is a system token, so slash command runs must be allowed")
+	assert.Equal(t, "INC-00042 - Alice Owner", run.Name)
 }
 
 // A whitespace-only literal template has no placeholders, so it resolves successfully (no

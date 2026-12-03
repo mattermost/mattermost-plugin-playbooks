@@ -53,18 +53,61 @@ type FormatFunc func(field *PropertyField, raw json.RawMessage) (string, bool)
 type ResolveOptions struct {
 	Fields       []PropertyField
 	Values       map[string]json.RawMessage
-	SystemTokens map[string]string // Pre-resolved built-in tokens (SEQ, OWNER, CREATOR, RUN_DATE); fields with the same name take precedence.
+	SystemTokens map[string]string // Pre-resolved built-in tokens (SEQ, OWNER, CREATOR, RUN_DATE); see fieldOverridableTokens for precedence.
 	FormatFunc   FormatFunc        // Nil uses DefaultFormatPropertyValue.
 }
 
 // systemTokens are the built-in token names always valid in templates (even without property fields).
 // These names are reserved as property field names — enforced by validateReservedFieldName when a
-// field is created or renamed. Fields that already had a reserved name are grandfathered and
-// take precedence over the token in ResolveTemplate.
+// field is created or renamed. Fields that already had a reserved name are grandfathered.
 // SEQ: sequential run number; OWNER: run owner display name; CREATOR: run creator display name;
 // RUN_DATE: run creation date (YYYY-MM-DD) in the creator's timezone.
 // PROPERTY_USER: reserved assignee type name.
 var systemTokens = []string{"SEQ", "OWNER", "CREATOR", "RUN_DATE", "PROPERTY_USER"}
+
+// fieldOverridableTokens are the system tokens (lowercase) that a property field with the same
+// name overrides, so templates written against such a field before the token existed keep their
+// meaning. Every other system token wins over a same-named field.
+// KEEP IN SYNC with FIELD_OVERRIDABLE_TOKENS in webapp/src/utils/template_utils.ts.
+var fieldOverridableTokens = map[string]struct{}{"run_date": {}}
+
+func isFieldOverridableToken(name string) bool {
+	_, ok := fieldOverridableTokens[strings.ToLower(strings.TrimSpace(name))]
+	return ok
+}
+
+// PropertyPlaceholders returns the template's placeholders that resolve from property fields
+// rather than system tokens: every non-system-token name, plus field-overridable tokens that one
+// of fields overrides.
+func PropertyPlaceholders(template string, fields []PropertyField) []string {
+	var names []string
+	for _, m := range placeholderRegex.FindAllStringSubmatch(template, -1) {
+		name := strings.TrimSpace(m[1])
+		if !isSystemToken(name) || (isFieldOverridableToken(name) && hasFieldNamed(fields, name)) {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// ReferencesFieldOverridableToken reports whether the template uses a token a same-named field overrides.
+func ReferencesFieldOverridableToken(template string) bool {
+	for _, m := range placeholderRegex.FindAllStringSubmatch(template, -1) {
+		if isFieldOverridableToken(m[1]) {
+			return true
+		}
+	}
+	return false
+}
+
+func hasFieldNamed(fields []PropertyField, name string) bool {
+	for i := range fields {
+		if strings.EqualFold(strings.TrimSpace(fields[i].Name), name) {
+			return true
+		}
+	}
+	return false
+}
 
 // runDateFormat is the layout for {RUN_DATE}; it matches how Date property fields are formatted.
 const runDateFormat = "2006-01-02"
@@ -90,8 +133,8 @@ func validateReservedFieldName(name string) error {
 }
 
 // ResolveTemplate substitutes {TokenName} placeholders in a template string.
-// Property fields take precedence over system tokens (opts.SystemTokens) with the same name, so a
-// field created before its name became reserved keeps working. Unknown tokens are returned in unresolved.
+// System tokens (opts.SystemTokens) take precedence over property fields with the same name,
+// except fieldOverridableTokens, where the field wins. Unknown tokens are returned in unresolved.
 func ResolveTemplate(template string, opts ResolveOptions) (string, []string) {
 	if template == "" {
 		return "", nil
@@ -124,6 +167,14 @@ func ResolveTemplate(template string, opts ResolveOptions) (string, []string) {
 		// (enforced by the regex \{([^}]+)\}), so extract content directly.
 		name := strings.TrimSpace(match[1 : len(match)-1])
 		nameLower := strings.ToLower(name)
+
+		if val, ok := sysTokens[nameLower]; ok && !isFieldOverridableToken(nameLower) {
+			if val == "" {
+				unresolved = append(unresolved, name)
+				return match
+			}
+			return val
+		}
 
 		if idx, ok := fieldByName[nameLower]; ok {
 			if opts.Values == nil {

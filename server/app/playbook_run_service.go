@@ -4260,7 +4260,15 @@ func (s *PlaybookRunServiceImpl) newPlaybookRunDialog(teamID, requesterID, postI
 	nameMinLength := 1
 	nameDefault := ""
 	if len(playbooks) == 1 && playbooks[0].ChannelMode == PlaybookRunCreateNewChannel && playbooks[0].ChannelNameTemplate != "" {
-		hasPropertyPlaceholders := len(ValidateTemplate(playbooks[0].ChannelNameTemplate, ResolveOptions{})) > 0
+		var fields []PropertyField
+		var err error
+		if ReferencesFieldOverridableToken(playbooks[0].ChannelNameTemplate) {
+			fields, _, err = s.loadTemplateFields(&playbooks[0], "")
+			if err != nil {
+				logrus.WithError(err).WithField("playbook_id", playbooks[0].ID).Warn("failed to load property fields for the run dialog; requiring a run name")
+			}
+		}
+		hasPropertyPlaceholders := err != nil || len(PropertyPlaceholders(playbooks[0].ChannelNameTemplate, fields)) > 0
 		if !hasPropertyPlaceholders {
 			nameOptional = true
 			nameMinLength = 0
@@ -6654,7 +6662,7 @@ func (s *PlaybookRunServiceImpl) prepareTemplate(pb *Playbook, source string, fi
 	// template is just a prefill suggestion, so its placeholders must not block run creation.
 	// Check against the cleaned template so deleted-field ghosts don't trip this gate.
 	if TemplateLocked(pb, template) {
-		if propertyPlaceholders := ValidateTemplate(template, ResolveOptions{}); len(propertyPlaceholders) > 0 {
+		if propertyPlaceholders := PropertyPlaceholders(template, fields); len(propertyPlaceholders) > 0 {
 			if !attributesLicensed {
 				return "", errors.Wrap(ErrMalformedPlaybookRun, "this playbook uses property-based name templates but the attributes license is not active")
 			}

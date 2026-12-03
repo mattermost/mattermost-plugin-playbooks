@@ -250,6 +250,47 @@ func TestResolveTemplate(t *testing.T) {
 		require.Equal(t, "{RUN_DATE}", result)
 		require.Equal(t, []string{"RUN_DATE"}, unresolved)
 	})
+
+	t.Run("SEQ, OWNER and CREATOR win over same-named fields", func(t *testing.T) {
+		fields := []PropertyField{textField("fid1", "Seq"), textField("fid2", "Owner"), textField("fid3", "creator")}
+		result, unresolved := ResolveTemplate("{SEQ} - {OWNER} - {CREATOR}", ResolveOptions{
+			Fields: fields,
+			Values: map[string]json.RawMessage{
+				"fid1": mustJSON("field-seq"),
+				"fid2": mustJSON("field-owner"),
+				"fid3": mustJSON("field-creator"),
+			},
+			SystemTokens: map[string]string{"SEQ": "INC-00042", "OWNER": "Alice Owner", "CREATOR": "Bob Creator"},
+		})
+		require.Equal(t, "INC-00042 - Alice Owner - Bob Creator", result)
+		require.Nil(t, unresolved)
+	})
+}
+
+func TestPropertyPlaceholders(t *testing.T) {
+	runDateField := textField("fid1", "Run_Date")
+	ownerField := textField("fid2", "Owner")
+
+	t.Run("system tokens are not property placeholders", func(t *testing.T) {
+		require.Empty(t, PropertyPlaceholders("{SEQ} - {OWNER} - {RUN_DATE}", nil))
+	})
+
+	t.Run("an attribute named after a non-overridable token stays a system token", func(t *testing.T) {
+		require.Empty(t, PropertyPlaceholders("{SEQ} - {OWNER}", []PropertyField{ownerField}))
+	})
+
+	t.Run("RUN_DATE is a property placeholder when an attribute overrides it", func(t *testing.T) {
+		require.Equal(t, []string{"RUN_DATE"}, PropertyPlaceholders("{SEQ} - {RUN_DATE}", []PropertyField{runDateField}))
+	})
+
+	t.Run("non-token names are property placeholders", func(t *testing.T) {
+		require.Equal(t, []string{"Zone"}, PropertyPlaceholders("{SEQ} - {Zone}", nil))
+	})
+}
+
+func TestReferencesFieldOverridableToken(t *testing.T) {
+	require.True(t, ReferencesFieldOverridableToken("{SEQ} - {run_date}"))
+	require.False(t, ReferencesFieldOverridableToken("{SEQ} - {OWNER} - {Zone}"))
 }
 
 // ---------------------------------------------------------------------------

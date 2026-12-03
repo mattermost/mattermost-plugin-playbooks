@@ -103,4 +103,39 @@ func TestNewPlaybookRunDialog_NameFieldOptional(t *testing.T) {
 		assert.False(t, nameEl.Optional, "name should be required when template has property placeholders")
 		assert.Equal(t, 1, nameEl.MinLength)
 	})
+
+	t.Run("RUN_DATE token — name is optional", func(t *testing.T) {
+		svc := newDialogTestService(t)
+		svc.licenseChecker = &allocLicenseCheckerWithAttributes{}
+		svc.propertyService = &allocPropertyServiceStub{}
+		playbooks := []Playbook{
+			{ID: "pb-1", Title: "Run Date PB", ChannelNameTemplate: "{SEQ} - {RUN_DATE}", ChannelNameTemplateLocked: true},
+		}
+
+		dialog, err := svc.newPlaybookRunDialog("team-1", "user-1", "", "client-1", playbooks)
+		require.NoError(t, err)
+
+		nameEl := findNameElement(dialog)
+		require.NotNil(t, nameEl)
+		assert.True(t, nameEl.Optional)
+	})
+
+	t.Run("RUN_DATE overridden by an attribute — name is required", func(t *testing.T) {
+		svc := newDialogTestService(t)
+		svc.licenseChecker = &allocLicenseCheckerWithAttributes{}
+		svc.propertyService = &allocPropertyServiceStub{fields: []PropertyField{{
+			PropertyField: model.PropertyField{ID: "fld_run_date", Name: "RUN_DATE", Type: model.PropertyFieldTypeText},
+		}}}
+		playbooks := []Playbook{
+			{ID: "pb-1", Title: "Run Date PB", ChannelNameTemplate: "{SEQ} - {RUN_DATE}", ChannelNameTemplateLocked: true},
+		}
+
+		dialog, err := svc.newPlaybookRunDialog("team-1", "user-1", "", "client-1", playbooks)
+		require.NoError(t, err)
+
+		nameEl := findNameElement(dialog)
+		require.NotNil(t, nameEl)
+		assert.False(t, nameEl.Optional, "the dialog cannot supply the RUN_DATE attribute")
+		assert.Equal(t, 1, nameEl.MinLength)
+	})
 }
