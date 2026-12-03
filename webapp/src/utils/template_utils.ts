@@ -3,10 +3,19 @@
 
 // KEEP IN SYNC with server/app/template_engine.go (same token syntax, system tokens, and per-type formatting rules).
 
+import {DateTime} from 'luxon';
+import {GlobalState} from '@mattermost/types/store';
+import {getCurrentUser} from 'mattermost-redux/selectors/entities/users';
+
 import {PropertyField, PropertyFieldType} from 'src/types/properties';
 
-// System token names recognized by the template engine (case-insensitive)
-export const SYSTEM_TOKENS = new Set(['SEQ', 'OWNER', 'CREATOR']);
+// System token names recognized by the template engine (case-insensitive).
+export const SYSTEM_TOKENS = new Set(['SEQ', 'OWNER', 'CREATOR', 'RUN_DATE']);
+
+// System tokens that a property field with the same name overrides, so templates written against
+// such a field before the token existed keep their meaning. Every other token wins over a field.
+// KEEP IN SYNC with fieldOverridableTokens in server/app/template_engine.go.
+export const FIELD_OVERRIDABLE_TOKENS = new Set(['RUN_DATE']);
 
 const DEFAULT_OWNER_TOKEN = "Owner's name";
 const DEFAULT_CREATOR_TOKEN = "Creator's name";
@@ -28,18 +37,65 @@ export function formatSequentialID(prefix: string, runNumber: number): string {
     return prefix ? `${prefix}-${padded}` : padded;
 }
 
-// Extract field names referenced in a template (excluding system tokens)
-export function extractTemplateFieldNames(template: string): string[] {
+/**
+ * Mirrors the server's {RUN_DATE} formatting: YYYY-MM-DD in the given IANA timezone,
+ * falling back to UTC when the timezone is empty or unknown.
+ */
+export function formatRunDate(epochMs: number, timeZone?: string): string {
+    let date = DateTime.fromMillis(epochMs, {zone: timeZone || 'UTC'});
+    if (!date.isValid) {
+        date = DateTime.fromMillis(epochMs, {zone: 'UTC'});
+    }
+    return date.toISODate() ?? '';
+}
+
+type UserTimezoneSettings = {
+    useAutomaticTimezone?: string | boolean;
+    automaticTimezone?: string;
+    manualTimezone?: string;
+};
+
+/**
+ * The IANA timezone the server uses for {RUN_DATE}, mirroring timeutils.GetUserTimezone: the
+ * automatic timezone unless useAutomaticTimezone is exactly "false". This intentionally differs
+ * from mattermost-redux's getUserCurrentTimezone when the key is missing or empty.
+ */
+export function runDateTimezone(timezone?: UserTimezoneSettings | null): string {
+    if (!timezone) {
+        return '';
+    }
+    const useManual = String(timezone.useAutomaticTimezone) === 'false';
+    return (useManual ? timezone.manualTimezone : timezone.automaticTimezone) ?? '';
+}
+
+// The current user's timezone as the server resolves it for {RUN_DATE}.
+export const getCurrentUserRunDateTimezone = (state: GlobalState) => runDateTimezone(getCurrentUser(state)?.timezone);
+
+// Names of field-overridable system tokens hidden by a property field with the same name (upper-cased).
+export function shadowedSystemTokens(fieldNames: string[]): string[] {
+    return fieldNames.map((n) => n.trim().toUpperCase()).filter((n) => FIELD_OVERRIDABLE_TOKENS.has(n));
+}
+
+// Extract field names referenced in a template. System tokens are excluded unless they are
+// field-overridable and one of fieldNames has the same name, since that field then wins.
+export function extractTemplateFieldNames(template: string, fieldNames: string[] = []): string[] {
+    const shadowed = new Set(shadowedSystemTokens(fieldNames));
     const names: string[] = [];
     const re = /\{([^}]+)\}/g;
     let match;
     while ((match = re.exec(template)) !== null) {
         const name = match[1].trim();
-        if (!SYSTEM_TOKENS.has(name.toUpperCase())) {
+        const upper = name.toUpperCase();
+        if (!SYSTEM_TOKENS.has(upper) || shadowed.has(upper)) {
             names.push(name);
         }
     }
     return names;
+}
+
+// Whether the template references a system token that a property field could override.
+export function referencesFieldOverridableToken(template: string): boolean {
+    return [...template.matchAll(/\{([^}]+)\}/g)].some((m) => FIELD_OVERRIDABLE_TOKENS.has(m[1].trim().toUpperCase()));
 }
 
 export type BuildTemplatePreviewOptions = {
@@ -50,6 +106,9 @@ export type BuildTemplatePreviewOptions = {
     nextRunNumber?: number;
     ownerFallback?: string;
     creatorFallback?: string;
+
+    // IANA timezone of the run creator, used for {RUN_DATE}; defaults to UTC like the server.
+    creatorTimezone?: string;
 };
 
 // Build a template preview with standard system token substitution.
@@ -58,13 +117,14 @@ export type BuildTemplatePreviewOptions = {
 // OWNER and CREATOR resolve to the display name from userMap when ownerUserId/creatorUserId are
 // provided; otherwise they fall back to ownerFallback / creatorFallback (callers should pass
 // a localized string from formatMessage; defaults to English for non-React contexts).
+// RUN_DATE resolves to today's date in creatorTimezone.
 export function buildTemplatePreview(
     template: string,
     fields: PropertyField[],
     values: Record<string, unknown>,
     options: BuildTemplatePreviewOptions = {},
 ): string {
-    const {prefix, userMap, ownerUserId, creatorUserId, nextRunNumber, ownerFallback, creatorFallback} = options;
+    const {prefix, userMap, ownerUserId, creatorUserId, nextRunNumber, ownerFallback, creatorFallback, creatorTimezone} = options;
     const ownerName = (ownerUserId && userMap?.[ownerUserId]) || ownerFallback || DEFAULT_OWNER_TOKEN;
     const creatorName = (creatorUserId && userMap?.[creatorUserId]) || creatorFallback || DEFAULT_CREATOR_TOKEN;
     let seqValue: string;
@@ -77,12 +137,15 @@ export function buildTemplatePreview(
         SEQ: seqValue,
         OWNER: ownerName,
         CREATOR: creatorName,
+        RUN_DATE: formatRunDate(Date.now(), creatorTimezone),
     }, userMap);
 }
 
 // Resolve a template string client-side for preview purposes.
-// System tokens: {SEQ} → "N", {OWNER} → ownerFallback, {CREATOR} → creatorFallback.
+// System tokens: {SEQ} → "N", {OWNER} → ownerFallback, {CREATOR} → creatorFallback,
+// {RUN_DATE} → today's date (UTC).
 // Custom systemTokens parameter allows callers to provide display values (takes precedence).
+// System tokens win over a field with the same name, except FIELD_OVERRIDABLE_TOKENS, matching the server.
 // ownerFallback / creatorFallback should be a localized string from formatMessage when called
 // from React; defaults to English for non-React contexts.
 // userMap maps user IDs to display names for resolving user/multiuser field values.
@@ -105,19 +168,20 @@ export function resolveTemplatePreview(
         CREATOR: DEFAULT_CREATOR_TOKEN,
         ...normalizedSystemTokens,
     };
+    if (!('RUN_DATE' in defaultSystemTokens)) {
+        defaultSystemTokens.RUN_DATE = formatRunDate(Date.now());
+    }
 
-    const fieldByName = new Map(fields.map((f) => [f.name.toLowerCase(), f]));
+    const fieldByName = new Map(fields.map((f) => [f.name.trim().toLowerCase(), f]));
 
     return template.replace(/\{([^}]+)\}/g, (match, inner: string) => {
         const name = inner.trim();
         const upper = name.toUpperCase();
 
-        // System tokens
-        if (upper in defaultSystemTokens) {
+        const field = fieldByName.get(name.toLowerCase());
+        if (upper in defaultSystemTokens && !(field && FIELD_OVERRIDABLE_TOKENS.has(upper))) {
             return defaultSystemTokens[upper];
         }
-
-        const field = fieldByName.get(name.toLowerCase());
         if (!field) {
             return match;
         }

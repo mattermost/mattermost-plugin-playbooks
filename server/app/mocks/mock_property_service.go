@@ -260,6 +260,21 @@ func (mr *MockPropertyServiceMockRecorder) GetRunsPropertyValues(arg0 interface{
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetRunsPropertyValues", reflect.TypeOf((*MockPropertyService)(nil).GetRunsPropertyValues), arg0)
 }
 
+// ImportPropertyField mocks base method.
+func (m *MockPropertyService) ImportPropertyField(arg0 string, arg1 app.PropertyField) (*app.PropertyField, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ImportPropertyField", arg0, arg1)
+	ret0, _ := ret[0].(*app.PropertyField)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ImportPropertyField indicates an expected call of ImportPropertyField.
+func (mr *MockPropertyServiceMockRecorder) ImportPropertyField(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ImportPropertyField", reflect.TypeOf((*MockPropertyService)(nil).ImportPropertyField), arg0, arg1)
+}
+
 // ReorderPropertyFields mocks base method.
 func (m *MockPropertyService) ReorderPropertyFields(arg0, arg1 string, arg2 int) ([]app.PropertyField, error) {
 	m.ctrl.T.Helper()
@@ -275,21 +290,6 @@ func (mr *MockPropertyServiceMockRecorder) ReorderPropertyFields(arg0, arg1, arg
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReorderPropertyFields", reflect.TypeOf((*MockPropertyService)(nil).ReorderPropertyFields), arg0, arg1, arg2)
 }
 
-// UpdatePropertyField mocks base method.
-func (m *MockPropertyService) UpdatePropertyField(arg0 string, arg1 app.PropertyField) (*app.PropertyField, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "UpdatePropertyField", arg0, arg1)
-	ret0, _ := ret[0].(*app.PropertyField)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// UpdatePropertyField indicates an expected call of UpdatePropertyField.
-func (mr *MockPropertyServiceMockRecorder) UpdatePropertyField(arg0, arg1 interface{}) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdatePropertyField", reflect.TypeOf((*MockPropertyService)(nil).UpdatePropertyField), arg0, arg1)
-}
-
 // SanitizePropertyValue mocks base method.
 func (m *MockPropertyService) SanitizePropertyValue(arg0 model.PropertyFieldType, arg1 json.RawMessage) (json.RawMessage, error) {
 	m.ctrl.T.Helper()
@@ -303,6 +303,21 @@ func (m *MockPropertyService) SanitizePropertyValue(arg0 model.PropertyFieldType
 func (mr *MockPropertyServiceMockRecorder) SanitizePropertyValue(arg0, arg1 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SanitizePropertyValue", reflect.TypeOf((*MockPropertyService)(nil).SanitizePropertyValue), arg0, arg1)
+}
+
+// UpdatePropertyField mocks base method.
+func (m *MockPropertyService) UpdatePropertyField(arg0 string, arg1 app.PropertyField) (*app.PropertyField, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdatePropertyField", arg0, arg1)
+	ret0, _ := ret[0].(*app.PropertyField)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// UpdatePropertyField indicates an expected call of UpdatePropertyField.
+func (mr *MockPropertyServiceMockRecorder) UpdatePropertyField(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdatePropertyField", reflect.TypeOf((*MockPropertyService)(nil).UpdatePropertyField), arg0, arg1)
 }
 
 // UpsertRunPropertyValue mocks base method.

@@ -625,8 +625,8 @@ func TestPlaybookService_Import(t *testing.T) {
 			},
 		}
 
-		firstCreate := mockPropertyService.EXPECT().CreatePropertyField(newPlaybookID, gomock.Any()).Return(createdField, nil)
-		mockPropertyService.EXPECT().CreatePropertyField(newPlaybookID, gomock.Any()).Return(createdChildField, nil).After(firstCreate)
+		firstCreate := mockPropertyService.EXPECT().ImportPropertyField(newPlaybookID, gomock.Any()).Return(createdField, nil)
+		mockPropertyService.EXPECT().ImportPropertyField(newPlaybookID, gomock.Any()).Return(createdChildField, nil).After(firstCreate)
 
 		mockPropertyService.EXPECT().
 			UpdatePropertyField(newPlaybookID, gomock.Any()).
@@ -768,7 +768,7 @@ func TestPlaybookService_Import(t *testing.T) {
 			PublishWebsocketEventToTeamReliable(gomock.Any(), gomock.Any(), basePlaybook.TeamID)
 
 		mockPropertyService.EXPECT().
-			CreatePropertyField(newPlaybookID, gomock.Any()).
+			ImportPropertyField(newPlaybookID, gomock.Any()).
 			Return(nil, errors.New("property creation failed"))
 
 		resultID, err := service.Import(app.PlaybookImportData{
@@ -818,7 +818,7 @@ func TestPlaybookService_Import(t *testing.T) {
 			PublishWebsocketEventToTeamReliable(gomock.Any(), gomock.Any(), gomock.Any())
 
 		mockPropertyService.EXPECT().
-			CreatePropertyField(newPlaybookID, gomock.Any()).
+			ImportPropertyField(newPlaybookID, gomock.Any()).
 			Return(nil, errors.New("property creation failed"))
 
 		resultID, err := service.Import(app.PlaybookImportData{
