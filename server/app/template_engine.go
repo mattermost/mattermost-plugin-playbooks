@@ -206,7 +206,7 @@ func ValidateTemplate(template string, opts ResolveOptions) []string {
 
 	knownNames := make(map[string]struct{}, len(opts.Fields))
 	for _, f := range opts.Fields {
-		knownNames[strings.ToLower(f.Name)] = struct{}{}
+		knownNames[strings.ToLower(strings.TrimSpace(f.Name))] = struct{}{}
 	}
 
 	var unknown []string

@@ -321,6 +321,10 @@ func TestValidateTemplate(t *testing.T) {
 		require.Nil(t, ValidateTemplate("{SEQ}", ResolveOptions{}))
 	})
 
+	t.Run("field name with surrounding whitespace is known", func(t *testing.T) {
+		require.Nil(t, ValidateTemplate("{Project}", ResolveOptions{Fields: []PropertyField{textField("fid1", " Project ")}}))
+	})
+
 	t.Run("seq lowercase is always valid", func(t *testing.T) {
 		require.Nil(t, ValidateTemplate("{seq}", ResolveOptions{}))
 	})

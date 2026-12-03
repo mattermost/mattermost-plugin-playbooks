@@ -108,7 +108,7 @@ export const TemplateInput = ({enabled, placeholderText, input, onChange, onBlur
         setSelectedIndex(0);
     }, [filteredOptions]);
 
-    const fieldNamesUpperSet = useMemo(() => new Set(fieldNames.map((n) => n.toUpperCase())), [fieldNames]);
+    const fieldNamesUpperSet = useMemo(() => new Set(fieldNames.map((n) => n.trim().toUpperCase())), [fieldNames]);
 
     const unknownFields = useMemo(() => {
         return extractTemplateFieldNames(input).filter((name) => !fieldNamesUpperSet.has(name.toUpperCase()));

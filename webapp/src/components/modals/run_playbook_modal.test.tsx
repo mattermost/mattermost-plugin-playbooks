@@ -835,6 +835,23 @@ describe('RunPlaybookModal — template mode', () => {
             expect(findNodeByTestId(component!.toJSON(), 'confirm-button').props.disabled).toBe(false);
         });
 
+        it('asks for an attribute whose name has surrounding whitespace and enables Start run once it is filled', () => {
+            const paddedField = {...runDateField, id: 'field-pad', name: ' Project '};
+            mockUsePlaybook.mockReturnValue([{...runDatePlaybook, channel_name_template: '{Project}', propertyFields: [paddedField]}, {isFetching: false, error: undefined}]);
+            mockUsePlaybookAttributes.mockReturnValue([paddedField]);
+
+            let component: renderer.ReactTestRenderer;
+            act(() => {
+                component = renderer.create(<RunPlaybookModal {...defaultProps}/>);
+            });
+            expect(findNodeByTestId(component!.toJSON(), 'confirm-button').props.disabled).toBe(true);
+
+            act(() => {
+                findNodeByTestId(component!.toJSON(), 'property-field-field-pad').props.onChange({target: {value: 'Apollo'}});
+            });
+            expect(findNodeByTestId(component!.toJSON(), 'confirm-button').props.disabled).toBe(false);
+        });
+
         it('does not wait for attributes for a template using only tokens attributes cannot override', () => {
             mockUsePlaybook.mockReturnValue([{...runDatePlaybook, channel_name_template: '{SEQ} - {OWNER} - Incident'}, {isFetching: false, error: undefined}]);
             mockUsePlaybookAttributes.mockReturnValue(undefined);

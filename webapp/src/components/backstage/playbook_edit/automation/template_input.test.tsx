@@ -259,6 +259,22 @@ describe('TemplateInput', () => {
         expect(findNodeByTestId(tree, 'tpl-unclosed-warning')).toBeNull();
     });
 
+    it('does not flag a field whose name has surrounding whitespace as unknown', () => {
+        const component = renderer.create(
+            <TemplateInput
+                enabled={true}
+                placeholderText='Enter template'
+                input='{Project}'
+                onChange={jest.fn()}
+                fieldNames={[' Project ']}
+                prefix='INC'
+                testId='tpl'
+            />,
+        );
+
+        expect(findNodeByTestId(component.toJSON(), 'tpl-unknown-fields-hint')).toBeNull();
+    });
+
     describe('{RUN_DATE}', () => {
         const previewText = (tree: renderer.ReactTestRendererJSON | renderer.ReactTestRendererJSON[] | null) =>
             JSON.stringify(findNodeByTestId(tree, 'tpl-preview'));

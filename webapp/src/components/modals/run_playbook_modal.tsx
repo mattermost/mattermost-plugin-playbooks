@@ -258,7 +258,7 @@ export const RunPlaybookModal = ({
         }
         const seen = new Set<string>();
         return playbookAttributes.filter((f) => {
-            const lower = f.name.toLowerCase();
+            const lower = f.name.trim().toLowerCase();
             if ((templateFieldNames.has(lower) || editedNameFieldNames.has(lower)) && !seen.has(lower)) {
                 seen.add(lower);
                 return true;
@@ -286,7 +286,7 @@ export const RunPlaybookModal = ({
         if (!playbookAttributes) {
             return [];
         }
-        const loadedNames = new Set((playbookAttributes).map((f) => f.name.toLowerCase()));
+        const loadedNames = new Set((playbookAttributes).map((f) => f.name.trim().toLowerCase()));
         return [...templateFieldNames].filter((n) => !loadedNames.has(n));
     }, [templateFieldNames, playbookAttributes, playbook?.channel_name_template]);
 
@@ -340,7 +340,7 @@ export const RunPlaybookModal = ({
     const namePreviewTooLong = effectiveResolvedName !== '' && [...effectiveResolvedName].length > RUN_NAME_MAX_LENGTH;
 
     const requiredFieldsFilled = useMemo(() => templateFields.every((field) => {
-        if (!templateFieldNames.has(field.name.toLowerCase())) {
+        if (!templateFieldNames.has(field.name.trim().toLowerCase())) {
             return true;
         }
         const val = propertyValues[field.id];
