@@ -64,6 +64,12 @@ func NewHandler(pluginAPI *pluginapi.Client, config config.Service, auditor app.
 	return handler
 }
 
+// MountRootHandler serves requests under pathPrefix outside of /api/v0, so they are not subject
+// to MattermostAuthorizationRequired. The mounted handler is responsible for authorizing them.
+func (h *Handler) MountRootHandler(pathPrefix string, handler http.Handler) {
+	h.root.PathPrefix(pathPrefix).Handler(handler)
+}
+
 // recoverPanics prevents a panic in a request goroutine from terminating the whole plugin process.
 func recoverPanics(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

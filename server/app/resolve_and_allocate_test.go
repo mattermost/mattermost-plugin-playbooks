@@ -125,6 +125,9 @@ func (s *allocPropertyServiceStub) GetRunPropertyValues(string) ([]PropertyValue
 func (s *allocPropertyServiceStub) GetRunsPropertyValues([]string) (map[string][]PropertyValue, error) {
 	panic("not called")
 }
+func (s *allocPropertyServiceStub) GetRunIDsWithValuesUpdatedSince(int64, int) ([]string, error) {
+	panic("not called")
+}
 func (s *allocPropertyServiceStub) GetRunPropertyValuesSince(string, int64) ([]PropertyValue, error) {
 	panic("not called")
 }

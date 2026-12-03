@@ -5,12 +5,16 @@ package app
 
 import (
 	"encoding/json"
+	"fmt"
 	"sort"
 	"testing"
 
 	"github.com/mattermost/mattermost/server/public/model"
+	"github.com/mattermost/mattermost/server/public/plugin/plugintest"
+	"github.com/mattermost/mattermost/server/public/pluginapi"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )
 
@@ -960,5 +964,113 @@ func TestValidateReservedFieldName(t *testing.T) {
 
 	t.Run("accepts arbitrary name", func(t *testing.T) {
 		assert.NoError(t, validateReservedFieldName("Manager"))
+	})
+}
+
+func TestPropertyService_GetRunIDsWithValuesUpdatedSince(t *testing.T) {
+	const groupID = "group-1"
+
+	newValue := func(runID string, updateAt int64) *model.PropertyValue {
+		return &model.PropertyValue{
+			ID:         model.NewId(),
+			TargetType: PropertyTargetTypeRun,
+			TargetID:   runID,
+			CreateAt:   updateAt - 1000,
+			UpdateAt:   updateAt,
+		}
+	}
+
+	newService := func(api *plugintest.API) *propertyService {
+		return &propertyService{
+			api:     pluginapi.NewClient(api, &plugintest.Driver{}),
+			groupID: groupID,
+		}
+	}
+
+	t.Run("single short page returns distinct run IDs in first-seen order", func(t *testing.T) {
+		api := &plugintest.API{}
+		defer api.AssertExpectations(t)
+
+		values := []*model.PropertyValue{
+			newValue("run-b", 1001), newValue("run-a", 1002), newValue("run-b", 1003),
+		}
+		api.On("SearchPropertyValues", groupID, model.PropertyValueSearchOpts{
+			GroupID:       groupID,
+			TargetType:    PropertyTargetTypeRun,
+			SinceUpdateAt: 1000,
+			PerPage:       200,
+		}).Return(values, nil).Once()
+
+		ids, err := newService(api).GetRunIDsWithValuesUpdatedSince(1000, 5000)
+		require.NoError(t, err)
+		require.Equal(t, []string{"run-b", "run-a"}, ids)
+	})
+
+	t.Run("no values returns an empty slice", func(t *testing.T) {
+		api := &plugintest.API{}
+		defer api.AssertExpectations(t)
+		api.On("SearchPropertyValues", groupID, mock.Anything).Return([]*model.PropertyValue{}, nil).Once()
+
+		ids, err := newService(api).GetRunIDsWithValuesUpdatedSince(1000, 5000)
+		require.NoError(t, err)
+		require.NotNil(t, ids)
+		require.Empty(t, ids)
+	})
+
+	t.Run("full page is followed using the update cursor", func(t *testing.T) {
+		api := &plugintest.API{}
+		defer api.AssertExpectations(t)
+
+		first := make([]*model.PropertyValue, 200)
+		for i := range first {
+			first[i] = newValue(fmt.Sprintf("run-%d", i%150), int64(2000+i))
+		}
+		last := first[len(first)-1]
+		second := []*model.PropertyValue{newValue("run-extra", 3000), newValue("run-0", 3001)}
+
+		api.On("SearchPropertyValues", groupID, model.PropertyValueSearchOpts{
+			GroupID:       groupID,
+			TargetType:    PropertyTargetTypeRun,
+			SinceUpdateAt: 1000,
+			PerPage:       200,
+		}).Return(first, nil).Once()
+		api.On("SearchPropertyValues", groupID, model.PropertyValueSearchOpts{
+			GroupID:       groupID,
+			TargetType:    PropertyTargetTypeRun,
+			SinceUpdateAt: 1000,
+			PerPage:       200,
+			Cursor:        model.PropertyValueSearchCursor{PropertyValueID: last.ID, UpdateAt: last.UpdateAt},
+		}).Return(second, nil).Once()
+
+		ids, err := newService(api).GetRunIDsWithValuesUpdatedSince(1000, 5000)
+		require.NoError(t, err)
+		require.Len(t, ids, 151)
+		require.Equal(t, "run-0", ids[0])
+		require.Equal(t, "run-extra", ids[150])
+	})
+
+	t.Run("stops after maxValues values have been read", func(t *testing.T) {
+		api := &plugintest.API{}
+		defer api.AssertExpectations(t)
+
+		page := make([]*model.PropertyValue, 200)
+		for i := range page {
+			page[i] = newValue(model.NewId(), int64(2000+i))
+		}
+		api.On("SearchPropertyValues", groupID, mock.Anything).Return(page, nil).Twice()
+
+		ids, err := newService(api).GetRunIDsWithValuesUpdatedSince(1000, 400)
+		require.NoError(t, err)
+		require.Len(t, ids, 200)
+	})
+
+	t.Run("search error is returned", func(t *testing.T) {
+		api := &plugintest.API{}
+		defer api.AssertExpectations(t)
+		api.On("SearchPropertyValues", groupID, mock.Anything).Return(nil, errors.New("boom")).Once()
+
+		ids, err := newService(api).GetRunIDsWithValuesUpdatedSince(1000, 5000)
+		require.Error(t, err)
+		require.Nil(t, ids)
 	})
 }
