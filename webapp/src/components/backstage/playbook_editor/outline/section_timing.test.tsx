@@ -230,6 +230,39 @@ describe('SectionTiming', () => {
         expect(screen.queryByTestId('playbook-timing-form')).toBeNull();
     });
 
+    it('times custom phases', async () => {
+        jest.mocked(updatePlaybookTiming).mockImplementation(async (_, playbookType, timingMetrics) => ({playbook_type: playbookType, timing_metrics: timingMetrics}));
+        const {onSaved} = renderSection({phases: [{id: 'phase1', title: 'Contain'}]});
+
+        fireEvent.click(screen.getByTestId('timing-metric-add'));
+        fireEvent.change(screen.getByTestId('timing-metric-name'), {target: {value: 'Time to contain'}});
+        fireEvent.change(screen.getByTestId('timing-metric-start'), {target: {value: `${TimingPointType.PhaseStarted}:phase1`}});
+        fireEvent.change(screen.getByTestId('timing-metric-end'), {target: {value: `${TimingPointType.PhaseDone}:phase1`}});
+        await act(async () => {
+            fireEvent.click(saveButton());
+        });
+
+        expect(jest.mocked(updatePlaybookTiming).mock.calls[0][2][0]).toMatchObject({
+            start: {type: TimingPointType.PhaseStarted, phase_id: 'phase1'},
+            end: {type: TimingPointType.PhaseDone, phase_id: 'phase1'},
+        });
+        await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    });
+
+    it('describes phase points and marks removed phases', () => {
+        renderSection({
+            phases: [{id: 'phase1', title: 'Contain'}],
+            timingMetrics: [{
+                ...acknowledgeMetric,
+                target_millis: 0,
+                start: {type: TimingPointType.PhaseStarted, phase_id: 'phase1'},
+                end: {type: TimingPointType.PhaseDone, phase_id: 'gone'},
+            }],
+        });
+
+        expect(screen.getByTestId('playbook-timing-metric').textContent).toContain('"Contain" phase started → Deleted phase');
+    });
+
     it('is read-only for users who cannot edit the playbook', () => {
         renderSection({timingMetrics: [acknowledgeMetric], canEdit: false});
 

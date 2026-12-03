@@ -1,6 +1,7 @@
 // Copyright (c) 2020-present Mattermost, Inc. All Rights Reserved.
 // See LICENSE.txt for license information.
 
+import '@mattermost/compass-ui/styles';
 import React from 'react';
 import {Root, createRoot} from 'react-dom/client';
 import {Unsubscribe} from 'redux';

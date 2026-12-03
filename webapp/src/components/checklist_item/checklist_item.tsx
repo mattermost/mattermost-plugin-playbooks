@@ -35,6 +35,7 @@ import {
     AssigneeTypePropertyUser,
     ChecklistItemState,
     ChecklistItem as ChecklistItemType,
+    OptionalTaskState,
     TaskAction as TaskActionType,
     TaskRequirement,
     isRoleBasedAssigneeType,
@@ -127,6 +128,7 @@ interface ChecklistItemProps {
     isChannelChecklist?: boolean;
     runOwnerId?: string;
     runCreatorId?: string;
+    disabledTaskStates?: OptionalTaskState[] | null;
     bulkEditMode?: boolean;
     isSelected?: boolean;
     onItemSelect?: () => void;
@@ -553,9 +555,7 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
     const canChangeAssignee = !props.playbookRunId || !isLockedToAssignee ||
         currentUserId === props.runOwnerId ||
         Boolean(assigneeID && assigneeID === currentUserId);
-    const assigneeDisabledReason = props.playbookRunId && isLockedToAssignee && !canChangeAssignee ?
-        formatMessage({defaultMessage: 'Only the assignee or run owner can change the assignee'}) :
-        undefined;
+    const assigneeDisabledReason = props.playbookRunId && isLockedToAssignee && !canChangeAssignee ? formatMessage({defaultMessage: 'Only the assignee or run owner can change the assignee'}) : undefined;
 
     // Renders the assignee editor above the toolbar — only when actively editing.
     // Kept separate from renderAssignTo so the toolbar Row remains unaffected.
@@ -663,9 +663,7 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
             return null;
         }
 
-        const taskActionsDisabledReason = isPlaybookEditor && betaFeaturesEnabled && requirements.length > 0 ?
-            formatMessage({defaultMessage: 'Remove task requirements before adding a message trigger.'}) :
-            undefined;
+        const taskActionsDisabledReason = isPlaybookEditor && betaFeaturesEnabled && requirements.length > 0 ? formatMessage({defaultMessage: 'Remove task requirements before adding a message trigger.'}) : undefined;
 
         return (
             <TaskActions
@@ -892,6 +890,7 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
                         roleOptions={roleOptions}
                         runOwnerId={props.runOwnerId}
                         runCreatorId={props.runCreatorId}
+                        disabledTaskStates={props.disabledTaskStates}
                         due_date={props.checklistItem.due_date}
                         onDueDateChange={onDueDateChange}
                         onDuplicateChecklistItem={props.onDuplicateChecklistItem}
@@ -910,9 +909,7 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
                         onAddRequirement={isPlaybookEditor && betaFeaturesEnabled ? () => setShowAddRequirementModal(true) : undefined}
                         hasRequirements={requirements.length > 0}
                         requirementsDisabledReason={
-                            isPlaybookEditor && betaFeaturesEnabled && haveAtleastOneEnabledAction(taskActions) && requirements.length === 0 ?
-                                formatMessage({defaultMessage: 'Disable the message trigger before adding task requirements.'}) :
-                                undefined
+                            isPlaybookEditor && betaFeaturesEnabled && haveAtleastOneEnabledAction(taskActions) && requirements.length === 0 ? formatMessage({defaultMessage: 'Disable the message trigger before adding task requirements.'}) : undefined
                         }
                         itemState={props.checklistItem.state}
                         onBlock={() => setShowBlockModal(true)}

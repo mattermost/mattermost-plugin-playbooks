@@ -1909,6 +1909,48 @@ var migrations = []Migration{
 			return nil
 		},
 	},
+	{
+		fromVersion: semver.MustParse("0.74.0"),
+		toVersion:   semver.MustParse("0.75.0"),
+		migrationFunc: func(e sqlx.Ext, sqlStore *SQLStore) error {
+			for _, table := range []string{"IR_Playbook", "IR_Incident"} {
+				if err := addColumnToPGTable(e, table, "ConcatenatedDisabledTaskStates", "TEXT NOT NULL DEFAULT ''"); err != nil {
+					return errors.Wrapf(err, "failed adding column ConcatenatedDisabledTaskStates to %s", table)
+				}
+			}
+
+			for _, column := range []struct{ name, definition string }{
+				{"ChainSeq", "BIGINT NOT NULL DEFAULT 0"},
+				{"PrevHash", "VARCHAR(64) NOT NULL DEFAULT ''"},
+				{"Hash", "VARCHAR(64) NOT NULL DEFAULT ''"},
+			} {
+				if err := addColumnToPGTable(e, "IR_TimelineEvent", column.name, column.definition); err != nil {
+					return errors.Wrapf(err, "failed adding column %s to IR_TimelineEvent", column.name)
+				}
+			}
+			if _, err := e.Exec(createPGIndex("IR_TimelineEvent_IncidentID_ChainSeq", "IR_TimelineEvent", "IncidentID, ChainSeq")); err != nil {
+				return errors.Wrapf(err, "failed creating index IR_TimelineEvent_IncidentID_ChainSeq")
+			}
+
+			if _, err := e.Exec(`
+				CREATE TABLE IF NOT EXISTS IR_TimelineReceipt (
+					ID TEXT PRIMARY KEY,
+					RunID TEXT NOT NULL,
+					Kind TEXT NOT NULL,
+					ChainSeq BIGINT NOT NULL,
+					HeadHash TEXT NOT NULL,
+					ActorUserID TEXT NOT NULL,
+					CreateAt BIGINT NOT NULL
+				)
+			`); err != nil {
+				return errors.Wrapf(err, "failed creating table IR_TimelineReceipt")
+			}
+			if _, err := e.Exec(createPGIndex("IR_TimelineReceipt_RunID_CreateAt", "IR_TimelineReceipt", "RunID, CreateAt")); err != nil {
+				return errors.Wrapf(err, "failed creating index IR_TimelineReceipt_RunID_CreateAt")
+			}
+			return nil
+		},
+	},
 }
 
 // backfillPlaybookChecklistItemIDs gives existing playbook tasks the stable IDs timing metrics

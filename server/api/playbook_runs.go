@@ -78,6 +78,7 @@ func NewPlaybookRunHandler(
 
 	playbookRunRouter := playbookRunsRouter.PathPrefix("/{id:[A-Za-z0-9]+}").Subrouter()
 	playbookRunRouter.HandleFunc("", withContext(handler.getPlaybookRun)).Methods(http.MethodGet)
+	playbookRunRouter.HandleFunc("/timeline/verify", withContext(handler.verifyTimeline)).Methods(http.MethodGet)
 	playbookRunRouter.HandleFunc("/metadata", withContext(handler.getPlaybookRunMetadata)).Methods(http.MethodGet)
 	playbookRunRouter.HandleFunc("/timing", withContext(handler.getRunTiming)).Methods(http.MethodGet)
 	playbookRunRouter.HandleFunc("/status-updates", withContext(handler.getStatusUpdates)).Methods(http.MethodGet)
@@ -103,6 +104,7 @@ func NewPlaybookRunHandler(
 	playbookRunRouterAuthorized.HandleFunc("/reminder/button-update", withContext(handler.reminderButtonUpdate)).Methods(http.MethodPost)
 	playbookRunRouterAuthorized.HandleFunc("/reminder", withContext(handler.reminderReset)).Methods(http.MethodPost)
 	playbookRunRouterAuthorized.HandleFunc("/no-retrospective-button", withContext(handler.noRetrospectiveButton)).Methods(http.MethodPost)
+	playbookRunRouterAuthorized.HandleFunc("/timeline", withContext(handler.addManualTimelineEvent)).Methods(http.MethodPost)
 	playbookRunRouterAuthorized.HandleFunc("/timeline/{eventID:[A-Za-z0-9]+}", withContext(handler.removeTimelineEvent)).Methods(http.MethodDelete)
 	playbookRunRouterAuthorized.HandleFunc("/status-update-enabled", withContext(handler.toggleStatusUpdates)).Methods(http.MethodPut)
 	playbookRunRouterAuthorized.HandleFunc("/retrospective-enabled", withContext(handler.toggleRetrospective)).Methods(http.MethodPut)
@@ -1434,6 +1436,58 @@ func (h *PlaybookRunHandler) noRetrospectiveButton(c *Context, w http.ResponseWr
 	ReturnJSON(w, nil, http.StatusOK)
 }
 
+// addManualTimelineEvent handles the POST /runs/{id}/timeline endpoint.
+// User has been authenticated to edit the playbook run.
+func (h *PlaybookRunHandler) addManualTimelineEvent(c *Context, w http.ResponseWriter, r *http.Request) {
+	if !h.licenseChecker.TimelineAllowed() {
+		h.HandleErrorWithCode(w, c.logger, http.StatusForbidden, "timeline feature is not covered by current server license", nil)
+		return
+	}
+
+	playbookRunID := mux.Vars(r)["id"]
+	userID := r.Header.Get("Mattermost-User-ID")
+
+	var params struct {
+		EventAt int64  `json:"event_at"`
+		Summary string `json:"summary"`
+		Details string `json:"details"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&params); err != nil {
+		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "unable to decode timeline event", err)
+		return
+	}
+
+	event, err := h.playbookRunService.AddManualTimelineEvent(playbookRunID, userID, params.EventAt, params.Summary, params.Details)
+	if errors.Is(err, app.ErrMalformedPlaybookRun) {
+		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, err.Error(), err)
+		return
+	}
+	if err != nil {
+		h.HandleError(w, c.logger, err)
+		return
+	}
+
+	ReturnJSON(w, event, http.StatusCreated)
+}
+
+// verifyTimeline handles the GET /runs/{id}/timeline/verify endpoint.
+func (h *PlaybookRunHandler) verifyTimeline(c *Context, w http.ResponseWriter, r *http.Request) {
+	playbookRunID := mux.Vars(r)["id"]
+	userID := r.Header.Get("Mattermost-User-ID")
+
+	if !h.PermissionsCheck(w, c.logger, h.permissions.RunView(userID, playbookRunID)) {
+		return
+	}
+
+	result, err := h.playbookRunService.VerifyTimeline(playbookRunID)
+	if err != nil {
+		h.HandleError(w, c.logger, err)
+		return
+	}
+
+	ReturnJSON(w, result, http.StatusOK)
+}
+
 // removeTimelineEvent handles the DELETE /runs/{id}/timeline/{eventID} endpoint.
 // User has been authenticated to edit the playbook run.
 func (h *PlaybookRunHandler) removeTimelineEvent(c *Context, w http.ResponseWriter, r *http.Request) {
@@ -2184,6 +2238,10 @@ func (h *PlaybookRunHandler) checklistSkip(c *Context, w http.ResponseWriter, r 
 	userID := r.Header.Get("Mattermost-User-ID")
 
 	if err := h.playbookRunService.SkipChecklist(id, userID, checklistNum); err != nil {
+		if errors.Is(err, app.ErrMalformedPlaybookRun) {
+			h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "unable to skip", err)
+			return
+		}
 		h.handleTaskWriteError(c, w, err)
 		return
 	}
@@ -2225,6 +2283,10 @@ func (h *PlaybookRunHandler) itemSkip(c *Context, w http.ResponseWriter, r *http
 	userID := r.Header.Get("Mattermost-User-ID")
 
 	if err := h.playbookRunService.SkipChecklistItem(id, userID, checklistNum, itemNum); err != nil {
+		if errors.Is(err, app.ErrMalformedPlaybookRun) {
+			h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "unable to skip", err)
+			return
+		}
 		h.handleTaskWriteError(c, w, err)
 		return
 	}

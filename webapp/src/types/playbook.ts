@@ -85,6 +85,7 @@ export interface PlaybookWithChecklist extends Playbook {
 
     playbook_type?: PlaybookType;
     timing_metrics?: TimingMetric[];
+    disabled_task_states?: OptionalTaskState[] | null;
 
     run_number_prefix: string;
     next_run_number: number;
@@ -138,6 +139,12 @@ export enum ChecklistItemState {
     Skip = 'skipped',
     Blocked = 'blocked',
 }
+
+export type OptionalTaskState = ChecklistItemState.InProgress | ChecklistItemState.Blocked | ChecklistItemState.Skip;
+
+export const OPTIONAL_TASK_STATES: OptionalTaskState[] = [ChecklistItemState.InProgress, ChecklistItemState.Blocked, ChecklistItemState.Skip];
+
+export const isTaskStateDisabled = (disabled: OptionalTaskState[] | null | undefined, state: ChecklistItemState) => Boolean(disabled?.includes(state as OptionalTaskState));
 
 export const AssigneeTypeOwner = 'owner';
 export const AssigneeTypeCreator = 'creator';

@@ -262,6 +262,13 @@ func (h *PlaybookHandler) createPlaybook(c *Context, w http.ResponseWriter, r *h
 		return
 	}
 
+	disabledTaskStates, err := app.NormalizeDisabledTaskStates(playbook.DisabledTaskStates)
+	if err != nil {
+		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, err.Error(), err)
+		return
+	}
+	playbook.DisabledTaskStates = disabledTaskStates
+
 	app.CleanUpChecklists(playbook.Checklists)
 
 	if err := validatePreAssignment(playbook); err != nil {
@@ -374,7 +381,14 @@ func (h *PlaybookHandler) updatePlaybook(c *Context, w http.ResponseWriter, r *h
 	if _, ok := rawFields["custom_phases"]; !ok {
 		playbook.CustomPhases = oldPlaybook.CustomPhases
 	}
+	if _, ok := rawFields["disabled_task_states"]; !ok {
+		playbook.DisabledTaskStates = oldPlaybook.DisabledTaskStates
+	}
 	if err = playbook.NormalizePhases(); err != nil {
+		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, err.Error(), err)
+		return
+	}
+	if playbook.DisabledTaskStates, err = app.NormalizeDisabledTaskStates(playbook.DisabledTaskStates); err != nil {
 		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, err.Error(), err)
 		return
 	}

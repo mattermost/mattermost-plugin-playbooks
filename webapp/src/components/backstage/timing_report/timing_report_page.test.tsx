@@ -59,9 +59,12 @@ const report = (overrides: Partial<TimingReport> = {}): TimingReport => ({
         missed_count: 0,
         in_progress_count: 1,
         unmeasurable_count: 0,
+        not_reached_count: 1,
+        reopened_count: 0,
         median_millis: 10 * MINUTE,
         p90_millis: 12 * MINUTE,
         hit_rate: 1,
+        not_reached_rate: 1 / 3,
     }],
     rows: [row],
     steps: [{
@@ -133,6 +136,7 @@ describe('TimingReportPage', () => {
         expect(metrics.textContent).toContain('Time to acknowledge');
         expect(metrics.textContent).toContain('MTTA');
         expect(metrics.textContent).toContain('100%');
+        expect(screen.getByTestId('timing-report-never-completed').textContent).toBe('1 (33%)');
         expect(screen.getByText(/3 runs/).textContent).toContain('(latest only)');
         expect(screen.queryByTestId('timing-report-steps')).toBeNull();
     });

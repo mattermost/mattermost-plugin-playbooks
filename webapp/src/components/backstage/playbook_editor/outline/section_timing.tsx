@@ -9,7 +9,7 @@ import {updatePlaybookTiming} from 'src/client';
 import {useToaster} from 'src/components/backstage/toast_banner';
 import {ToastStyle} from 'src/components/backstage/toast';
 import {PrimaryButton, TertiaryButton} from 'src/components/assets/buttons';
-import {Checklist} from 'src/types/playbook';
+import {Checklist, CustomPhase} from 'src/types/playbook';
 import {
     PlaybookType,
     TIMING_INDUSTRY_NAMES,
@@ -22,6 +22,9 @@ import {Badge} from 'src/components/backstage/playbook_runs/playbook_run/rhs_inf
 interface Props {
     playbookId: string;
     checklists: Checklist[];
+
+    /** Custom phases that can be timed. Task lists used as phases have no stable IDs to time. */
+    phases?: CustomPhase[];
     playbookType: PlaybookType;
     timingMetrics: TimingMetric[];
     canEdit: boolean;
@@ -30,11 +33,18 @@ interface Props {
 
 const MINUTE = 60 * 1000;
 
-const pointKey = (point: TimingPoint) => (point.type === TimingPointType.RunStarted ? point.type : `${point.type}:${point.item_id}`);
+const isPhasePoint = (type: TimingPointType) => type === TimingPointType.PhaseStarted || type === TimingPointType.PhaseDone;
+
+const pointTarget = (point: TimingPoint) => (isPhasePoint(point.type) ? point.phase_id : point.item_id);
+
+const pointKey = (point: TimingPoint) => (point.type === TimingPointType.RunStarted ? point.type : `${point.type}:${pointTarget(point)}`);
 
 const parsePointKey = (key: string): TimingPoint => {
-    const [type, itemId] = key.split(':');
-    return type === TimingPointType.RunStarted ? {type: TimingPointType.RunStarted} : {type: type as TimingPointType, item_id: itemId};
+    const [type, id] = key.split(':') as [TimingPointType, string];
+    if (type === TimingPointType.RunStarted) {
+        return {type};
+    }
+    return isPhasePoint(type) ? {type, phase_id: id} : {type, item_id: id};
 };
 
 const emptyMetric = (): TimingMetric => ({
@@ -46,7 +56,7 @@ const emptyMetric = (): TimingMetric => ({
     end: {type: TimingPointType.TaskFinished},
 });
 
-const SectionTiming = ({playbookId, checklists, playbookType, timingMetrics, canEdit, onSaved}: Props) => {
+const SectionTiming = ({playbookId, checklists, phases = [], playbookType, timingMetrics, canEdit, onSaved}: Props) => {
     const {formatMessage} = useIntl();
     const toaster = useToaster();
     const [draft, setDraft] = useState<TimingMetric | null>(null);
@@ -64,10 +74,18 @@ const SectionTiming = ({playbookId, checklists, playbookType, timingMetrics, can
         checklist: checklist.title,
     }))), [checklists]);
     const taskTitles = useMemo(() => new Map(tasks.map((task) => [task.id, task.title])), [tasks]);
+    const phaseTitles = useMemo(() => new Map(phases.map((phase) => [phase.id, phase.title])), [phases]);
 
     const describePoint = (point: TimingPoint) => {
         if (point.type === TimingPointType.RunStarted) {
             return formatMessage({defaultMessage: 'Run started'});
+        }
+        if (isPhasePoint(point.type)) {
+            const phase = point.phase_id ? phaseTitles.get(point.phase_id) : undefined;
+            if (!phase) {
+                return formatMessage({defaultMessage: 'Deleted phase'});
+            }
+            return point.type === TimingPointType.PhaseStarted ? formatMessage({defaultMessage: '"{phase}" phase started'}, {phase}) : formatMessage({defaultMessage: '"{phase}" phase done'}, {phase});
         }
         const title = point.item_id ? taskTitles.get(point.item_id) : undefined;
         if (!title) {
@@ -118,6 +136,24 @@ const SectionTiming = ({playbookId, checklists, playbookType, timingMetrics, can
     const pointOptions = (includeRunStart: boolean) => (
         <>
             {includeRunStart && <option value={TimingPointType.RunStarted}>{formatMessage({defaultMessage: 'Run started'})}</option>}
+            {phases.length > 0 && (
+                <optgroup label={formatMessage({defaultMessage: 'Phases'})}>
+                    {phases.flatMap((phase) => [
+                        <option
+                            key={`${phase.id}-started`}
+                            value={`${TimingPointType.PhaseStarted}:${phase.id}`}
+                        >
+                            {formatMessage({defaultMessage: '"{phase}" phase started'}, {phase: phase.title})}
+                        </option>,
+                        <option
+                            key={`${phase.id}-done`}
+                            value={`${TimingPointType.PhaseDone}:${phase.id}`}
+                        >
+                            {formatMessage({defaultMessage: '"{phase}" phase done'}, {phase: phase.title})}
+                        </option>,
+                    ])}
+                </optgroup>
+            )}
             {tasks.map((task) => (
                 <optgroup
                     key={task.id}
@@ -131,7 +167,7 @@ const SectionTiming = ({playbookId, checklists, playbookType, timingMetrics, can
     );
 
     const draftValid = draft !== null && draft.name.trim() !== '' && pointKey(draft.start) !== pointKey(draft.end) &&
-        (draft.end.type === TimingPointType.RunStarted || Boolean(draft.end.item_id));
+        (draft.end.type === TimingPointType.RunStarted || Boolean(pointTarget(draft.end)));
 
     return (
         <Container data-testid='playbook-timing-section'>
@@ -243,14 +279,14 @@ const SectionTiming = ({playbookId, checklists, playbookType, timingMetrics, can
                         <Label>{formatMessage({defaultMessage: 'Ends when'})}</Label>
                         <select
                             data-testid='timing-metric-end'
-                            value={draft.end.item_id ? pointKey(draft.end) : ''}
+                            value={pointTarget(draft.end) ? pointKey(draft.end) : ''}
                             onChange={(e) => setDraft({...draft, end: parsePointKey(e.target.value)})}
                         >
                             <option
                                 value=''
                                 disabled={true}
                             >
-                                {formatMessage({defaultMessage: 'Choose a task'})}
+                                {formatMessage({defaultMessage: 'Choose a task or phase'})}
                             </option>
                             {pointOptions(false)}
                         </select>

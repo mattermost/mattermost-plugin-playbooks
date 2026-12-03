@@ -9,7 +9,8 @@
     "@floating-ui/react": "0.26.28",
     "@hello-pangea/dnd": "18.0.1",
     "@mattermost/client": "11.8.0",
-    "@mattermost/compass-icons": "0.1.32",
+    "@mattermost/compass-icons": "0.1.65",
+    "@mattermost/compass-ui": "0.1.0-alpha.33",
     "@mattermost/shared": "11.8.0",
     "@mattermost/types": "11.8.0",
     "@mdi/js": "^6.5.95",
@@ -42,6 +43,7 @@
     "react-select": "4.3.1",
     "react-use": "17.3.2",
     "redux": "5.0.1",
+    "simplebar-react": "3.3.2",
     "styled-components": "5.3.7",
     "typescript": "5.6.3"
   },
@@ -177,7 +179,8 @@
       "ts",
       "tsx",
       "js",
-      "jsx"
+      "jsx",
+      "cjs"
     ],
     "reporters": [
       "default",
