@@ -14,6 +14,10 @@ const (
 	// about 5 KB; checklists in updatePlaybook travel in variables, which this does not count.
 	maxGraphQLQueryLength = 32 * 1024
 
+	// maxGraphQLOverlapPairs bounds the overlapping-field comparisons graphql-go makes while
+	// validating a document, including fragments no operation uses. Webapp documents need under 100.
+	maxGraphQLOverlapPairs = 10_000
+
 	// maxRootFieldKeys bounds how many response keys may resolve the same root field. Root
 	// lookups each hydrate a record, and the webapp asks for at most two of the same kind.
 	maxRootFieldKeys = 3
