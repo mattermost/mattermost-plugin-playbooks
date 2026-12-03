@@ -26,6 +26,7 @@ export enum TimelineEventType {
     PhaseDone = 'phase_done',
     PhaseReopened = 'phase_reopened',
     CurrentPhaseChanged = 'current_phase_changed',
+    ManualEvent = 'manual_event',
 }
 
 // The events that record a run's phases. The phase bar is read from them, so they cannot be deleted.
@@ -55,6 +56,18 @@ export interface TimelineEvent {
 
     /** @remarks computed client-side: how long a phase took, on its phase_done event */
     phase_duration?: number;
+}
+
+export interface TimelineVerification {
+    valid: boolean;
+    chained_events: number;
+    unchained_events: number;
+    deleted_events: number;
+    receipts_checked: number;
+    receipts_mismatched: number;
+    broken_at_event_id?: string;
+    reason?: string;
+    verified_at: number;
 }
 
 export interface TimelineEventsFilter {

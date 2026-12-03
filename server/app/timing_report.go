@@ -53,11 +53,20 @@ type TimingReportMetric struct {
 	InProgressCount   int `json:"in_progress_count"`
 	UnmeasurableCount int `json:"unmeasurable_count"`
 
+	// NotReachedCount is how many finished runs never reached the metric's end point.
+	NotReachedCount int `json:"not_reached_count"`
+
+	// ReopenedCount is how many measured runs reopened the end point after reaching it.
+	ReopenedCount int `json:"reopened_count"`
+
 	MedianMillis int64 `json:"median_millis"`
 	P90Millis    int64 `json:"p90_millis"`
 
 	// HitRate is met / (met + missed), or -1 when no measured run had a target.
 	HitRate float64 `json:"hit_rate"`
+
+	// NotReachedRate is not reached / (measured + not reached), or -1 when no run finished.
+	NotReachedRate float64 `json:"not_reached_rate"`
 }
 
 // TimingReportRow is one metric of one run, for export.
@@ -124,6 +133,9 @@ func (s *PlaybookRunServiceImpl) GetTimingReport(requesterInfo RequesterInfo, op
 	if err != nil {
 		return nil, err
 	}
+	if err = s.addPhaseTimelineEvents(runs); err != nil {
+		return nil, err
+	}
 
 	now := model.GetMillis()
 	timings := make([]RunTiming, len(runs))
@@ -183,7 +195,12 @@ func aggregateTimingMetrics(runs []PlaybookRun, timings []RunTiming) []TimingRep
 			case result.Measured():
 				group.metric.MeasuredCount++
 				group.values = append(group.values, result.ValueMillis)
-			case result.Status == TimingMetricStatusUnmeasurable || result.Status == TimingMetricStatusNotReached:
+				if result.Reopened {
+					group.metric.ReopenedCount++
+				}
+			case result.Status == TimingMetricStatusNotReached:
+				group.metric.NotReachedCount++
+			case result.Status == TimingMetricStatusUnmeasurable:
 				group.metric.UnmeasurableCount++
 			default:
 				group.metric.InProgressCount++
@@ -210,6 +227,10 @@ func aggregateTimingMetrics(runs []PlaybookRun, timings []RunTiming) []TimingRep
 		group.metric.HitRate = -1
 		if withTarget := group.metric.MetCount + group.metric.MissedCount; withTarget > 0 {
 			group.metric.HitRate = float64(group.metric.MetCount) / float64(withTarget)
+		}
+		group.metric.NotReachedRate = -1
+		if finished := group.metric.MeasuredCount + group.metric.NotReachedCount; finished > 0 {
+			group.metric.NotReachedRate = float64(group.metric.NotReachedCount) / float64(finished)
 		}
 		metrics = append(metrics, group.metric)
 	}
@@ -293,4 +314,36 @@ func percentile(values []int64, p float64) int64 {
 	sort.Slice(sorted, func(i, j int) bool { return sorted[i] < sorted[j] })
 	rank := int(math.Ceil(p*float64(len(sorted)))) - 1
 	return sorted[max(rank, 0)]
+}
+
+// addPhaseTimelineEvents loads the timeline of the runs that have a metric on a phase, which is
+// where phase times are read from. Reports read runs without their timelines otherwise.
+func (s *PlaybookRunServiceImpl) addPhaseTimelineEvents(runs []PlaybookRun) error {
+	var runIDs []string
+	for _, run := range runs {
+		for _, metric := range run.TimingMetrics {
+			if isPhasePoint(metric.Start.Type) || isPhasePoint(metric.End.Type) {
+				runIDs = append(runIDs, run.ID)
+				break
+			}
+		}
+	}
+	if len(runIDs) == 0 {
+		return nil
+	}
+
+	events, err := s.store.GetTimelineEventsByIDs(runIDs)
+	if err != nil {
+		return errors.Wrap(err, "failed to get timeline events")
+	}
+	byRun := make(map[string][]TimelineEvent, len(runIDs))
+	for _, event := range events {
+		byRun[event.PlaybookRunID] = append(byRun[event.PlaybookRunID], event)
+	}
+	for i := range runs {
+		if runEvents, ok := byRun[runs[i].ID]; ok {
+			runs[i].TimelineEvents = runEvents
+		}
+	}
+	return nil
 }

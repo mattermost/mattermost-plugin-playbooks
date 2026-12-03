@@ -128,6 +128,9 @@ const showEvent = (eventType: string, filter: TimelineEventsFilter) => {
     if (isPhaseEventType(eventType)) {
         return filterRecord[TimelineEventType.PhaseStarted];
     }
+    if (eventType === TimelineEventType.ManualEvent) {
+        return filterRecord[TimelineEventType.EventFromPost];
+    }
     return filterRecord[eventType] || (filterRecord[TimelineEventType.StatusUpdated] && statusUpdateTypes.includes(eventType as TimelineEventType));
 };
 
@@ -176,7 +179,7 @@ export const useFilter = () => {
             disabled: eventsFilter.all,
         },
         {
-            display: formatMessage({defaultMessage: 'Saved messages'}),
+            display: formatMessage({defaultMessage: 'Saved messages and added events'}),
             value: TimelineEventType.EventFromPost,
             selected: eventsFilter.event_from_post,
             disabled: eventsFilter.all,

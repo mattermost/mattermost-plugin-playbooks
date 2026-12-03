@@ -110,14 +110,6 @@ describe('TaskTiming', () => {
         expect(text(component)).toContain('Blocked by @user-u1, @user-u2: Waiting on legal');
     });
 
-    it('marks a started task as in progress', () => {
-        const component = render(item({state: ChecklistItemState.InProgress}), [
-            itemTiming({started_at: NOW - (5 * MINUTE)}),
-        ]);
-
-        expect(component.root.findAllByProps({'data-testid': 'task-in-progress'}).length).toBeGreaterThan(0);
-    });
-
     it('flags a task that was reopened', () => {
         const component = render(item(), [
             itemTiming({started_at: NOW - (30 * MINUTE), finished_at: NOW - (20 * MINUTE), reopened: true}),

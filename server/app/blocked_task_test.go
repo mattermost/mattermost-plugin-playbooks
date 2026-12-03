@@ -30,10 +30,16 @@ func block(h taskStateService, reason string) error {
 func lastEventDetails(t *testing.T, h taskStateService) TaskStateModifiedDetails {
 	t.Helper()
 
-	require.NotEmpty(t, h.store.events)
-	var details TaskStateModifiedDetails
-	require.NoError(t, json.Unmarshal([]byte(h.store.events[len(h.store.events)-1].Details), &details))
-	return details
+	for i := len(h.store.events) - 1; i >= 0; i-- {
+		if h.store.events[i].EventType != TaskStateModified {
+			continue
+		}
+		var details TaskStateModifiedDetails
+		require.NoError(t, json.Unmarshal([]byte(h.store.events[i].Details), &details))
+		return details
+	}
+	require.FailNow(t, "no task state event")
+	return TaskStateModifiedDetails{}
 }
 
 func TestBlockChecklistItem(t *testing.T) {
@@ -225,6 +231,7 @@ func newBlockedByService(t *testing.T) (taskStateService, *blockedByPoster) {
 	h.svc.permissions = NewPermissionsService(nil, h.svc, h.svc.pluginAPI, nil, nil)
 	h.svc.poster = poster
 	h.store.run.Name = "Database outage"
+	h.store.run.ParticipantIDs = []string{"user1", "member1", "outsider"}
 	return h, poster
 }
 

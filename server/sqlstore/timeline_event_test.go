@@ -197,3 +197,53 @@ func TestPlaybookRunStore_UpdateTimelineEvent(t *testing.T) {
 		require.Equal(t, *event2, retPlaybookRun.TimelineEvents[1])
 	})
 }
+
+func TestPlaybookRunStore_TimelineChain(t *testing.T) {
+	db := setupTestDB(t)
+	iStore := setupPlaybookRunStore(t, db)
+	store := setupSQLStore(t, db)
+	setupChannelsTable(t, db)
+	setupPostsTable(t, db)
+
+	run := NewBuilder(nil).WithName("chained run").ToPlaybookRun()
+	run, err := iStore.CreatePlaybookRun(run)
+	require.NoError(t, err)
+	createPlaybookRunChannel(t, store, run)
+
+	addEvent := func(summary string) *app.TimelineEvent {
+		event, err := iStore.CreateTimelineEvent(&app.TimelineEvent{PlaybookRunID: run.ID, EventAt: 1, EventType: app.ManualEvent, Summary: summary})
+		require.NoError(t, err)
+		return event
+	}
+
+	first := addEvent("first")
+	_, err = iStore.CreateTimelineReceipt(app.TimelineReceipt{PlaybookRunID: run.ID, Kind: app.TimelineReceiptStatusUpdate, ActorUserID: "user1"})
+	require.NoError(t, err)
+	second := addEvent("second")
+	require.Equal(t, int64(1), first.ChainSeq)
+	require.Equal(t, first.Hash, second.PrevHash)
+
+	second.DeleteAt = model.GetMillis()
+	require.NoError(t, iStore.UpdateTimelineEvent(second))
+
+	verify := func() app.TimelineVerification {
+		events, err := iStore.GetTimelineChain(run.ID)
+		require.NoError(t, err)
+		receipts, err := iStore.GetTimelineReceipts(run.ID)
+		require.NoError(t, err)
+		require.Len(t, receipts, 1)
+		return app.VerifyTimelineChain(events, receipts)
+	}
+
+	result := verify()
+	require.True(t, result.Valid, result.Reason)
+	require.Equal(t, 2, result.ChainedEvents)
+	require.Equal(t, 1, result.DeletedEvents)
+
+	_, err = db.Exec("UPDATE IR_TimelineEvent SET Summary = 'rewritten' WHERE ID = $1", first.ID)
+	require.NoError(t, err)
+
+	result = verify()
+	require.False(t, result.Valid)
+	require.Equal(t, first.ID, result.BrokenAtEventID)
+}

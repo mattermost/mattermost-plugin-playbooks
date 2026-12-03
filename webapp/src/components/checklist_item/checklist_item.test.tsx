@@ -349,3 +349,36 @@ describe('ChecklistItem › assignee_only_complete checkbox', () => {
         expect(MockHoverMenu.mock.calls[0][0].assigneeEditable).toBe(true);
     });
 });
+
+describe('ChecklistItem › assigned while blocked', () => {
+    const waitingOn = (component: renderer.ReactTestRenderer) => component.root.findAll((node) => typeof node.type === 'string' && node.props['data-testid'] === 'task-waiting-on');
+    const handback = {assignee_id: 'current-user-id', assignee_type: '', assignee_property_field_id: ''};
+
+    it('labels the blocker as the person the task is waiting on', () => {
+        const component = renderItem({
+            playbookRunId: 'run-1',
+            checklistItem: makeItem({state: 'blocked', assignee_id: 'blocker', block_handback: handback}),
+        });
+
+        expect(waitingOn(component)).toHaveLength(1);
+    });
+
+    it('shows no label when the assignee was not changed by blocking', () => {
+        const component = renderItem({
+            playbookRunId: 'run-1',
+            checklistItem: makeItem({state: 'blocked', assignee_id: 'blocker'}),
+        });
+
+        expect(waitingOn(component)).toHaveLength(0);
+    });
+
+    it('lets the previous assignee finish a task locked to its assignee', () => {
+        const component = renderItem({
+            playbookRunId: 'run-1',
+            checklistItem: makeItem({state: 'blocked', assignee_id: 'blocker', assignee_only_complete: true, block_handback: handback}),
+        });
+
+        const checkbox = component.root.findAll((node) => node.props['data-testid'] === 'checklist-item-checkbox')[0];
+        expect(checkbox.props.disabled).toBe(false);
+    });
+});

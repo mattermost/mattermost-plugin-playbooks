@@ -40,7 +40,7 @@ func TestValidateTimingMetrics(t *testing.T) {
 		metrics := []TimingMetric{valid(), valid()}
 		metrics[1].Name = "Second"
 
-		require.NoError(t, ValidateTimingMetrics(metrics, checklists, nil))
+		require.NoError(t, ValidateTimingMetrics(metrics, checklists, nil, nil))
 
 		assert.True(t, model.IsValidId(metrics[0].ID))
 		assert.NotEqual(t, metrics[0].ID, metrics[1].ID)
@@ -52,11 +52,11 @@ func TestValidateTimingMetrics(t *testing.T) {
 		metric.ID = model.NewId()
 		metric.End = taskFinished("removed")
 
-		assert.NoError(t, ValidateTimingMetrics([]TimingMetric{metric}, checklists, []TimingMetric{metric}))
+		assert.NoError(t, ValidateTimingMetrics([]TimingMetric{metric}, checklists, nil, []TimingMetric{metric}))
 
 		renamed := metric
 		renamed.Name = "Renamed"
-		assert.NoError(t, ValidateTimingMetrics([]TimingMetric{renamed}, checklists, []TimingMetric{metric}))
+		assert.NoError(t, ValidateTimingMetrics([]TimingMetric{renamed}, checklists, nil, []TimingMetric{metric}))
 	})
 
 	t.Run("rejects pointing a metric at a task that is not in the playbook", func(t *testing.T) {
@@ -67,9 +67,9 @@ func TestValidateTimingMetrics(t *testing.T) {
 		other := moved
 		other.ID = model.NewId()
 
-		assert.Error(t, ValidateTimingMetrics([]TimingMetric{moved}, checklists, []TimingMetric{previous}))
-		assert.Error(t, ValidateTimingMetrics([]TimingMetric{other}, checklists, []TimingMetric{{ID: previous.ID, End: taskFinished("removed")}}))
-		assert.Error(t, ValidateTimingMetrics([]TimingMetric{moved}, checklists, nil))
+		assert.Error(t, ValidateTimingMetrics([]TimingMetric{moved}, checklists, nil, []TimingMetric{previous}))
+		assert.Error(t, ValidateTimingMetrics([]TimingMetric{other}, checklists, nil, []TimingMetric{{ID: previous.ID, End: taskFinished("removed")}}))
+		assert.Error(t, ValidateTimingMetrics([]TimingMetric{moved}, checklists, nil, nil))
 	})
 
 	for name, mutate := range map[string]func(*TimingMetric){
@@ -85,7 +85,7 @@ func TestValidateTimingMetrics(t *testing.T) {
 		t.Run("rejects a metric "+name, func(t *testing.T) {
 			metric := valid()
 			mutate(&metric)
-			assert.Error(t, ValidateTimingMetrics([]TimingMetric{metric}, checklists, nil))
+			assert.Error(t, ValidateTimingMetrics([]TimingMetric{metric}, checklists, nil, nil))
 		})
 	}
 
@@ -94,7 +94,7 @@ func TestValidateTimingMetrics(t *testing.T) {
 		for i := range metrics {
 			metrics[i] = valid()
 		}
-		assert.Error(t, ValidateTimingMetrics(metrics, checklists, nil))
+		assert.Error(t, ValidateTimingMetrics(metrics, checklists, nil, nil))
 	})
 }
 
@@ -365,4 +365,65 @@ func TestGetTimingReport(t *testing.T) {
 		assert.Equal(t, int64(500), store.options.StartedGTE)
 		assert.Empty(t, report.Steps, "steps need a playbook filter")
 	})
+}
+
+func TestPhaseTimingPoints(t *testing.T) {
+	phaseStarted := func(id string) TimingPoint { return TimingPoint{Type: TimingPointPhaseStarted, PhaseID: id} }
+	phaseDone := func(id string) TimingPoint { return TimingPoint{Type: TimingPointPhaseDone, PhaseID: id} }
+	contain := TimingMetric{ID: "m1", Name: "Contain", TargetMillis: 30 * minute, Start: phaseStarted("contain"), End: phaseDone("contain")}
+
+	phaseRun := func(events ...TimelineEvent) *PlaybookRun {
+		run := metricRun(contain)
+		run.CustomPhases = []CustomPhase{{ID: "triage", Title: "Triage"}, {ID: "contain", Title: "Contain"}}
+		run.TimelineEvents = events
+		return run
+	}
+
+	t.Run("validated against the playbook's custom phases", func(t *testing.T) {
+		assert.NoError(t, ValidateTimingMetrics([]TimingMetric{contain}, nil, []string{"contain"}, nil))
+		assert.Error(t, ValidateTimingMetrics([]TimingMetric{contain}, nil, []string{"triage"}, nil))
+		assert.Error(t, ValidateTimingMetrics([]TimingMetric{contain}, nil, nil, nil))
+	})
+
+	t.Run("only custom phases can be timed", func(t *testing.T) {
+		playbook := &Playbook{PhasesEnabled: true, CustomPhases: []CustomPhase{{ID: "contain"}}}
+		assert.Equal(t, []string{"contain"}, TimingPhaseIDs(playbook))
+		playbook.UseChecklistsAsPhases = true
+		assert.Empty(t, TimingPhaseIDs(playbook))
+	})
+
+	t.Run("measured from the first start to the first done", func(t *testing.T) {
+		run := phaseRun(
+			phaseTimingEvent(PhaseStarted, "contain", 1000+5*minute),
+			phaseTimingEvent(PhaseDone, "contain", 1000+20*minute),
+			phaseTimingEvent(PhaseReopened, "contain", 1000+25*minute),
+			phaseTimingEvent(PhaseDone, "contain", 1000+50*minute),
+		)
+		result := ComputeRunTiming(run, nil, 1000+60*minute).Metrics[0]
+
+		assert.Equal(t, TimingMetricStatusMet, result.Status)
+		assert.Equal(t, 15*minute, result.ValueMillis)
+		assert.True(t, result.Reopened)
+	})
+
+	t.Run("the first phase starts with the run", func(t *testing.T) {
+		run := phaseRun(phaseTimingEvent(PhaseDone, "triage", 1000+10*minute))
+		run.TimingMetrics = []TimingMetric{{ID: "m2", Name: "Triage", Start: phaseStarted("triage"), End: phaseDone("triage")}}
+
+		result := ComputeRunTiming(run, nil, 1000+60*minute).Metrics[0]
+		assert.Equal(t, 10*minute, result.ValueMillis)
+		assert.False(t, result.Reopened)
+	})
+
+	t.Run("deleted events are ignored", func(t *testing.T) {
+		done := phaseTimingEvent(PhaseDone, "contain", 1000+20*minute)
+		done.DeleteAt = 1
+		run := phaseRun(phaseTimingEvent(PhaseStarted, "contain", 1000+5*minute), done)
+
+		assert.Equal(t, TimingMetricStatusRunning, ComputeRunTiming(run, nil, 1000+60*minute).Metrics[0].Status)
+	})
+}
+
+func phaseTimingEvent(eventType timelineEventType, phaseID string, at int64) TimelineEvent {
+	return TimelineEvent{EventType: eventType, EventAt: at, Details: `{"checklist_id":"` + phaseID + `"}`}
 }

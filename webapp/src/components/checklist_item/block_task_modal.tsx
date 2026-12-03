@@ -76,7 +76,7 @@ const BlockTaskModal = ({taskTitle, onConfirm, onCancel}: Props) => {
                     placeholder={formatMessage({defaultMessage: 'Search for people'})}
                 />
                 <Hint>
-                    {formatMessage({defaultMessage: 'They are mentioned in the run channel, or sent a direct message with a link to the run if they are not in the channel.'})}
+                    {formatMessage({defaultMessage: 'They are mentioned in the run channel, or sent a direct message with a link to the run if they are not in the channel. The task is assigned to the first person until it is unblocked.'})}
                 </Hint>
             </Body>
         </GenericModal>

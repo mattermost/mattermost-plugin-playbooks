@@ -25,6 +25,7 @@ import {Mark, Measure, measureAndReport} from 'src/performance_telemetry';
 
 import RunList from './runs_list/runs_list';
 import NoContentPage from './runs_page_no_content';
+import NeedsAttention from './runs_list/needs_attention';
 
 const statusOptions: StatusOption[] = [
     {value: '', label: 'All'},
@@ -97,6 +98,7 @@ const RunsPage = () => {
 
     return (
         <RunListContainer>
+            <NeedsAttention teamId={currentTeamId}/>
             <RunList
                 playbookRuns={playbookRuns}
                 totalCount={totalCount}
