@@ -62,6 +62,46 @@ func TestPropertyField_SupportsOptions(t *testing.T) {
 }
 
 func TestPropertyField_SanitizeAndValidate(t *testing.T) {
+	t.Run("rejects null options for option field types", func(t *testing.T) {
+		optionLists := map[string]model.PropertyOptions[*model.PluginPropertyOption]{
+			"only null": {nil},
+			"mixed":     {model.NewPluginPropertyOption("id1", "Option 1"), nil},
+		}
+
+		for _, fieldType := range []model.PropertyFieldType{
+			model.PropertyFieldTypeSelect,
+			model.PropertyFieldTypeMultiselect,
+			model.PropertyFieldTypeUser,
+			model.PropertyFieldTypeMultiuser,
+		} {
+			for name, options := range optionLists {
+				t.Run(string(fieldType)+" "+name, func(t *testing.T) {
+					pf := &PropertyField{
+						PropertyField: model.PropertyField{Type: fieldType},
+						Attrs:         Attrs{Options: options},
+					}
+
+					var err error
+					require.NotPanics(t, func() { err = pf.SanitizeAndValidate() })
+					require.Error(t, err)
+					require.Contains(t, err.Error(), "option cannot be null")
+				})
+			}
+		}
+	})
+
+	t.Run("ignores null options for non-option field types", func(t *testing.T) {
+		pf := &PropertyField{
+			PropertyField: model.PropertyField{Type: model.PropertyFieldTypeText},
+			Attrs: Attrs{
+				Options: model.PropertyOptions[*model.PluginPropertyOption]{nil},
+			},
+		}
+
+		require.NoError(t, pf.SanitizeAndValidate())
+		require.Nil(t, pf.Attrs.Options)
+	})
+
 	t.Run("removes options for non-option field types", func(t *testing.T) {
 		pf := &PropertyField{
 			PropertyField: model.PropertyField{
