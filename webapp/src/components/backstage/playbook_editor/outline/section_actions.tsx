@@ -78,7 +78,7 @@ const LegacyActionsEdit = ({playbook}: Props) => {
     const handleRemovePreAssignedUserInvited = (userId: string) => {
         // Iterate all checklists and their tasks and unassign the given user from all tasks
         const checklists = playbook.checklists.map((cl) => ({
-            ...cl,
+            title: cl.title,
             items: cl.items.map((ci) => ({
                 title: ci.title,
                 description: ci.description,
@@ -103,7 +103,7 @@ const LegacyActionsEdit = ({playbook}: Props) => {
     const handleRemovePreAssignedUsers = () => {
         // Iterate all checklists and their tasks and unassign all assignees
         const checklists = playbook.checklists.map((cl) => ({
-            ...cl,
+            title: cl.title,
             items: cl.items.map((ci) => ({
                 title: ci.title,
                 description: ci.description,
