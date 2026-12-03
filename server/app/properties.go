@@ -5,6 +5,7 @@ package app
 
 import (
 	"encoding/json"
+	"slices"
 
 	"github.com/mattermost/mattermost/server/public/model"
 	"github.com/pkg/errors"
@@ -84,6 +85,11 @@ func (p *PropertyField) SanitizeAndValidate() error {
 	// first we clean unused attributes depending on the field type
 	if !p.SupportsOptions() {
 		p.Attrs.Options = nil
+	}
+
+	// Reject rather than strip: import maps options by index (MM-72513).
+	if slices.Contains(p.Attrs.Options, nil) {
+		return errors.New("option cannot be null")
 	}
 
 	switch p.Type {
