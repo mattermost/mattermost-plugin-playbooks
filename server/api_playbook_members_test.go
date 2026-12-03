@@ -9,6 +9,9 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/mattermost/mattermost-plugin-playbooks/client"
+	"github.com/mattermost/mattermost-plugin-playbooks/server/app"
 )
 
 func TestPlaybookMembersREST(t *testing.T) {
@@ -90,5 +93,31 @@ func TestPlaybookMembersREST(t *testing.T) {
 		// RegularUser is a member, so this is self-leave. Archived is rejected before that shortcut.
 		err = e.PlaybooksClient.Playbooks.RemoveMember(context.Background(), e.ArchivedPlaybook.ID, e.RegularUser.Id)
 		requireErrorWithStatusCode(t, err, http.StatusBadRequest)
+	})
+
+	t.Run("admin-only edit playbook requires playbook admin to manage others", func(t *testing.T) {
+		adminOnlyID, err := e.PlaybooksAdminClient.Playbooks.Create(context.Background(), client.PlaybookCreateOptions{
+			Title:  "Admin-only members REST",
+			TeamID: e.BasicTeam.Id,
+			Public: true,
+			Members: []client.PlaybookMember{
+				{UserID: e.RegularUser.Id, Roles: []string{app.PlaybookRoleMember}},
+				{UserID: e.AdminUser.Id, Roles: []string{app.PlaybookRoleAdmin, app.PlaybookRoleMember}},
+			},
+			AdminOnlyEdit: true,
+		})
+		require.NoError(t, err)
+
+		err = e.PlaybooksClient.Playbooks.AddMember(context.Background(), adminOnlyID, e.RegularUser2.Id)
+		requireErrorWithStatusCode(t, err, http.StatusForbidden)
+
+		err = e.PlaybooksAdminClient.Playbooks.AddMember(context.Background(), adminOnlyID, e.RegularUser2.Id)
+		require.NoError(t, err)
+
+		err = e.PlaybooksClient.Playbooks.RemoveMember(context.Background(), adminOnlyID, e.RegularUser2.Id)
+		requireErrorWithStatusCode(t, err, http.StatusForbidden)
+
+		err = e.PlaybooksClient.Playbooks.RemoveMember(context.Background(), adminOnlyID, e.RegularUser.Id)
+		require.NoError(t, err)
 	})
 }

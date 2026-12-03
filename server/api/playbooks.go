@@ -750,7 +750,7 @@ func (h *PlaybookHandler) addPlaybookMember(c *Context, w http.ResponseWriter, r
 		return
 	}
 
-	if !h.PermissionsCheck(w, c.logger, h.permissions.PlaybookManageMembers(userID, currentPlaybook)) {
+	if !h.PermissionsCheck(w, c.logger, h.permissions.PlaybookEditMembers(userID, currentPlaybook, memberUserID)) {
 		return
 	}
 
@@ -793,7 +793,7 @@ func (h *PlaybookHandler) removePlaybookMember(c *Context, w http.ResponseWriter
 
 	// Leaving yourself does not require manage-members (same as GraphQL).
 	if userID != memberUserID {
-		if !h.PermissionsCheck(w, c.logger, h.permissions.PlaybookManageMembers(userID, currentPlaybook)) {
+		if !h.PermissionsCheck(w, c.logger, h.permissions.PlaybookEditMembers(userID, currentPlaybook, memberUserID)) {
 			return
 		}
 	}
