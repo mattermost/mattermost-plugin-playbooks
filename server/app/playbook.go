@@ -367,6 +367,10 @@ type ChecklistItem struct {
 	// BlockedByUserIDs are the users the item is waiting on. Only set while State is "blocked".
 	BlockedByUserIDs []string `json:"blocked_by_user_ids,omitempty" export:"-"`
 
+	// BlockHandback is set while the item is blocked and was assigned to the first user it is
+	// blocked by. Unblocking restores this assignment.
+	BlockHandback *BlockHandback `json:"block_handback,omitempty" export:"-"`
+
 	// AssigneeID is the identifier of the user to whom this item is assigned.
 	AssigneeID string `json:"assignee_id" export:"-"`
 

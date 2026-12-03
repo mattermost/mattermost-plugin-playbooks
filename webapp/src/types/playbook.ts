@@ -153,6 +153,12 @@ export const AssigneeTypePropertyUser = 'property_user';
 export const isRoleBasedAssigneeType = (type: string): boolean =>
     type === AssigneeTypeOwner || type === AssigneeTypeCreator || type === AssigneeTypePropertyUser;
 
+export interface BlockHandback {
+    assignee_id: string;
+    assignee_type: string;
+    assignee_property_field_id: string;
+}
+
 export interface ChecklistItem {
     id?: string;
     title: string;
@@ -161,6 +167,7 @@ export interface ChecklistItem {
     state_modified: number;
     blocked_reason?: string;
     blocked_by_user_ids?: string[];
+    block_handback?: BlockHandback;
     assignee_id: string;
     assignee_type: string;
     assignee_modified: number;
