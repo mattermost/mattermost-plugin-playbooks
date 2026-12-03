@@ -229,6 +229,10 @@ func (h *PlaybookHandler) buildPlaybookPatchSetmap(userID string, current app.Pl
 		if err != nil {
 			return nil, errors.Wrapf(err, "failed to marshal checklist for playbook id: '%s'", current.ID)
 		}
+		var decodedChecklists []app.Checklist
+		if err := json.Unmarshal(checklistsJSON, &decodedChecklists); err != nil {
+			return nil, errors.Wrapf(app.ErrMalformedPlaybookRun, "invalid checklist values for playbook id: '%s': %s", current.ID, err.Error())
+		}
 		setmap["ChecklistsJSON"] = checklistsJSON
 		updateChecklists = &converted
 	}

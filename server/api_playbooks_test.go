@@ -2935,6 +2935,36 @@ func TestPatchPlaybook(t *testing.T) {
 		assert.Equal(t, "Title After Patch", pb.Title)
 	})
 
+	t.Run("checklist values that cannot be stored are rejected", func(t *testing.T) {
+		id, err := e.PlaybooksClient.Playbooks.Create(context.Background(), client.PlaybookCreateOptions{
+			Title:  "Checklist Unstorable Values",
+			TeamID: e.BasicTeam.Id,
+			Public: true,
+		})
+		require.NoError(t, err)
+
+		checklistWithDueDate := func(dueDate float64) []map[string]any {
+			return []map[string]any{{
+				"title": "Stage",
+				"items": []map[string]any{{"title": "task", "due_date": dueDate}},
+			}}
+		}
+
+		for name, dueDate := range map[string]float64{
+			"fractional":  1.5,
+			"exponent":    1e21,
+			"int64 limit": 9223372036854775808,
+		} {
+			resp := patchPlaybook(e.ServerClient, id, map[string]any{"checklists": checklistWithDueDate(dueDate)})
+			resp.Body.Close()
+			require.Equal(t, http.StatusBadRequest, resp.StatusCode, name)
+		}
+
+		resp := patchPlaybook(e.ServerClient, id, map[string]any{"checklists": checklistWithDueDate(7200000)})
+		defer resp.Body.Close()
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+	})
+
 	t.Run("checklist update with assignee requires invites enabled", func(t *testing.T) {
 		id, err := e.PlaybooksClient.Playbooks.Create(context.Background(), client.PlaybookCreateOptions{
 			Title:  "Checklist Preassign Fail",
