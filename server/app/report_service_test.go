@@ -653,17 +653,40 @@ func TestReportServiceShownUserIDs(t *testing.T) {
 	run := &PlaybookRun{OwnerUserID: "owner", ParticipantIDs: []string{"participant"}}
 	rc := report.RenderContext{
 		Sections:      report.SectionFlags{ExecutiveSummary: true, StatusUpdates: true, Transcript: true},
+		Attributes:    []report.RenderAttribute{{Name: "Responders", UserIDs: []string{"responder"}}},
 		StatusUpdates: []report.RenderStatusUpdate{{AuthorID: "author"}},
 		Checklists:    []report.RenderChecklist{{Items: []report.RenderChecklistItem{{AssigneeID: "assignee", StateUserID: "checker"}}}},
 		Retrospective: report.RenderRetrospective{CanceledByID: "canceler"},
 		Transcript:    []report.RenderPost{{AuthorID: "poster"}},
 	}
 
-	require.Equal(t, []string{"owner", "participant", "author", "poster"}, shownUserIDs(run, rc, nil),
+	require.Equal(t, []string{"owner", "participant", "responder", "author", "poster"}, shownUserIDs(run, rc, nil),
 		"users only named in left-out sections get no picture")
 
 	rc.Sections.Checklists, rc.Sections.Retrospective = true, true
 	rc.TimelineEvents = []report.RenderTimelineEvent{{SubjectID: "subject", CreatorID: "creator"}}
-	require.Equal(t, []string{"owner", "participant", "author", "subject", "creator", "listed", "canceler", "assignee", "checker", "poster"},
+	require.Equal(t, []string{"owner", "participant", "responder", "author", "subject", "creator", "listed", "canceler", "assignee", "checker", "poster"},
 		shownUserIDs(run, rc, []string{"listed"}))
+}
+
+func TestReportServiceFetchesNoPictureForLeftOutSections(t *testing.T) {
+	api := &plugintest.API{}
+	defer api.AssertExpectations(t)
+	api.On("GetConfig").Return(&model.Config{})
+	api.On("GetUsersByIds", []string{"owner-id", "assignee-id"}).Return([]*model.User{
+		{Id: "owner-id", Username: "owner"},
+		{Id: "assignee-id", Username: "assignee"},
+	}, nil)
+	api.On("GetProfileImage", "owner-id").Return(encodeImage(t, png.Encode), nil)
+	run := &PlaybookRun{
+		OwnerUserID: "owner-id",
+		Checklists:  []Checklist{{Items: []ChecklistItem{{Title: "a", AssigneeID: "assignee-id"}}}},
+	}
+
+	rc, err := newTestReportService(api).AssembleRunReportContext(context.Background(), run, "owner-id", report.SectionFlags{ExecutiveSummary: true})
+	require.NoError(t, err)
+
+	require.NotEmpty(t, rc.Users["owner-id"].Avatar)
+	require.Empty(t, rc.Users["assignee-id"].Avatar, "the assignee is only named in the left-out task outline")
+	api.AssertNotCalled(t, "GetProfileImage", "assignee-id")
 }
