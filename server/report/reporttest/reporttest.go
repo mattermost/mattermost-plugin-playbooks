@@ -86,10 +86,17 @@ func (s RunScenario) Report() *report.RunReport {
 	return report.BuildRun(s.Context, s.Options)
 }
 
+// Profile pictures: 2x2 PNGs in blue and green.
+const (
+	BlueAvatar  = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGOQibgJRAwQCgAhhgU1LdBvhQAAAABJRU5ErkJggg=="
+	GreenAvatar = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGOQzzYFIgYIBQAUmgL93syJ2gAAAABJRU5ErkJggg=="
+)
+
 func users() map[string]report.RenderUser {
 	return map[string]report.RenderUser{
-		"u1": {UserID: "u1", DisplayName: "Alice Admin", Username: "alice"},
-		"u2": {UserID: "u2", DisplayName: "Bob Builder", Username: "bob", Nickname: "Bobby"},
+		"u1": {UserID: "u1", DisplayName: "Alice Admin", Username: "alice", Avatar: BlueAvatar},
+		"u2": {UserID: "u2", DisplayName: "Bob Builder", Username: "bob", Nickname: "Bobby", Avatar: GreenAvatar},
+		// u3's picture could not be fetched.
 		"u3": {UserID: "u3", DisplayName: "Carol Chen", Username: "carol"},
 		// u4 has no username, as for a user the requester can only partly see.
 		"u4": {UserID: "u4", DisplayName: "Dana Display"},
@@ -182,7 +189,7 @@ func TypicalRun() report.RenderContext {
 		},
 		TimelineEvents: []report.RenderTimelineEvent{
 			{EventType: "incident_created", CreateAt: Base, CreatorID: "u1"},
-			{EventType: "participants_changed", CreateAt: Base + minute, SubjectID: "u3", Details: `{"action":"joined","requester":"alice","users":["carol"]}`},
+			{EventType: "participants_changed", CreateAt: Base + minute, SubjectID: "u3", CreatorID: "u1", Details: `{"action":"joined","requester":"alice","users":["carol"]}`},
 			{EventType: "property_changed", CreateAt: Base + 2*minute, SubjectID: "u1", Details: `{"property_field_name":"Severity","old_value_display":null,"new_value_display":"Sev 2"}`},
 			{EventType: "task_state_modified", CreateAt: Base + 10*minute, SubjectID: "u1", Details: `{"action":"check","task":"Page on-call","item_id":"i1"}`},
 			{EventType: "task_state_modified", CreateAt: Base + 11*minute, SubjectID: "u2", Details: `{"action":"skip"}`},

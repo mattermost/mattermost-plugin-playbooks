@@ -4,7 +4,10 @@
 package report
 
 import (
+	"slices"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/mattermost/mattermost/server/public/shared/i18n"
 )
@@ -58,6 +61,67 @@ type RunReport struct {
 
 	// Footer says when the report was generated, with the time zone.
 	Footer string
+
+	// Avatars are the profile pictures of the users the report names, each
+	// once, in the order the report first names them.
+	Avatars []Avatar
+}
+
+// Avatar is a user's profile picture.
+type Avatar struct {
+	// Ref is how a Segment refers to the picture; it is never 0.
+	Ref int
+	// URI is a base64 PNG or JPEG data URI.
+	URI string
+}
+
+// Text is plain text in which some segments name users. The HTML writer
+// shows each user's picture next to their name; the Markdown writer shows
+// the text alone.
+type Text []Segment
+
+// Segment is a run of plain text. When User is set it is a user's name,
+// shown with the picture in RunReport.Avatars whose Ref is Avatar, or with a
+// placeholder when Avatar is 0.
+type Segment struct {
+	Text   string
+	User   bool
+	Avatar int
+}
+
+// String returns the text without the pictures.
+func (t Text) String() string {
+	var sb strings.Builder
+	for _, s := range t {
+		sb.WriteString(s.Text)
+	}
+	return sb.String()
+}
+
+func plain(s string) Text {
+	if s == "" {
+		return nil
+	}
+	return Text{{Text: s}}
+}
+
+// trimSpace drops the text's leading and trailing white space.
+func (t Text) trimSpace() Text {
+	out := slices.Clone(t)
+	for len(out) > 0 && !out[0].User {
+		if out[0].Text = strings.TrimLeftFunc(out[0].Text, unicode.IsSpace); out[0].Text != "" {
+			break
+		}
+		out = out[1:]
+	}
+	for len(out) > 0 && !out[len(out)-1].User {
+		last := &out[len(out)-1]
+		if last.Text = strings.TrimRightFunc(last.Text, unicode.IsSpace); last.Text != "" {
+			break
+		}
+		out = out[:len(out)-1]
+	}
+	return out
 }
 
 // StatusKind styles a run's status.
@@ -72,7 +136,7 @@ const (
 // Field is a labelled value.
 type Field struct {
 	Label string
-	Value string
+	Value Text
 	// URL links the value when set.
 	URL string
 }
@@ -109,11 +173,11 @@ type TimelineSection struct {
 type TimelineEvent struct {
 	Date string
 	Icon TimelineIcon
-	// Headline is plain text and never empty.
-	Headline string
-	// DetailPlain (plain text) and then Detail (Markdown) are shown under the
-	// headline; either may be empty.
-	DetailPlain string
+	// Headline is never empty.
+	Headline Text
+	// DetailPlain and then Detail (Markdown) are shown under the headline;
+	// either may be empty.
+	DetailPlain Text
 	Detail      string
 }
 
@@ -127,13 +191,13 @@ type StatusUpdateSection struct {
 
 // Post is a status update or a transcript message.
 type Post struct {
-	Author string
+	Author Text
 	Date   string
 	// Body is Markdown; empty when there is none.
 	Body string
 	// IsReply and ParentLabel are only set in the chronological transcript.
 	IsReply     bool
-	ParentLabel string
+	ParentLabel Text
 }
 
 // ChecklistSection lists checklists.
@@ -160,13 +224,13 @@ type ChecklistItem struct {
 	Title string
 	// Assignee is "Assigned to <user>", or "Unassigned", shown only on tasks
 	// that have an assignee, a due date or a command.
-	Assignee string
+	Assignee Text
 	// Due is "Due: <date>" or empty.
 	Due     string
 	Command string
 	// Completed says who checked off or skipped the task and when; it is
 	// empty for open tasks and when that is unknown.
-	Completed string
+	Completed Text
 	// Description is Markdown.
 	Description string
 }
@@ -176,7 +240,7 @@ type RetrospectiveSection struct {
 	Section
 	// Note says the retrospective is a draft or was canceled; it is empty
 	// for a published one.
-	Note string
+	Note Text
 	// Body is Markdown.
 	Body         string
 	MetricsTitle string

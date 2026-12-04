@@ -71,7 +71,7 @@ func TestTimelineEvent(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newBuilder(rt, testOptions()).timelineEvent(tc.ev)
-			require.Equal(t, tc.want, want{f.Icon, f.Headline, strings.TrimSpace(f.DetailPlain + " " + f.Detail)})
+			require.Equal(t, tc.want, want{f.Icon, f.Headline.String(), strings.TrimSpace(f.DetailPlain.String() + " " + f.Detail)})
 		})
 	}
 }

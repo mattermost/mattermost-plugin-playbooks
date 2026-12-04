@@ -74,71 +74,77 @@ func pickActorID(ev RenderTimelineEvent) string {
 func (b *builder) timelineEvent(ev RenderTimelineEvent) TimelineEvent {
 	T := b.T
 	summary := strings.TrimSpace(ev.Summary)
-	name := b.userName(pickActorID(ev))
-	args := map[string]any{"Name": name, "Summary": summary}
+	// The actor is only resolved where it is shown, so the report embeds no
+	// picture of a user it doesn't name.
+	actorID := pickActorID(ev)
+	headline := func(id string) Text {
+		names := b.sentence()
+		return names.text(T(id, map[string]any{"Name": names.name(b.user(actorID)), "Summary": summary}))
+	}
 	f := TimelineEvent{Date: b.date(ev.CreateAt)}
 
 	switch ev.EventType {
 	case "incident_created":
-		f.Icon, f.Headline = IconLifecycle, T("app.report.timeline.run_started", args)
+		f.Icon, f.Headline = IconLifecycle, headline("app.report.timeline.run_started")
 	case "run_finished":
-		f.Icon, f.Headline = IconLifecycle, T("app.report.timeline.run_finished", args)
+		f.Icon, f.Headline = IconLifecycle, headline("app.report.timeline.run_finished")
 	case "run_restored":
-		f.Icon, f.Headline = IconLifecycle, T("app.report.timeline.run_restored", args)
+		f.Icon, f.Headline = IconLifecycle, headline("app.report.timeline.run_restored")
 	case "status_updated":
-		f.Icon, f.Headline = IconStatus, T("app.report.timeline.status_posted", args)
+		f.Icon, f.Headline = IconStatus, headline("app.report.timeline.status_posted")
 		if summary != "" {
-			f.Headline = T("app.report.timeline.status_changed", args)
+			f.Headline = headline("app.report.timeline.status_changed")
 		}
 	case "status_update_snoozed":
-		f.Icon, f.Headline = IconStatus, T("app.report.timeline.status_snoozed", args)
+		f.Icon, f.Headline = IconStatus, headline("app.report.timeline.status_snoozed")
 	case "status_update_requested":
-		f.Icon, f.Headline = IconRequested, T("app.report.timeline.status_requested", args)
+		f.Icon, f.Headline = IconRequested, headline("app.report.timeline.status_requested")
 	case "owner_changed":
-		f.Icon, f.Headline = IconEdit, T("app.report.timeline.owner_changed", args)
+		f.Icon, f.Headline = IconEdit, plain(T("app.report.timeline.owner_changed", map[string]any{"Summary": summary}))
 	case "task_state_modified":
-		f.Icon, f.Headline = IconTasks, b.taskHeadline(parseTaskStateDetails(ev.Details), name, summary)
+		f.Icon, f.Headline = IconTasks, b.taskHeadline(parseTaskStateDetails(ev.Details), b.user(actorID), summary)
 	case "assignee_changed":
-		f.Icon, f.Headline = IconEdit, T("app.report.timeline.assignee_changed")
-		f.DetailPlain, f.Detail = name, summary
+		f.Icon, f.Headline = IconEdit, plain(T("app.report.timeline.assignee_changed"))
+		f.DetailPlain, f.Detail = Text{b.user(actorID)}, summary
 	case "ran_slash_command":
-		f.Icon, f.Headline = IconEdit, T("app.report.timeline.ran_slash_command")
-		f.DetailPlain, f.Detail = name, summary
+		f.Icon, f.Headline = IconEdit, plain(T("app.report.timeline.ran_slash_command"))
+		f.DetailPlain, f.Detail = Text{b.user(actorID)}, summary
 	case "event_from_post":
-		f.Icon, f.Headline = IconEdit, summary
+		f.Icon, f.Headline = IconEdit, plain(summary)
 	case "user_joined_left":
-		f.Icon, f.Headline = IconPeople, b.joinedLeftHeadline(ev.Details)
-		if f.Headline != "" {
+		f.Icon, f.Headline = IconPeople, b.joinedLeftHeadline(ev)
+		if len(f.Headline) > 0 {
 			f.Detail = summary
 		}
 	case "participants_changed":
 		f.Icon = IconPeople
-		f.Headline, f.DetailPlain = b.participantsHeadline(ev.Details)
+		f.Headline, f.DetailPlain = b.participantsHeadline(ev)
 	case "published_retrospective":
-		f.Icon, f.Headline = IconEdit, T("app.report.timeline.retrospective_published", args)
+		f.Icon, f.Headline = IconEdit, headline("app.report.timeline.retrospective_published")
 	case "canceled_retrospective":
-		f.Icon, f.Headline = IconCanceled, T("app.report.timeline.retrospective_canceled", args)
+		f.Icon, f.Headline = IconCanceled, headline("app.report.timeline.retrospective_canceled")
 	case "status_updates_enabled":
-		f.Icon, f.Headline = IconSettings, T("app.report.timeline.status_updates_enabled", args)
+		f.Icon, f.Headline = IconSettings, headline("app.report.timeline.status_updates_enabled")
 	case "status_updates_disabled":
-		f.Icon, f.Headline = IconSettings, T("app.report.timeline.status_updates_disabled", args)
+		f.Icon, f.Headline = IconSettings, headline("app.report.timeline.status_updates_disabled")
 	case "retrospective_enabled":
-		f.Icon, f.Headline = IconSettings, T("app.report.timeline.retrospective_enabled", args)
+		f.Icon, f.Headline = IconSettings, headline("app.report.timeline.retrospective_enabled")
 	case "retrospective_disabled":
-		f.Icon, f.Headline = IconSettings, T("app.report.timeline.retrospective_disabled", args)
+		f.Icon, f.Headline = IconSettings, headline("app.report.timeline.retrospective_disabled")
 	case "property_changed":
-		f.Icon, f.Headline = IconEdit, b.propertyHeadline(ev.Details, name)
+		f.Icon, f.Headline = IconEdit, b.propertyHeadline(ev.Details, actorID)
 	}
 
-	f.Headline = cmp.Or(strings.TrimSpace(f.Headline), summary, T("app.report.timeline.event"))
+	if f.Headline = f.Headline.trimSpace(); len(f.Headline) == 0 {
+		f.Headline = plain(cmp.Or(summary, T("app.report.timeline.event")))
+	}
 	return f
 }
 
 // taskHeadline words a task's check, skip and other changes. Without a
 // known action it shows the stored summary, its bold marks turned into
 // quotes.
-func (b *builder) taskHeadline(td taskStateDetails, name, summary string) string {
-	args := map[string]any{"Name": name, "Item": td.Item}
+func (b *builder) taskHeadline(td taskStateDetails, actor Segment, summary string) Text {
 	key := map[string]string{
 		"check":                "checked",
 		"uncheck":              "unchecked",
@@ -146,72 +152,97 @@ func (b *builder) taskHeadline(td taskStateDetails, name, summary string) string
 		"restore":              "restored",
 		"requirements_updated": "requirements_updated",
 	}[td.Action]
-	switch {
-	case key == "" && summary != "":
-		return name + " " + strings.ReplaceAll(summary, "**", `"`)
-	case key == "":
-		return b.T("app.report.timeline.task.updated", args)
-	case td.Item == "":
-		return b.T("app.report.timeline.task."+key+"_a_task", args)
-	default:
-		return b.T("app.report.timeline.task."+key, args)
+	if key == "" && summary != "" {
+		return Text{actor}.append(Segment{Text: " " + strings.ReplaceAll(summary, "**", `"`)})
 	}
+	names := b.sentence()
+	args := map[string]any{"Name": names.name(actor), "Item": td.Item}
+	switch {
+	case key == "":
+		return names.text(b.T("app.report.timeline.task.updated", args))
+	case td.Item == "":
+		return names.text(b.T("app.report.timeline.task."+key+"_a_task", args))
+	default:
+		return names.text(b.T("app.report.timeline.task."+key, args))
+	}
+}
+
+// changedUser shows the one user a participant change is about. The event
+// stores their username and, as its subject, their ID; the sentence puts an
+// "@" before the name, so it stays a username, their current one when known.
+func (b *builder) changedUser(id, storedUsername string) Segment {
+	username := storedUsername
+	if u, ok := b.users[id]; ok && id != "" && u.Username != "" {
+		username = u.Username
+	}
+	return Segment{Text: username, User: true, Avatar: b.avatarRef(id)}
 }
 
 // joinedLeftHeadline says who joined or left the run.
-func (b *builder) joinedLeftHeadline(detailsJSON string) string {
+func (b *builder) joinedLeftHeadline(ev RenderTimelineEvent) Text {
 	var d participantsDetails
-	if json.Unmarshal([]byte(detailsJSON), &d) != nil {
-		return ""
+	if json.Unmarshal([]byte(ev.Details), &d) != nil {
+		return nil
 	}
 	if d.Title != "" || len(d.Users) == 0 {
-		return d.Title
+		return plain(d.Title)
 	}
-	args := map[string]any{"User": d.Users[0]}
+	names := b.sentence()
+	args := map[string]any{"User": names.name(b.changedUser(ev.SubjectID, d.Users[0]))}
 	if d.Action == "joined" {
-		return b.T("app.report.timeline.user_joined", args)
+		return names.text(b.T("app.report.timeline.user_joined", args))
 	}
-	return b.T("app.report.timeline.user_left", args)
+	return names.text(b.T("app.report.timeline.user_left", args))
 }
 
 // participantsHeadline says who added or removed whom. When several users
-// changed, the headline counts them and the detail names them.
-func (b *builder) participantsHeadline(detailsJSON string) (headline, detail string) {
+// changed, the headline counts them and the detail names them. The event's
+// creator is the requester; its subject is the changed user only when there
+// is one, so a list of users is named by their stored usernames.
+func (b *builder) participantsHeadline(ev RenderTimelineEvent) (headline, detail Text) {
 	var d participantsDetails
-	if json.Unmarshal([]byte(detailsJSON), &d) != nil || len(d.Users) == 0 {
-		return "", ""
+	if json.Unmarshal([]byte(ev.Details), &d) != nil || len(d.Users) == 0 {
+		return nil, nil
 	}
 	action := "removed"
 	if d.Action == "joined" {
 		action = "added"
 	}
+	requester := Segment{Text: d.Requester}
+	if ev.CreatorID != "" {
+		requester = b.user(ev.CreatorID)
+	}
+	names := b.sentence()
+	args := map[string]any{"Name": names.name(requester), "Count": len(d.Users)}
+	if len(d.Users) == 1 {
+		args["User"] = names.name(b.changedUser(ev.SubjectID, d.Users[0]))
+		return names.text(b.T("app.report.timeline.participants."+action+"_one", args)), nil
+	}
 	mentions := make([]string, len(d.Users))
 	for i, u := range d.Users {
-		mentions[i] = "@" + u
+		mentions[i] = "@" + names.name(b.userByUsername(u))
 	}
-	args := map[string]any{"Name": d.Requester, "User": d.Users[0], "Count": len(d.Users), "Users": strings.Join(mentions, ", ")}
-	if len(d.Users) == 1 {
-		return b.T("app.report.timeline.participants."+action+"_one", args), ""
-	}
-	return b.T("app.report.timeline.participants."+action+"_many", args),
-		b.T("app.report.timeline.participants."+action+"_list", args)
+	args["Users"] = strings.Join(mentions, ", ")
+	return names.text(b.T("app.report.timeline.participants."+action+"_many", args)),
+		names.text(b.T("app.report.timeline.participants."+action+"_list", args))
 }
 
 // propertyHeadline says how an attribute changed.
-func (b *builder) propertyHeadline(detailsJSON, name string) string {
+func (b *builder) propertyHeadline(detailsJSON, actorID string) Text {
 	var d propertyDetails
 	if json.Unmarshal([]byte(detailsJSON), &d) != nil || d.Name == "" {
-		return ""
+		return nil
 	}
-	args := map[string]any{"Name": name, "Property": d.Name}
+	names := b.sentence()
+	args := map[string]any{"Name": names.name(b.user(actorID)), "Property": d.Name}
 	switch {
 	case d.NewValue == nil:
-		return b.T("app.report.timeline.property_cleared", args)
+		return names.text(b.T("app.report.timeline.property_cleared", args))
 	case d.OldValue == nil:
 		args["Value"] = *d.NewValue
-		return b.T("app.report.timeline.property_set", args)
+		return names.text(b.T("app.report.timeline.property_set", args))
 	default:
 		args["Old"], args["New"] = *d.OldValue, *d.NewValue
-		return b.T("app.report.timeline.property_updated", args)
+		return names.text(b.T("app.report.timeline.property_updated", args))
 	}
 }

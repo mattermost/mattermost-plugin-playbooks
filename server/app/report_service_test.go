@@ -4,10 +4,20 @@
 package app
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/color"
+	"image/gif"
+	"image/jpeg"
+	"image/png"
+	"io"
+	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -515,4 +525,145 @@ func TestReportServiceFetchTranscript(t *testing.T) {
 		require.ErrorIs(t, err, context.Canceled)
 		require.Equal(t, report.Truncation{Hit: true, Reason: "timeout"}, truncation)
 	})
+}
+
+func encodeImage(t *testing.T, encode func(io.Writer, image.Image) error) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, 4, 4))
+	img.Set(1, 1, color.RGBA{R: 28, G: 88, B: 217, A: 255})
+	var buf bytes.Buffer
+	require.NoError(t, encode(&buf, img))
+	return buf.Bytes()
+}
+
+func TestReportServiceAttachAvatars(t *testing.T) {
+	pngData := encodeImage(t, png.Encode)
+	jpegData := encodeImage(t, func(w io.Writer, img image.Image) error { return jpeg.Encode(w, img, nil) })
+	gifData := encodeImage(t, func(w io.Writer, img image.Image) error { return gif.Encode(w, img, nil) })
+
+	t.Run("embeds PNG and JPEG pictures and nothing else", func(t *testing.T) {
+		api := &plugintest.API{}
+		defer api.AssertExpectations(t)
+		api.On("GetProfileImage", "png").Return(pngData, nil)
+		api.On("GetProfileImage", "jpeg").Return(jpegData, nil)
+		api.On("GetProfileImage", "gif").Return(gifData, nil)
+		api.On("GetProfileImage", "svg").Return([]byte(`<svg xmlns="http://www.w3.org/2000/svg" onload="steal()"/>`), nil)
+		api.On("GetProfileImage", "huge").Return(append(slices.Clone(pngData), make([]byte, maxAvatarBytes)...), nil)
+		api.On("GetProfileImage", "deleted").Return(nil, model.NewAppError("GetUser", "app.user.missing_account.const", nil, "", http.StatusNotFound))
+
+		users := map[string]report.RenderUser{}
+		ids := []string{"png", "jpeg", "gif", "svg", "huge", "deleted", "unresolved"}
+		for _, id := range ids {
+			users[id] = report.RenderUser{UserID: id, Username: id}
+		}
+		users["unresolved"] = report.RenderUser{}
+
+		newTestReportService(api).attachAvatars(context.Background(), users, ids)
+
+		require.Equal(t, "data:image/png;base64,"+base64.StdEncoding.EncodeToString(pngData), users["png"].Avatar)
+		require.Equal(t, "data:image/jpeg;base64,"+base64.StdEncoding.EncodeToString(jpegData), users["jpeg"].Avatar)
+		for _, id := range []string{"gif", "svg", "huge", "deleted", "unresolved"} {
+			require.Empty(t, users[id].Avatar, id)
+		}
+		api.AssertNotCalled(t, "GetProfileImage", "unresolved")
+	})
+
+	t.Run("fetches the first users the report names, up to the cap", func(t *testing.T) {
+		api := &plugintest.API{}
+		api.On("GetProfileImage", mock.Anything).Return(pngData, nil)
+
+		users := map[string]report.RenderUser{}
+		var ids []string
+		for i := range maxReportAvatars + 5 {
+			id := fmt.Sprintf("u%03d", i)
+			users[id] = report.RenderUser{UserID: id, Username: id}
+			// Repeats count once.
+			ids = append(ids, id, id)
+		}
+
+		newTestReportService(api).attachAvatars(context.Background(), users, ids)
+
+		api.AssertNumberOfCalls(t, "GetProfileImage", maxReportAvatars)
+		require.NotEmpty(t, users[fmt.Sprintf("u%03d", maxReportAvatars-1)].Avatar)
+		for i := maxReportAvatars; i < maxReportAvatars+5; i++ {
+			require.Empty(t, users[fmt.Sprintf("u%03d", i)].Avatar)
+		}
+	})
+
+	t.Run("fetches nothing once the export has timed out", func(t *testing.T) {
+		api := &plugintest.API{}
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		users := map[string]report.RenderUser{"u1": {UserID: "u1", Username: "alice"}}
+
+		newTestReportService(api).attachAvatars(ctx, users, []string{"u1"})
+
+		api.AssertNotCalled(t, "GetProfileImage", mock.Anything)
+		require.Empty(t, users["u1"].Avatar)
+	})
+}
+
+func TestReportServiceResolvesParticipantLists(t *testing.T) {
+	pngData := encodeImage(t, png.Encode)
+	api := &plugintest.API{}
+	defer api.AssertExpectations(t)
+	api.On("GetConfig").Return(&model.Config{})
+	api.On("GetUsersByIds", []string{"alice-id", "bob-id"}).Return([]*model.User{
+		{Id: "alice-id", Username: "alice", FirstName: "Alice", LastName: "Admin"},
+		{Id: "bob-id", Username: "bob"},
+	}, nil)
+	// bob is already known by ID; "renamed" no longer exists.
+	api.On("GetUsersByUsernames", []string{"frank", "renamed"}).Return([]*model.User{
+		{Id: "frank-id", Username: "frank", FirstName: "Frank", LastName: "Fox"},
+	}, nil)
+	api.On("GetProfileImage", mock.Anything).Return(pngData, nil)
+
+	run := &PlaybookRun{
+		OwnerUserID: "alice-id",
+		TimelineEvents: []TimelineEvent{
+			{EventType: ParticipantsChanged, CreatorUserID: "alice-id", SubjectUserID: "alice-id", Details: `{"action":"joined","requester":"alice","users":["bob","frank","renamed"]}`},
+			// One user changed: the subject is that user, so no lookup is needed.
+			{EventType: ParticipantsChanged, CreatorUserID: "alice-id", SubjectUserID: "bob-id", Details: `{"action":"joined","requester":"alice","users":["bob"]}`},
+		},
+	}
+
+	rc, err := newTestReportService(api).AssembleRunReportContext(context.Background(), run, "alice-id", report.SectionFlags{Timeline: true})
+	require.NoError(t, err)
+
+	require.Equal(t, "Frank Fox", rc.Users["frank-id"].DisplayName)
+	for _, id := range []string{"alice-id", "bob-id", "frank-id"} {
+		require.NotEmpty(t, rc.Users[id].Avatar, id)
+	}
+	api.AssertNumberOfCalls(t, "GetUsersByUsernames", 1)
+}
+
+func TestReportServiceSkipsUsernameLookupWithoutTimeline(t *testing.T) {
+	api := &plugintest.API{}
+	api.On("GetConfig").Return(&model.Config{})
+	run := &PlaybookRun{TimelineEvents: []TimelineEvent{
+		{EventType: ParticipantsChanged, Details: `{"action":"joined","users":["bob","frank"]}`},
+	}}
+
+	_, err := newTestReportService(api).AssembleRunReportContext(context.Background(), run, "u1", report.SectionFlags{ExecutiveSummary: true})
+	require.NoError(t, err)
+	api.AssertNotCalled(t, "GetUsersByUsernames", mock.Anything)
+}
+
+func TestReportServiceShownUserIDs(t *testing.T) {
+	run := &PlaybookRun{OwnerUserID: "owner", ParticipantIDs: []string{"participant"}}
+	rc := report.RenderContext{
+		Sections:      report.SectionFlags{ExecutiveSummary: true, StatusUpdates: true, Transcript: true},
+		StatusUpdates: []report.RenderStatusUpdate{{AuthorID: "author"}},
+		Checklists:    []report.RenderChecklist{{Items: []report.RenderChecklistItem{{AssigneeID: "assignee", StateUserID: "checker"}}}},
+		Retrospective: report.RenderRetrospective{CanceledByID: "canceler"},
+		Transcript:    []report.RenderPost{{AuthorID: "poster"}},
+	}
+
+	require.Equal(t, []string{"owner", "participant", "author", "poster"}, shownUserIDs(run, rc, nil),
+		"users only named in left-out sections get no picture")
+
+	rc.Sections.Checklists, rc.Sections.Retrospective = true, true
+	rc.TimelineEvents = []report.RenderTimelineEvent{{SubjectID: "subject", CreatorID: "creator"}}
+	require.Equal(t, []string{"owner", "participant", "author", "subject", "creator", "listed", "canceler", "assignee", "checker", "poster"},
+		shownUserIDs(run, rc, []string{"listed"}))
 }
