@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/mattermost/mattermost/server/public/model"
@@ -57,12 +56,15 @@ func NewReportService(playbookService PlaybookService, propertyService PropertyS
 
 // AssembleRunReportContext builds the sanitized RenderContext for a run. The
 // caller must have checked that userID can view the run; the transcript is
-// only included when userID is a member of the run's channel.
+// only included when userID is a member of the run's channel. withAvatars
+// fetches the profile pictures of the users the report shows, which only the
+// HTML report embeds.
 func (s *ReportService) AssembleRunReportContext(
 	ctx context.Context,
 	run *PlaybookRun,
 	userID string,
 	sections report.SectionFlags,
+	withAvatars bool,
 ) (report.RenderContext, error) {
 	// The run page leaves out a disabled retrospective, so the report does too.
 	sections.Retrospective = sections.Retrospective && run.RetrospectiveEnabled
@@ -164,7 +166,9 @@ func (s *ReportService) AssembleRunReportContext(
 	}
 	rc.Users = s.batchResolveUsers(userIDs)
 	listedIDs := s.resolveUsernames(rc.Users, participantListUsernames(rc.TimelineEvents))
-	s.attachAvatars(ctx, rc.Users, shownUserIDs(run, rc, listedIDs))
+	if withAvatars {
+		s.attachAvatars(ctx, rc.Users, shownUserIDs(run, rc, listedIDs))
+	}
 	if !s.canSeeFullNames(userID) {
 		for id, u := range rc.Users {
 			u.DisplayName = u.Username
@@ -453,7 +457,8 @@ func shownUserIDs(run *PlaybookRun, rc report.RenderContext, listedIDs []string)
 			}
 		}
 	}
-	for _, p := range rc.Transcript {
+	// The transcript is fetched newest first; the report shows it oldest first.
+	for _, p := range slices.Backward(rc.Transcript) {
 		ids = append(ids, p.AuthorID)
 	}
 	return ids
@@ -462,6 +467,8 @@ func shownUserIDs(run *PlaybookRun, rc report.RenderContext, listedIDs []string)
 // attachAvatars fetches the profile pictures of the first maxReportAvatars
 // resolved users, in the order ids names them. A user beyond the cap, or
 // whose picture can't be fetched or isn't a PNG or JPEG, gets no picture.
+// When ctx ends it returns at once with the pictures fetched so far; fetches
+// still running can't be canceled and finish in the background.
 func (s *ReportService) attachAvatars(ctx context.Context, users map[string]report.RenderUser, ids []string) {
 	var wanted []string
 	seen := make(map[string]bool, len(ids))
@@ -475,26 +482,50 @@ func (s *ReportService) attachAvatars(ctx context.Context, users map[string]repo
 		wanted = wanted[:maxReportAvatars]
 	}
 
-	avatars := make([]string, len(wanted))
+	type fetched struct {
+		id, avatar string
+	}
+	// Buffered for every fetch, so one finishing after ctx ended never blocks.
+	results := make(chan fetched, len(wanted))
 	sem := make(chan struct{}, avatarFetchConcurrency)
-	var wg sync.WaitGroup
-	for i, id := range wanted {
+	started := 0
+dispatch:
+	for _, id := range wanted {
 		if ctx.Err() != nil {
 			break
 		}
-		sem <- struct{}{}
-		wg.Go(func() {
+		select {
+		case sem <- struct{}{}:
+		case <-ctx.Done():
+			break dispatch
+		}
+		started++
+		go func() {
 			defer func() { <-sem }()
-			avatars[i] = s.fetchAvatar(id)
-		})
+			results <- fetched{id, s.fetchAvatar(id)}
+		}()
 	}
-	wg.Wait()
 
-	for i, id := range wanted {
-		if avatars[i] != "" {
-			u := users[id]
-			u.Avatar = avatars[i]
-			users[id] = u
+	keep := func(r fetched) {
+		if r.avatar != "" {
+			u := users[r.id]
+			u.Avatar = r.avatar
+			users[r.id] = u
+		}
+	}
+	for range started {
+		select {
+		case r := <-results:
+			keep(r)
+		case <-ctx.Done():
+			for {
+				select {
+				case r := <-results:
+					keep(r)
+				default:
+					return
+				}
+			}
 		}
 	}
 }
