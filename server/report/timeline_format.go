@@ -69,6 +69,43 @@ func pickActorID(ev RenderTimelineEvent) string {
 	return ev.CreatorID
 }
 
+// TimelineEventUserIDs lists the users by ID that timelineEvent shows
+// with a picture for ev, in the order it names them. Events worded without
+// a user, such as an owner change, name none.
+func TimelineEventUserIDs(ev RenderTimelineEvent) []string {
+	switch ev.EventType {
+	case "incident_created", "run_finished", "run_restored",
+		"status_updated", "status_update_snoozed", "status_update_requested",
+		"task_state_modified", "assignee_changed", "ran_slash_command",
+		"published_retrospective", "canceled_retrospective",
+		"status_updates_enabled", "status_updates_disabled",
+		"retrospective_enabled", "retrospective_disabled":
+		return []string{pickActorID(ev)}
+	case "property_changed":
+		var d propertyDetails
+		if json.Unmarshal([]byte(ev.Details), &d) != nil || d.Name == "" {
+			return nil
+		}
+		return []string{pickActorID(ev)}
+	case "user_joined_left":
+		var d participantsDetails
+		if json.Unmarshal([]byte(ev.Details), &d) != nil || d.Title != "" || len(d.Users) == 0 {
+			return nil
+		}
+		return []string{ev.SubjectID}
+	case "participants_changed":
+		var d participantsDetails
+		if json.Unmarshal([]byte(ev.Details), &d) != nil || len(d.Users) == 0 {
+			return nil
+		}
+		if len(d.Users) == 1 {
+			return []string{ev.CreatorID, ev.SubjectID}
+		}
+		return []string{ev.CreatorID}
+	}
+	return nil
+}
+
 // timelineEvent words an event as the run page does. Events the report
 // cannot word show their stored summary, or a generic headline.
 func (b *builder) timelineEvent(ev RenderTimelineEvent) TimelineEvent {

@@ -664,9 +664,94 @@ func TestReportServiceShownUserIDs(t *testing.T) {
 		"users only named in left-out sections get no picture")
 
 	rc.Sections.Checklists, rc.Sections.Retrospective = true, true
-	rc.TimelineEvents = []report.RenderTimelineEvent{{SubjectID: "subject", CreatorID: "creator"}}
-	require.Equal(t, []string{"owner", "participant", "responder", "author", "subject", "creator", "listed", "canceler", "assignee", "checker", "poster"},
-		shownUserIDs(run, rc, []string{"listed"}))
+	rc.TimelineEvents = []report.RenderTimelineEvent{
+		{EventType: "owner_changed", SubjectID: "old-owner", CreatorID: "unnamed"},
+		{EventType: "run_finished", SubjectID: "subject", CreatorID: "creator"},
+	}
+	require.Equal(t, []string{"owner", "participant", "responder", "author", "subject", "listed", "canceler", "assignee", "checker", "poster"},
+		shownUserIDs(run, rc, []string{"listed"}),
+		"events worded without a user name none")
+}
+
+func TestReportServiceUnnamedTimelineUsersDoNotUseUpPictures(t *testing.T) {
+	pngData := encodeImage(t, png.Encode)
+	api := &plugintest.API{}
+	api.On("GetConfig").Return(&model.Config{})
+	api.On("GetUsersByIds", mock.Anything).Return(func(ids []string) []*model.User {
+		users := make([]*model.User, 0, len(ids))
+		for _, id := range ids {
+			users = append(users, &model.User{Id: id, Username: id})
+		}
+		return users
+	}, nil)
+	api.On("GetProfileImage", mock.Anything).Return(pngData, nil)
+
+	run := &PlaybookRun{
+		OwnerUserID: "owner-id",
+		Checklists:  []Checklist{{Items: []ChecklistItem{{Title: "a", AssigneeID: "assignee-id"}}}},
+	}
+	for i := range maxReportAvatars {
+		run.TimelineEvents = append(run.TimelineEvents, TimelineEvent{
+			EventType: OwnerChanged, SubjectUserID: fmt.Sprintf("old-%03d", i), CreatorUserID: fmt.Sprintf("by-%03d", i),
+		})
+	}
+
+	rc, err := newTestReportService(api).AssembleRunReportContext(context.Background(), run, "owner-id", report.SectionFlags{Timeline: true, Checklists: true})
+	require.NoError(t, err)
+
+	require.NotEmpty(t, rc.Users["assignee-id"].Avatar)
+	require.Empty(t, rc.Users["old-000"].Avatar)
+	require.Empty(t, rc.Users["by-000"].Avatar)
+}
+
+func TestReportServiceResolveUsernames(t *testing.T) {
+	t.Run("returns the IDs of users it already holds and looks up only the others", func(t *testing.T) {
+		api := &plugintest.API{}
+		defer api.AssertExpectations(t)
+		api.On("GetUsersByUsernames", []string{"frank", "gone"}).Return([]*model.User{{Id: "frank-id", Username: "frank"}}, nil)
+		users := map[string]report.RenderUser{"bob-id": {UserID: "bob-id", Username: "bob"}}
+
+		ids := newTestReportService(api).resolveUsernames(users, []string{"bob", "frank", "bob", "gone", ""})
+
+		require.Equal(t, []string{"bob-id", "frank-id", "bob-id"}, ids)
+		require.Equal(t, "frank", users["frank-id"].Username)
+	})
+
+	t.Run("still returns held users when the lookup fails", func(t *testing.T) {
+		api := &plugintest.API{}
+		api.On("GetUsersByUsernames", []string{"frank"}).Return(nil, model.NewAppError("GetUsersByUsernames", "x", nil, "", http.StatusInternalServerError))
+		users := map[string]report.RenderUser{"bob-id": {UserID: "bob-id", Username: "bob"}}
+
+		ids := newTestReportService(api).resolveUsernames(users, []string{"bob", "frank"})
+
+		require.Equal(t, []string{"bob-id"}, ids)
+	})
+}
+
+func TestReportServiceParticipantListPicturesForUsersKnownOnlyElsewhere(t *testing.T) {
+	api := &plugintest.API{}
+	api.On("GetConfig").Return(&model.Config{})
+	api.On("GetUsersByIds", []string{"alice-id", "bob-id"}).Return([]*model.User{
+		{Id: "alice-id", Username: "alice"},
+		{Id: "bob-id", Username: "bob"},
+	}, nil)
+	api.On("GetProfileImage", mock.Anything).Return(encodeImage(t, png.Encode), nil)
+
+	// bob is known only as the assignee of a left-out checklist, and no
+	// event names him by ID.
+	run := &PlaybookRun{
+		OwnerUserID: "alice-id",
+		Checklists:  []Checklist{{Items: []ChecklistItem{{Title: "a", AssigneeID: "bob-id"}}}},
+		TimelineEvents: []TimelineEvent{
+			{EventType: ParticipantsChanged, CreatorUserID: "alice-id", Details: `{"action":"joined","requester":"alice","users":["bob","carol"]}`},
+		},
+	}
+	api.On("GetUsersByUsernames", []string{"carol"}).Return([]*model.User{{Id: "carol-id", Username: "carol"}}, nil)
+
+	rc, err := newTestReportService(api).AssembleRunReportContext(context.Background(), run, "alice-id", report.SectionFlags{Timeline: true})
+	require.NoError(t, err)
+
+	require.NotEmpty(t, rc.Users["bob-id"].Avatar)
 }
 
 func TestReportServiceFetchesNoPictureForLeftOutSections(t *testing.T) {

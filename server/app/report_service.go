@@ -389,33 +389,39 @@ func participantListUsernames(events []report.RenderTimelineEvent) []string {
 }
 
 // resolveUsernames adds the users with the given usernames to users, looking
-// up those it doesn't hold yet in one call, and returns their IDs. A username
-// no user has any more, or a failed lookup, leaves the name shown as stored,
-// without a picture.
+// up those it doesn't hold yet in one call, and returns the IDs of all those
+// it resolved. A username no user has any more, or a failed lookup, leaves
+// the name shown as stored, without a picture.
 func (s *ReportService) resolveUsernames(users map[string]report.RenderUser, usernames []string) []string {
-	known := make(map[string]bool, len(users))
-	for _, u := range users {
-		known[u.Username] = true
+	idByUsername := make(map[string]string, len(users))
+	for id, u := range users {
+		if u.Username != "" {
+			idByUsername[u.Username] = id
+		}
 	}
 	var missing []string
+	asked := make(map[string]bool, len(usernames))
 	for _, username := range usernames {
-		if username != "" && !known[username] {
-			known[username] = true
+		if _, ok := idByUsername[username]; username != "" && !ok && !asked[username] {
+			asked[username] = true
 			missing = append(missing, username)
 		}
 	}
-	if len(missing) == 0 {
-		return nil
+	if len(missing) > 0 {
+		if found, err := s.pluginAPI.User.ListByUsernames(missing); err == nil {
+			for _, u := range found {
+				if u != nil {
+					users[u.Id] = renderUserFromModel(u)
+					idByUsername[u.Username] = u.Id
+				}
+			}
+		}
 	}
-	found, err := s.pluginAPI.User.ListByUsernames(missing)
-	if err != nil {
-		return nil
-	}
+
 	var ids []string
-	for _, u := range found {
-		if u != nil {
-			users[u.Id] = renderUserFromModel(u)
-			ids = append(ids, u.Id)
+	for _, username := range usernames {
+		if id, ok := idByUsername[username]; ok {
+			ids = append(ids, id)
 		}
 	}
 	return ids
@@ -434,7 +440,7 @@ func shownUserIDs(run *PlaybookRun, rc report.RenderContext, listedIDs []string)
 		ids = append(ids, su.AuthorID)
 	}
 	for _, ev := range rc.TimelineEvents {
-		ids = append(ids, ev.SubjectID, ev.CreatorID)
+		ids = append(ids, report.TimelineEventUserIDs(ev)...)
 	}
 	ids = append(ids, listedIDs...)
 	if rc.Sections.Retrospective {

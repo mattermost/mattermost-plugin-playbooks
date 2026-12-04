@@ -1,4 +1,4 @@
-{{define "text"}}{{range .}}{{if .User}}<span class="user">{{template "avatar" .Avatar}}{{.Text}}</span>{{else}}{{.Text}}{{end}}{{end}}{{end}}
+{{define "text"}}{{range .}}{{if .User}}<span class="user">{{template "avatar" .Avatar}}&#8288;{{.Text}}</span>{{else}}{{.Text}}{{end}}{{end}}{{end}}
 
 {{define "avatar"}}<svg class="avatar" aria-hidden="true"><use href="#av-{{if .}}{{.}}{{else}}placeholder{{end}}"/></svg>{{end}}
 
