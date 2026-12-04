@@ -46,10 +46,10 @@ func TestSentence(t *testing.T) {
 		}
 	})
 
-	t.Run("an @ before a user's name moves into it", func(t *testing.T) {
+	t.Run("an @ before a user's name is dropped", func(t *testing.T) {
 		names := b.sentence()
-		got := names.text("@" + names.name(bob) + " joined the run")
-		require.Equal(t, Text{{Text: "@bob", User: true, Avatar: bob.Avatar}, {Text: " joined the run"}}, got)
+		got := names.text("Alice added @" + names.name(bob) + " to the run")
+		require.Equal(t, Text{{Text: "Alice added "}, bob, {Text: " to the run"}}, got)
 	})
 
 	t.Run("an @ before a name that is not a user stays plain text", func(t *testing.T) {
@@ -195,30 +195,30 @@ func TestParticipantChanges(t *testing.T) {
 
 	t.Run("the requester is the creator, shown in the name format", func(t *testing.T) {
 		got := event(RenderTimelineEvent{EventType: "participants_changed", CreatorID: "u1", SubjectID: "u2", Details: `{"action":"joined","requester":"alice","users":["bob"]}`})
-		require.Equal(t, Text{user("Alice Admin", 1), {Text: " added "}, user("@bob", 2), {Text: " to the run"}}, got.Headline)
+		require.Equal(t, Text{user("Alice Admin", 1), {Text: " added "}, user("Bob Builder", 2), {Text: " to the run"}}, got.Headline)
 	})
 
-	t.Run("the one changed user is the subject, by current username", func(t *testing.T) {
+	t.Run("the one changed user is the subject, not the stored username", func(t *testing.T) {
 		got := event(RenderTimelineEvent{EventType: "participants_changed", CreatorID: "u1", SubjectID: "u2", Details: `{"action":"left","requester":"alice","users":["bobby-old"]}`})
-		require.Equal(t, Text{user("Alice Admin", 1), {Text: " removed "}, user("@bob", 2), {Text: " from the run"}}, got.Headline)
+		require.Equal(t, Text{user("Alice Admin", 1), {Text: " removed "}, user("Bob Builder", 2), {Text: " from the run"}}, got.Headline)
 	})
 
 	t.Run("a list of users is resolved by username", func(t *testing.T) {
 		got := event(RenderTimelineEvent{EventType: "participants_changed", CreatorID: "u1", SubjectID: "u1", Details: `{"action":"joined","requester":"alice","users":["bob","renamed","frank"]}`})
 		require.Equal(t, Text{user("Alice Admin", 1), {Text: " added 3 participants to the run"}}, got.Headline)
 		require.Equal(t, Text{
-			user("Alice Admin", 1), {Text: " added "}, user("@bob", 2), {Text: ", @renamed, "}, user("@frank", 3), {Text: " to the run"},
+			user("Alice Admin", 1), {Text: " added "}, user("Bob Builder", 2), {Text: ", @renamed, "}, user("Frank Fox", 3), {Text: " to the run"},
 		}, got.DetailPlain)
 	})
 
 	t.Run("joined and left name the subject", func(t *testing.T) {
 		got := event(RenderTimelineEvent{EventType: "user_joined_left", CreatorID: "u3", SubjectID: "u3", Details: `{"action":"joined","requester":"carol","users":["carol"]}`})
-		require.Equal(t, Text{user("@carol", 0), {Text: " joined the run"}}, got.Headline)
+		require.Equal(t, Text{user("Carol Chen", 0), {Text: " joined the run"}}, got.Headline)
 	})
 
-	t.Run("an unknown subject keeps the stored username, with a placeholder", func(t *testing.T) {
+	t.Run("an unknown subject keeps the stored @username, as plain text", func(t *testing.T) {
 		got := event(RenderTimelineEvent{EventType: "user_joined_left", CreatorID: "ghost", SubjectID: "ghost", Details: `{"action":"left","requester":"ghost","users":["ghost"]}`})
-		require.Equal(t, Text{user("@ghost", 0), {Text: " left the run"}}, got.Headline)
+		require.Equal(t, Text{{Text: "@ghost left the run"}}, got.Headline)
 	})
 }
 

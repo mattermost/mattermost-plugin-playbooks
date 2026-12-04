@@ -204,15 +204,13 @@ func (b *builder) taskHeadline(td taskStateDetails, actor Segment, summary strin
 	}
 }
 
-// changedUser shows the one user a participant change is about. The event
-// stores their username and, as its subject, their ID; the sentence puts an
-// "@" before the name, so it stays a username, their current one when known.
+// changedUser shows the one user a participant change is about: the event's
+// subject, or the username the event stored when the report can't name them.
 func (b *builder) changedUser(id, storedUsername string) Segment {
-	username := storedUsername
-	if u, ok := b.users[id]; ok && id != "" && u.Username != "" {
-		username = u.Username
+	if u, ok := b.users[id]; ok && b.displayName(u) != "" {
+		return b.user(id)
 	}
-	return Segment{Text: username, User: true, Avatar: b.avatarRef(id)}
+	return Segment{Text: storedUsername}
 }
 
 // joinedLeftHeadline says who joined or left the run.

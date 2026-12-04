@@ -25,15 +25,15 @@ func (b *builder) inlineUser(u RenderUser) Segment {
 	return Segment{Text: b.inlineUserName(u), User: true, Avatar: b.avatarRef(u.UserID)}
 }
 
-// userByUsername shows a user the run's timeline names only by username, as
-// that username, with their picture when they are one of the report's users
-// and as plain text otherwise.
+// userByUsername shows a user the run's timeline names only by username like
+// any other user when they are one of the report's users, and as that
+// username, in plain text, otherwise.
 func (b *builder) userByUsername(username string) Segment {
 	id, ok := b.usernames[username]
 	if !ok {
 		return Segment{Text: username}
 	}
-	return Segment{Text: username, User: true, Avatar: b.avatarRef(id)}
+	return b.user(id)
 }
 
 // avatarRef returns the Ref of the picture of the report's user id, adding
@@ -71,9 +71,10 @@ func (s *sentence) name(seg Segment) string {
 	return s.prefix + strconv.Itoa(len(s.names)-1) + tokenEnd
 }
 
-// text splits a translation made with tokens from name into segments. An
-// "@" right before a user's name moves into the name, so the picture comes
-// before it.
+// text splits a translation made with tokens from name into segments. The
+// timeline's translations put an "@" before some names, as the run page
+// shows them as mentions; it is dropped before a user's name, which is shown
+// like everywhere else, and kept before a plain username.
 func (s *sentence) text(translated string) Text {
 	var out Text
 	rest := translated
@@ -92,9 +93,8 @@ func (s *sentence) text(translated string) Text {
 			break
 		}
 		seg := s.names[i]
-		if seg.User && strings.HasSuffix(before, "@") {
+		if seg.User {
 			before = strings.TrimSuffix(before, "@")
-			seg.Text = "@" + seg.Text
 		}
 		out = out.append(Segment{Text: before}).append(seg)
 		rest = after[end+len(tokenEnd):]

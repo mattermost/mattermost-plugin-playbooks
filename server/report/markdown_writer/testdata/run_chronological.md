@@ -40,7 +40,7 @@ _No message._
 ## Timeline
 
 - **November 14, 2023, 11:13 PM CET** · Run started by Alice Admin
-- **November 14, 2023, 11:14 PM CET** · Alice Admin added `@carol` to the run
+- **November 14, 2023, 11:14 PM CET** · Alice Admin added Carol Chen to the run
 - **November 14, 2023, 11:15 PM CET** · Alice Admin set Severity to Sev 2
 - **November 14, 2023, 11:23 PM CET** · Alice Admin checked off checklist item "Page on-call"
 - **November 14, 2023, 11:24 PM CET** · Bob Builder skipped a checklist item
