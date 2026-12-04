@@ -33,7 +33,9 @@ func (b *builder) userByUsername(username string) Segment {
 	if !ok {
 		return Segment{Text: username}
 	}
-	return b.user(id)
+	seg := b.user(id)
+	seg.Mention = username
+	return seg
 }
 
 // avatarRef returns the Ref of the picture of the report's user id, adding
@@ -74,7 +76,8 @@ func (s *sentence) name(seg Segment) string {
 // text splits a translation made with tokens from name into segments. The
 // timeline's translations put an "@" before some names, as the run page
 // shows them as mentions; it is dropped before a user's name, which is shown
-// like everywhere else, and kept before a plain username.
+// like everywhere else, and kept before a plain username. The dropped "@"
+// stays in Mention, for output without pictures.
 func (s *sentence) text(translated string) Text {
 	var out Text
 	rest := translated
@@ -94,7 +97,11 @@ func (s *sentence) text(translated string) Text {
 		}
 		seg := s.names[i]
 		if seg.User {
-			before = strings.TrimSuffix(before, "@")
+			var mentioned bool
+			before, mentioned = strings.CutSuffix(before, "@")
+			if !mentioned {
+				seg.Mention = ""
+			}
 		}
 		out = out.append(Segment{Text: before}).append(seg)
 		rest = after[end+len(tokenEnd):]

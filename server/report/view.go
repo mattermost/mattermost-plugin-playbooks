@@ -82,17 +82,24 @@ type Text []Segment
 
 // Segment is a run of plain text. When User is set it is a user's name,
 // shown with the picture in RunReport.Avatars whose Ref is Avatar, or with a
-// placeholder when Avatar is 0.
+// placeholder when Avatar is 0. Mention, when set, is the username the text
+// refers to as an @mention, for output that has no pictures.
 type Segment struct {
-	Text   string
-	User   bool
-	Avatar int
+	Text    string
+	User    bool
+	Avatar  int
+	Mention string
 }
 
-// String returns the text without the pictures.
+// String returns the text without the pictures, with users that were
+// mentioned as @username.
 func (t Text) String() string {
 	var sb strings.Builder
 	for _, s := range t {
+		if s.Mention != "" {
+			sb.WriteString("@" + s.Mention)
+			continue
+		}
 		sb.WriteString(s.Text)
 	}
 	return sb.String()

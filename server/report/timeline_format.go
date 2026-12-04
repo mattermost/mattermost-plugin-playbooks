@@ -206,9 +206,12 @@ func (b *builder) taskHeadline(td taskStateDetails, actor Segment, summary strin
 
 // changedUser shows the one user a participant change is about: the event's
 // subject, or the username the event stored when the report can't name them.
+// Its current username is what the user is mentioned by.
 func (b *builder) changedUser(id, storedUsername string) Segment {
 	if u, ok := b.users[id]; ok && b.displayName(u) != "" {
-		return b.user(id)
+		seg := b.user(id)
+		seg.Mention = cmp.Or(u.Username, storedUsername)
+		return seg
 	}
 	return Segment{Text: storedUsername}
 }
