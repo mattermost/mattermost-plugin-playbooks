@@ -12,6 +12,9 @@ type RenderUser struct {
 	DisplayName string
 	Username    string
 	Nickname    string
+	// Avatar is the user's profile picture as a base64 PNG or JPEG data URI;
+	// empty when it could not be fetched.
+	Avatar string
 }
 
 // Checklist item states and run statuses, as the app layer stores them. The

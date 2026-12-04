@@ -6,7 +6,6 @@ package report
 import (
 	"cmp"
 	"fmt"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -23,10 +22,34 @@ type builder struct {
 	loc        *time.Location
 	nameFormat string
 	users      map[string]RenderUser
+	// usernames maps the report's users' usernames to their IDs.
+	usernames map[string]string
+	// avatars are the pictures the report shows so far, and avatarRefs
+	// their Refs by user ID.
+	avatars    []Avatar
+	avatarRefs map[string]int
+	// tokenPrefix starts the tokens of sentences that name users. Its nonce
+	// makes them unguessable, so text copied from the run into a sentence
+	// can't pass for one.
+	tokenPrefix string
 }
 
 func newBuilder(users map[string]RenderUser, opts Options) *builder {
-	return &builder{T: opts.T, loc: cmp.Or(opts.Location, time.UTC), nameFormat: opts.NameFormat, users: users}
+	usernames := make(map[string]string, len(users))
+	for id, u := range users {
+		if u.Username != "" && id != "" {
+			usernames[u.Username] = id
+		}
+	}
+	return &builder{
+		T:           opts.T,
+		loc:         cmp.Or(opts.Location, time.UTC),
+		nameFormat:  opts.NameFormat,
+		users:       users,
+		usernames:   usernames,
+		avatarRefs:  make(map[string]int),
+		tokenPrefix: tokenStart + model.NewId(),
+	}
 }
 
 // lang turns a Mattermost locale such as "pt-BR" or "zh_Hans" into a BCP 47
@@ -51,11 +74,11 @@ func BuildRun(rc RenderContext, opts Options) *RunReport {
 	switch rc.Run.Status {
 	case "":
 	case RunStatusInProgress:
-		r.Status, r.StatusKind = Field{Label: T("app.report.run.status"), Value: T("app.report.run.status.in_progress")}, StatusInProgress
+		r.Status, r.StatusKind = Field{Label: T("app.report.run.status"), Value: plain(T("app.report.run.status.in_progress"))}, StatusInProgress
 	case RunStatusFinished:
-		r.Status, r.StatusKind = Field{Label: T("app.report.run.status"), Value: T("app.report.run.status.finished")}, StatusFinished
+		r.Status, r.StatusKind = Field{Label: T("app.report.run.status"), Value: plain(T("app.report.run.status.finished"))}, StatusFinished
 	default:
-		r.Status, r.StatusKind = Field{Label: T("app.report.run.status"), Value: rc.Run.Status}, StatusOther
+		r.Status, r.StatusKind = Field{Label: T("app.report.run.status"), Value: plain(rc.Run.Status)}, StatusOther
 	}
 
 	done, total := 0, 0
@@ -78,26 +101,26 @@ func BuildRun(rc RenderContext, opts Options) *RunReport {
 		}
 	}
 
-	participants := make([]string, 0, len(rc.Participants))
+	participants := make([]Segment, 0, len(rc.Participants))
 	for _, u := range rc.Participants {
-		participants = append(participants, b.inlineUserName(u))
+		participants = append(participants, b.inlineUser(u))
 	}
 	r.DetailsTitle = T("app.report.run.details.title")
 	details := []Field{
-		{Label: T("app.report.run.started"), Value: b.date(rc.Run.StartTimeMs)},
-		{Label: T("app.report.run.ended"), Value: b.date(rc.Run.EndTimeMs)},
-		{Label: T("app.report.run.owner"), Value: b.inlineUserName(rc.Owner)},
-		{Label: T("app.report.run.participants"), Value: strings.Join(participants, ", ")},
+		{Label: T("app.report.run.started"), Value: plain(b.date(rc.Run.StartTimeMs))},
+		{Label: T("app.report.run.ended"), Value: plain(b.date(rc.Run.EndTimeMs))},
+		{Label: T("app.report.run.owner"), Value: Text{b.inlineUser(rc.Owner)}},
+		{Label: T("app.report.run.participants"), Value: join(participants)},
 	}
 	for _, a := range rc.Attributes {
 		details = append(details, Field{Label: a.Name, Value: b.attributeValue(a)})
 	}
 	details = append(details,
-		Field{Label: T("app.report.run.channel"), Value: rc.Run.ChannelName, URL: rc.Run.ChannelURL},
-		Field{Label: T("app.report.run.playbook"), Value: rc.Run.PlaybookTitle, URL: rc.Run.PlaybookURL},
+		Field{Label: T("app.report.run.channel"), Value: plain(rc.Run.ChannelName), URL: rc.Run.ChannelURL},
+		Field{Label: T("app.report.run.playbook"), Value: plain(rc.Run.PlaybookTitle), URL: rc.Run.PlaybookURL},
 	)
 	for _, f := range details {
-		if f.Value != "" {
+		if len(f.Value) > 0 {
 			r.Details = append(r.Details, f)
 		}
 	}
@@ -107,9 +130,13 @@ func BuildRun(rc RenderContext, opts Options) *RunReport {
 		Body:    trimBody(rc.Run.Summary),
 	}
 
-	r.Timeline.Section = Section{Title: T("app.report.run.timeline.title"), Empty: T("app.report.run.timeline.empty")}
-	for _, ev := range rc.TimelineEvents {
-		r.Timeline.Events = append(r.Timeline.Events, b.timelineEvent(ev))
+	// Left-out sections stay empty, so the report embeds no picture of a
+	// user it only names in them.
+	r.Timeline.Section = Section{Title: T("app.report.run.timeline.title"), Empty: T("app.report.run.timeline.empty"), Omitted: !rc.Sections.Timeline}
+	if rc.Sections.Timeline {
+		for _, ev := range rc.TimelineEvents {
+			r.Timeline.Events = append(r.Timeline.Events, b.timelineEvent(ev))
+		}
 	}
 
 	r.StatusUpdates = StatusUpdateSection{
@@ -120,19 +147,24 @@ func BuildRun(rc RenderContext, opts Options) *RunReport {
 		r.StatusUpdates.Updates = append(r.StatusUpdates.Updates, b.post(su.AuthorID, su.CreateAt, su.Message))
 	}
 
-	r.Tasks.Section = Section{Title: T("app.report.run.tasks.title"), Empty: T("app.report.run.tasks.empty")}
-	for i, cl := range rc.Checklists {
-		r.Tasks.Checklists = append(r.Tasks.Checklists, b.checklist(cl, i))
+	r.Tasks.Section = Section{Title: T("app.report.run.tasks.title"), Empty: T("app.report.run.tasks.empty"), Omitted: !rc.Sections.Checklists}
+	if rc.Sections.Checklists {
+		for i, cl := range rc.Checklists {
+			r.Tasks.Checklists = append(r.Tasks.Checklists, b.checklist(cl, i))
+		}
 	}
 
-	r.Retrospective = b.retrospective(rc.Retrospective)
-
-	r.Transcript = b.transcript(rc, opts.TranscriptMode)
-
-	r.Timeline.Omitted = !rc.Sections.Timeline
-	r.Tasks.Omitted = !rc.Sections.Checklists
+	if rc.Sections.Retrospective {
+		r.Retrospective = b.retrospective(rc.Retrospective)
+	}
 	r.Retrospective.Omitted = !rc.Sections.Retrospective
+
+	if rc.Sections.Transcript {
+		r.Transcript = b.transcript(rc, opts.TranscriptMode)
+	}
 	r.Transcript.Omitted = !rc.Sections.Transcript
+
+	r.Avatars = b.avatars
 	return r
 }
 
@@ -157,18 +189,21 @@ func (b *builder) metricStats(retro RenderRetrospective) []Stat {
 
 // attributeValue shows an attribute's text, users and date, or that it is
 // not set.
-func (b *builder) attributeValue(a RenderAttribute) string {
-	parts := slices.Clone(a.Text)
+func (b *builder) attributeValue(a RenderAttribute) Text {
+	parts := make([]Segment, 0, len(a.Text)+len(a.UserIDs)+1)
+	for _, text := range a.Text {
+		parts = append(parts, Segment{Text: text})
+	}
 	for _, id := range a.UserIDs {
-		parts = append(parts, b.userName(id))
+		parts = append(parts, b.user(id))
 	}
 	if day := b.day(a.DateMs); day != "" {
-		parts = append(parts, day)
+		parts = append(parts, Segment{Text: day})
 	}
 	if len(parts) == 0 {
-		return b.T("app.report.attribute.not_set")
+		return plain(b.T("app.report.attribute.not_set"))
 	}
-	return strings.Join(parts, ", ")
+	return join(parts)
 }
 
 // retrospective shows a published retrospective as it is, a draft with a
@@ -184,12 +219,13 @@ func (b *builder) retrospective(retro RenderRetrospective) RetrospectiveSection 
 		args := map[string]any{"Date": b.date(retro.CanceledAt)}
 		switch {
 		case args["Date"] == "":
-			s.Note = T("app.report.run.retrospective.canceled")
+			s.Note = plain(T("app.report.run.retrospective.canceled"))
 		case retro.CanceledByID != "":
-			args["User"] = b.userName(retro.CanceledByID)
-			s.Note = T("app.report.run.retrospective.canceled_by", args)
+			names := b.sentence()
+			args["User"] = names.name(b.user(retro.CanceledByID))
+			s.Note = names.text(T("app.report.run.retrospective.canceled_by", args))
 		default:
-			s.Note = T("app.report.run.retrospective.canceled_on", args)
+			s.Note = plain(T("app.report.run.retrospective.canceled_on", args))
 		}
 		return s
 	}
@@ -207,7 +243,7 @@ func (b *builder) retrospective(retro RenderRetrospective) RetrospectiveSection 
 	}
 	// An empty draft just has no retrospective yet.
 	if !retro.Published && (s.Body != "" || len(s.Metrics) > 0) {
-		s.Note = T("app.report.run.retrospective.draft")
+		s.Note = plain(T("app.report.run.retrospective.draft"))
 	}
 	return s
 }
@@ -239,9 +275,10 @@ func (b *builder) checklist(cl RenderChecklist, index int) Checklist {
 			item.Due = T("app.report.checklist.due", map[string]any{"Date": b.date(it.DueAtMs)})
 		}
 		if it.AssigneeID != "" {
-			item.Assignee = T("app.report.checklist.assigned_to", map[string]any{"User": b.userName(it.AssigneeID)})
+			names := b.sentence()
+			item.Assignee = names.text(T("app.report.checklist.assigned_to", map[string]any{"User": names.name(b.user(it.AssigneeID))}))
 		} else if item.Due != "" || item.Command != "" {
-			item.Assignee = T("app.report.checklist.unassigned")
+			item.Assignee = plain(T("app.report.checklist.unassigned"))
 		}
 		item.Completed = b.completed(it)
 		out.Items = append(out.Items, item)
@@ -250,27 +287,30 @@ func (b *builder) checklist(cl RenderChecklist, index int) Checklist {
 }
 
 // completed says who closed or skipped a task and when.
-func (b *builder) completed(it RenderChecklistItem) string {
+func (b *builder) completed(it RenderChecklistItem) Text {
 	date := b.date(it.StateMs)
 	if date == "" {
-		return ""
+		return nil
 	}
-	args := map[string]any{"Date": date}
-	if it.StateUserID != "" {
-		args["User"] = b.userName(it.StateUserID)
-	}
+	var key string
 	switch {
 	case it.State == ChecklistItemStateClosed && it.StateUserID != "":
-		return b.T("app.report.checklist.checked_off_by", args)
+		key = "app.report.checklist.checked_off_by"
 	case it.State == ChecklistItemStateClosed:
-		return b.T("app.report.checklist.checked_off", args)
+		key = "app.report.checklist.checked_off"
 	case it.State == ChecklistItemStateSkipped && it.StateUserID != "":
-		return b.T("app.report.checklist.skipped_by", args)
+		key = "app.report.checklist.skipped_by"
 	case it.State == ChecklistItemStateSkipped:
-		return b.T("app.report.checklist.skipped", args)
+		key = "app.report.checklist.skipped"
 	default:
-		return ""
+		return nil
 	}
+	names := b.sentence()
+	args := map[string]any{"Date": date}
+	if it.StateUserID != "" {
+		args["User"] = names.name(b.user(it.StateUserID))
+	}
+	return names.text(b.T(key, args))
 }
 
 // countDone returns (done, total) for a checklist; done counts closed and
@@ -308,15 +348,16 @@ func (b *builder) transcript(rc RenderContext, mode TranscriptMode) TranscriptSe
 		sort.SliceStable(posts, func(i, j int) bool { return posts[i].CreateAt < posts[j].CreateAt })
 		authors := make(map[string]string, len(posts))
 		for _, p := range posts {
-			authors[p.PostID] = b.userName(p.AuthorID)
+			authors[p.PostID] = p.AuthorID
 		}
 		for _, p := range posts {
 			post := b.post(p.AuthorID, p.CreateAt, p.Message)
 			if p.RootID != "" {
 				post.IsReply = true
-				post.ParentLabel = T("app.report.run.transcript.reply_to_missing")
-				if author, ok := authors[p.RootID]; ok {
-					post.ParentLabel = T("app.report.run.transcript.reply_to", map[string]any{"Author": author})
+				post.ParentLabel = plain(T("app.report.run.transcript.reply_to_missing"))
+				if authorID, ok := authors[p.RootID]; ok {
+					names := b.sentence()
+					post.ParentLabel = names.text(T("app.report.run.transcript.reply_to", map[string]any{"Author": names.name(b.user(authorID))}))
 				}
 			}
 			s.Posts = append(s.Posts, post)
@@ -345,7 +386,7 @@ func (b *builder) transcript(rc RenderContext, mode TranscriptMode) TranscriptSe
 }
 
 func (b *builder) post(authorID string, createAt int64, message string) Post {
-	return Post{Author: b.userName(authorID), Date: b.date(createAt), Body: trimBody(message)}
+	return Post{Author: Text{b.user(authorID)}, Date: b.date(createAt), Body: trimBody(message)}
 }
 
 // trimBody drops a Markdown body's leading blank lines and trailing

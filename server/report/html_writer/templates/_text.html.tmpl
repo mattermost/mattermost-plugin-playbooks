@@ -1,0 +1,10 @@
+{{define "text"}}{{range .}}{{if .User}}{{$name := splitName .Text}}<span class="user"><span class="user__lead">{{template "avatar" .Avatar}}{{index $name 0}}</span>{{index $name 1}}</span>{{else}}{{.Text}}{{end}}{{end}}{{end}}
+
+{{define "avatar"}}<svg class="avatar" aria-hidden="true"><use href="#av-{{if .}}{{.}}{{else}}placeholder{{end}}"/></svg>{{end}}
+
+{{define "avatar_symbols"}}
+    <symbol id="av-placeholder" viewBox="0 0 24 24"><rect width="24" height="24" fill="#d8d8d8"/><path fill="#fff" d="M12,13A4.25,4.25 0 1,0 12,4.5A4.25,4.25 0 1,0 12,13M12,15C7.6,15 4,17.2 4,20V24H20V20C20,17.2 16.4,15 12,15Z"/></symbol>
+    {{- range .}}
+    <symbol id="av-{{.Ref}}" viewBox="0 0 24 24">{{with avatarURI .URI}}<image href="{{.}}" width="24" height="24" preserveAspectRatio="xMidYMid slice"/>{{else}}<use href="#av-placeholder"/>{{end}}</symbol>
+    {{- end}}
+{{- end}}
