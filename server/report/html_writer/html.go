@@ -29,7 +29,17 @@ var runTemplate = template.Must(template.Must(template.Must(template.New("run_re
 	"markdown":       markdownToHTML,
 	"markdownInline": markdownInlineToHTML,
 	"avatarURI":      avatarURI,
+	"splitName":      splitName,
 }).Parse(stylesTmpl)).Parse(textTmpl)).Parse(runReportTmpl))
+
+// splitName splits a name before its first space, so the first word can be
+// kept on one line with the picture.
+func splitName(name string) [2]string {
+	if i := strings.IndexByte(name, ' '); i >= 0 {
+		return [2]string{name[:i], name[i:]}
+	}
+	return [2]string{name, ""}
+}
 
 var avatarURIPrefixes = []string{"data:image/png;base64,", "data:image/jpeg;base64,"}
 

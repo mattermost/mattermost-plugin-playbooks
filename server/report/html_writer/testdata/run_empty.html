@@ -146,6 +146,7 @@ th { background: #f8f9fb; font-weight: 600; }
 .msg-body > :last-child { margin-bottom: 0; }
 
  
+.user__lead { white-space: nowrap; }
 .avatar { display: inline-block; width: 16px; height: 16px; margin-right: 4px; vertical-align: -3px; border-radius: 50%; overflow: hidden; }
 .status-update__byline .avatar, .msg-header .avatar { width: 20px; height: 20px; margin-right: 6px; vertical-align: -6px; }
 
@@ -217,7 +218,7 @@ th { background: #f8f9fb; font-weight: 600; }
   <div class="details">
     <div class="details__title">Run details</div>
     <table>
-      <tr><th>Owner</th><td><span class="user"><svg class="avatar" aria-hidden="true"><use href="#av-placeholder"/></svg>&#8288;Unknown user</span></td></tr>
+      <tr><th>Owner</th><td><span class="user"><span class="user__lead"><svg class="avatar" aria-hidden="true"><use href="#av-placeholder"/></svg>Unknown</span> user</span></td></tr>
     </table>
   </div>
   </section>

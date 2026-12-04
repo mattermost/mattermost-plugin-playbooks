@@ -60,7 +60,7 @@ func TestRenderRunHTML_Avatars(t *testing.T) {
 	})
 
 	t.Run("a user without a picture gets the placeholder", func(t *testing.T) {
-		assert.Contains(t, html, `<span class="user"><svg class="avatar" aria-hidden="true"><use href="#av-placeholder"/></svg>&#8288;Carol Chen</span>`)
+		assert.Contains(t, html, `<span class="user"><span class="user__lead"><svg class="avatar" aria-hidden="true"><use href="#av-placeholder"/></svg>Carol</span> Chen</span>`)
 	})
 
 	t.Run("the content security policy still forbids fetching anything", func(t *testing.T) {

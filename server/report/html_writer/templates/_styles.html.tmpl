@@ -131,8 +131,9 @@ th { background: #f8f9fb; font-weight: 600; }
 .msg-body > :last-child { margin-bottom: 0; }
 
 /* Profile pictures. They are inline SVG rather than CSS backgrounds,
-   which print dialogs leave out by default. Names may wrap; the word joiner
-   after each avatar (see _text.html.tmpl) keeps it on the first line of the name. */
+   which print dialogs leave out by default. Names may wrap, but a picture
+   stays on the line of the name's first word. */
+.user__lead { white-space: nowrap; }
 .avatar { display: inline-block; width: 16px; height: 16px; margin-right: 4px; vertical-align: -3px; border-radius: 50%; overflow: hidden; }
 .status-update__byline .avatar, .msg-header .avatar { width: 20px; height: 20px; margin-right: 6px; vertical-align: -6px; }
 
