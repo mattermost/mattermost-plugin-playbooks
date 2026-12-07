@@ -57,7 +57,12 @@ jest.mock('src/client', () => ({
 
 const mockToasterAdd = jest.fn();
 const mockSaveButtons: {onSave?: () => Promise<boolean> | boolean; saveDisabled?: boolean} = {};
-const mockTitle: {onSaveAndAddNew?: () => Promise<void> | void} = {};
+const mockTitle: {
+    onSaveAndAddNew?: () => Promise<void> | void;
+    disabled?: boolean;
+    editingItem?: boolean;
+} = {};
+const mockDescription: {disabled?: boolean} = {};
 jest.mock('src/components/backstage/toast_banner', () => ({
     useToaster: jest.fn(() => ({add: mockToasterAdd})),
 }));
@@ -100,15 +105,20 @@ jest.mock('./task_actions_modal', () => ({
 
 jest.mock('./title', () => ({
     __esModule: true,
-    default: (props: {onSaveAndAddNew?: () => Promise<void> | void}) => {
+    default: (props: {onSaveAndAddNew?: () => Promise<void> | void; disabled?: boolean; editingItem?: boolean}) => {
         mockTitle.onSaveAndAddNew = props.onSaveAndAddNew;
+        mockTitle.disabled = props.disabled;
+        mockTitle.editingItem = props.editingItem;
         return null;
     },
 }));
 
 jest.mock('./description', () => ({
     __esModule: true,
-    default: () => null,
+    default: (props: {disabled?: boolean}) => {
+        mockDescription.disabled = props.disabled;
+        return null;
+    },
 }));
 
 jest.mock('@mattermost/shared/components/tooltip', () => ({
@@ -474,6 +484,8 @@ describe('ChecklistItem › adding a run task', () => {
 
         expect(client()).toHaveBeenCalledTimes(1);
         expect(mockSaveButtons.saveDisabled).toBe(true);
+        expect(mockTitle.disabled).toBe(true);
+        expect(mockDescription.disabled).toBe(true);
         await act(async () => {
             await mockSaveButtons.onSave?.();
         });
@@ -549,6 +561,91 @@ describe('ChecklistItem › adding a run task', () => {
         expect(cancelAddingItem).not.toHaveBeenCalled();
         expect(onSaveAndAddNew).not.toHaveBeenCalled();
         expect(mockSaveButtons.saveDisabled).toBe(false);
+        expect(mockTitle.disabled).toBe(false);
+        expect(mockDescription.disabled).toBe(false);
         expect(mockSaveButtons.onSave).toEqual(expect.any(Function));
+    });
+});
+
+describe('ChecklistItem › editing a run task', () => {
+    const client = () => jest.requireMock('src/client').clientEditChecklistItem as jest.Mock;
+
+    beforeEach(() => {
+        client().mockReset();
+        mockToasterAdd.mockClear();
+        MockHoverMenu.mockClear();
+        mockSaveButtons.onSave = undefined;
+        mockSaveButtons.saveDisabled = undefined;
+        mockTitle.disabled = undefined;
+        mockTitle.editingItem = undefined;
+        mockDescription.disabled = undefined;
+    });
+
+    const startEditing = async () => {
+        renderItem({
+            playbookRunId: 'run-1',
+            checklistItem: makeItem({title: 'Check logs', description: 'first', command: '/echo hi'}),
+        });
+        await act(async () => {
+            MockHoverMenu.mock.calls[0][0].onEdit();
+        });
+    };
+
+    it('disables the draft and ignores a second save while the edit is in flight', async () => {
+        const resolveEdit: Array<(value?: unknown) => void> = [];
+        client().mockImplementation(() => new Promise((resolve) => {
+            resolveEdit[0] = resolve;
+        }));
+        await startEditing();
+
+        let pending: Promise<boolean | void> = Promise.resolve();
+        await act(async () => {
+            pending = Promise.resolve(mockSaveButtons.onSave?.());
+            await Promise.resolve();
+        });
+
+        expect(client()).toHaveBeenCalledTimes(1);
+        expect(mockSaveButtons.saveDisabled).toBe(true);
+        expect(mockTitle.disabled).toBe(true);
+        expect(mockTitle.editingItem).toBe(true);
+        expect(mockDescription.disabled).toBe(true);
+        expect(MockCommand.mock.calls[MockCommand.mock.calls.length - 1][0].disabled).toBe(true);
+        await act(async () => {
+            await mockSaveButtons.onSave?.();
+        });
+        expect(client()).toHaveBeenCalledTimes(1);
+
+        await act(async () => {
+            resolveEdit[0]?.();
+            await pending;
+        });
+        expect(mockTitle.editingItem).toBe(false);
+    });
+
+    it('clears the lock and keeps the draft when the edit is rejected', async () => {
+        client().mockRejectedValueOnce(new ClientError('http://localhost', {
+            message: 'variables are not allowed in the command name: {SEQ}',
+            status_code: 400,
+        }));
+        await startEditing();
+        await act(async () => {
+            await MockCommand.mock.calls[MockCommand.mock.calls.length - 1][0].onChangeCommand('/{SEQ} hello');
+        });
+        mockToasterAdd.mockClear();
+
+        await act(async () => {
+            await mockSaveButtons.onSave?.();
+        });
+
+        expect(mockToasterAdd).toHaveBeenCalledWith(expect.objectContaining({
+            content: 'variables are not allowed in the command name: {SEQ}',
+            toastStyle: 'failure',
+        }));
+        expect(mockTitle.editingItem).toBe(true);
+        expect(mockTitle.disabled).toBe(false);
+        expect(mockDescription.disabled).toBe(false);
+        expect(mockSaveButtons.saveDisabled).toBe(false);
+        expect(mockSaveButtons.onSave).toEqual(expect.any(Function));
+        expect(MockCommand.mock.calls[MockCommand.mock.calls.length - 1][0].command).toBe('/echo hi');
     });
 });

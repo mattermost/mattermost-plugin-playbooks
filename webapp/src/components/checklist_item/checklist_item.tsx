@@ -502,6 +502,9 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
     };
 
     const onCommandChange = async (newCommand: string) => {
+        if (savePendingRef.current) {
+            return;
+        }
         const previous = command;
         setCommand(newCommand);
         if (props.newItem) {
@@ -561,7 +564,7 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
             <AssigneeEditorPanel>
                 <AssigneeDropdown
                     checklistItem={localChecklistItem}
-                    editable={canChangeAssignee}
+                    editable={canChangeAssignee && !savePending}
                     disabledReason={assigneeDisabledReason}
                     onChanged={handleAssigneeDropdownChange}
                     onAssigneeMenuOpenChange={onAssigneeMenuOpenChange}
@@ -622,7 +625,7 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
                 checklistNum={props.checklistNum}
                 command={command}
                 command_last_run={props.checklistItem.command_last_run}
-                disabled={!isEditing && (props.readOnly || isSkipped())}
+                disabled={savePending || (!isEditing && (props.readOnly || isSkipped()))}
                 itemNum={props.itemNum}
                 playbookRunId={props.playbookRunId}
                 isEditing={isEditing}
@@ -642,7 +645,7 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
 
         return (
             <DueDateButton
-                editable={isEditing || (!props.readOnly && !isSkipped())}
+                editable={!savePending && (isEditing || (!props.readOnly && !isSkipped()))}
                 date={dueDate}
                 ignoreOverdue={isTaskFinishedOrSkipped}
                 mode={props.playbookRunId ? Mode.DateTimeValue : Mode.DurationValue}
@@ -666,7 +669,7 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
 
         return (
             <TaskActions
-                editable={isEditing || (!props.readOnly && !isSkipped())}
+                editable={!savePending && (isEditing || (!props.readOnly && !isSkipped()))}
                 taskActions={taskActions}
                 onTaskActionsChange={onTaskActionsChange}
                 isEditing={isEditing}
@@ -689,6 +692,9 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
     };
 
     const handleSave = async (): Promise<boolean> => {
+        if (savePendingRef.current) {
+            return false;
+        }
         discardPendingLock();
         const finalTitle = titleValue.trim() || 'Untitled task';
         if (props.newItem) {
@@ -712,9 +718,6 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
                 assignee_property_field_id: assigneePropertyFieldID,
             };
             if (props.playbookRunId) {
-                if (savePendingRef.current) {
-                    return false;
-                }
                 savePendingRef.current = true;
                 setSavePending(true);
                 try {
@@ -741,6 +744,8 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
             return true;
         }
         if (props.playbookRunId) {
+            savePendingRef.current = true;
+            setSavePending(true);
             try {
                 await clientEditChecklistItem(props.playbookRunId, props.checklistNum, props.itemNum, {
                     title: finalTitle,
@@ -754,6 +759,14 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
                         setCommand(props.checklistItem.command);
                     }
                 }
+                return false;
+            } finally {
+                savePendingRef.current = false;
+                if (isMounted.current) {
+                    setSavePending(false);
+                }
+            }
+            if (!isMounted.current) {
                 return false;
             }
             setIsEditing(false);
@@ -934,6 +947,7 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
                         <ChecklistItemTitle
                             editingItem={isEditing}
                             onEdit={setTitleValue}
+                            disabled={savePending}
                             value={titleValue}
                             skipped={isSkipped()}
                             clickable={props.collapsibleDescription && props.checklistItem.description !== ''}
@@ -947,6 +961,7 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
                     editingItem={isEditing}
                     showDescription={showDescription}
                     onEdit={setDescValue}
+                    disabled={savePending}
                     value={descValue}
                     onSave={handleSave}
                     onSaveAndAddNew={props.onSaveAndAddNew ? handleSaveAndAddNew : undefined}
