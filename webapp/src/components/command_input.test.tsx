@@ -117,6 +117,43 @@ describe('CommandInput variables', () => {
         expect(setCommand).toHaveBeenLastCalledWith('/page {OWNER}');
     });
 
+    it('closes the list when the caret moves and does not insert at the old position', () => {
+        const {setCommand, input, list, openList} = renderCommandInput({command: '/echo abc def', fieldNames: []});
+        const moveCaret = (key: string, cursor: number) => {
+            openList('/echo abc def'.length);
+            input.focus();
+            expect(list.hidden).toBe(false);
+            input.setSelectionRange(cursor, cursor);
+            fireEvent.keyUp(input, {key});
+            expect(list.hidden).toBe(true);
+            fireEvent.keyDown(input, {key: 'Enter'});
+            expect(setCommand).not.toHaveBeenCalledWith(expect.stringContaining('{SEQ}'));
+            setCommand.mockClear();
+        };
+
+        input.focus();
+        moveCaret('ArrowLeft', '/echo abc def'.length - 1);
+        moveCaret('Home', 0);
+
+        openList('/echo abc def'.length);
+        input.focus();
+        input.setSelectionRange(0, 0);
+        fireEvent.click(input);
+        expect(list.hidden).toBe(true);
+    });
+
+    it('keeps the list open when the caret stays at the filter', () => {
+        const {input, list, openList} = renderCommandInput({command: '/echo ', fieldNames: []});
+        openList('/echo '.length);
+        input.focus();
+        fireEvent.change(input, {target: {value: '/echo OW', selectionStart: 8}});
+        input.setSelectionRange(8, 8);
+        fireEvent.keyUp(input, {key: 'w'});
+        fireEvent.keyUp(input, {key: 'ArrowDown'});
+
+        expect(list.hidden).toBe(false);
+    });
+
     it('closes the list on Escape without inserting anything', () => {
         const {setCommand, input, list, openList} = renderCommandInput();
         openList(6);

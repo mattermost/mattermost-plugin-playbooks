@@ -47,6 +47,7 @@ import CheckedChip, {shouldShowCheckedChip} from 'src/components/checklist_item/
 import {formatConditionExpr} from 'src/utils/condition_format';
 import {useToaster} from 'src/components/backstage/toast_banner';
 import {ToastStyle} from 'src/components/backstage/toast';
+import {errorText, isCommandNameRejection} from 'src/components/checklist/checklist_save';
 import {DateTimeOption} from 'src/components/datetime_selector';
 
 import {Mode} from 'src/components/datetime_input';
@@ -489,18 +490,35 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
         }
     };
 
+    const reportSaveError = (err: unknown) => {
+        const message = errorText(err);
+        toaster.add({
+            content: message || formatMessage({defaultMessage: 'The task could not be saved.'}),
+            toastStyle: ToastStyle.Failure,
+        });
+        return message;
+    };
+
     const onCommandChange = async (newCommand: string) => {
+        const previous = command;
         setCommand(newCommand);
         if (props.newItem) {
             return;
         }
         if (props.playbookRunId) {
-            clientSetChecklistItemCommand(props.playbookRunId, props.checklistNum, props.itemNum, newCommand);
-        } else {
-            const newItem = {...props.checklistItem};
-            newItem.command = newCommand;
-            props.onUpdateChecklistItem?.(newItem);
+            try {
+                await clientSetChecklistItemCommand(props.playbookRunId, props.checklistNum, props.itemNum, newCommand);
+            } catch (err) {
+                if (isMounted.current) {
+                    setCommand(previous);
+                    reportSaveError(err);
+                }
+            }
+            return;
         }
+        const newItem = {...props.checklistItem};
+        newItem.command = newCommand;
+        props.onUpdateChecklistItem?.(newItem);
     };
 
     const onTaskActionsChange = async (newTaskActions: TaskActionType[]) => {
@@ -668,12 +686,10 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
         );
     };
 
-    const handleSave = () => {
+    const handleSave = async () => {
         discardPendingLock();
-        setIsEditing(false);
         const finalTitle = titleValue.trim() || 'Untitled task';
         if (props.newItem) {
-            props.cancelAddingItem?.();
             const newItem = {
                 title: finalTitle,
                 command,
@@ -694,24 +710,47 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
                 assignee_property_field_id: assigneePropertyFieldID,
             };
             if (props.playbookRunId) {
-                clientAddChecklistItem(props.playbookRunId, props.checklistNum, newItem);
+                try {
+                    await clientAddChecklistItem(props.playbookRunId, props.checklistNum, newItem);
+                } catch (err) {
+                    if (isMounted.current) {
+                        reportSaveError(err);
+                    }
+                    return;
+                }
             } else {
                 props.onAddChecklistItem?.(newItem);
             }
-        } else if (props.playbookRunId) {
-            clientEditChecklistItem(props.playbookRunId, props.checklistNum, props.itemNum, {
-                title: finalTitle,
-                command,
-                description: descValue,
-            });
-        } else {
-            const newItem = {...props.checklistItem};
-            newItem.title = finalTitle;
-            newItem.command = command;
-            newItem.description = descValue;
-            newItem.task_actions = taskActions;
-            props.onUpdateChecklistItem?.(newItem);
+            props.cancelAddingItem?.();
+            setIsEditing(false);
+            return;
         }
+        if (props.playbookRunId) {
+            try {
+                await clientEditChecklistItem(props.playbookRunId, props.checklistNum, props.itemNum, {
+                    title: finalTitle,
+                    command,
+                    description: descValue,
+                });
+            } catch (err) {
+                if (isMounted.current) {
+                    const message = reportSaveError(err);
+                    if (isCommandNameRejection(message)) {
+                        setCommand(props.checklistItem.command);
+                    }
+                }
+                return;
+            }
+            setIsEditing(false);
+            return;
+        }
+        setIsEditing(false);
+        const newItem = {...props.checklistItem};
+        newItem.title = finalTitle;
+        newItem.command = command;
+        newItem.description = descValue;
+        newItem.task_actions = taskActions;
+        props.onUpdateChecklistItem?.(newItem);
     };
 
     const handleSaveAndAddNew = () => {

@@ -1,7 +1,12 @@
 // Copyright (c) 2020-present Mattermost, Inc. All Rights Reserved.
 // See LICENSE.txt for license information.
 
-import React, {useEffect, useRef, useState} from 'react';
+import React, {
+    useEffect,
+    useMemo,
+    useRef,
+    useState,
+} from 'react';
 import {useIntl} from 'react-intl';
 
 import styled, {css} from 'styled-components';
@@ -14,6 +19,7 @@ import TextWithTooltipWhenEllipsis from 'src/components/widgets/text_with_toolti
 import CommandInput from 'src/components/command_input';
 import {CallsSlashCommandPrefix} from 'src/constants';
 import {runCallsSlashCommand} from 'src/utils';
+import {slashCommandTriggerVariable} from 'src/utils/template_utils';
 
 import Dropdown from 'src/components/dropdown';
 
@@ -67,6 +73,11 @@ const Command = (props: CommandProps) => {
 
     // Setting running to true triggers the timeout by setting the delay to RunningTimeout
     useTimeout(() => setRunning(false), running ? RunningTimeout : null);
+
+    const triggerVariable = useMemo(
+        () => slashCommandTriggerVariable(command, props.fieldNames ?? []),
+        [command, props.fieldNames],
+    );
 
     const placeholder = (
         <PlaceholderDiv
@@ -184,7 +195,11 @@ const Command = (props: CommandProps) => {
                 </CommandInputContainer>
                 <CancelSaveButtons
                     onCancel={() => updateCommandOpen(false)}
+                    saveDisabled={Boolean(triggerVariable)}
                     onSave={() => {
+                        if (triggerVariable) {
+                            return;
+                        }
                         updateCommandOpen(false);
                         props.onChangeCommand(command);
                     }}

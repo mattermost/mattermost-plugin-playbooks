@@ -342,7 +342,7 @@ func (r *PlaybookRootResolver) UpdatePlaybook(ctx context.Context, args struct {
 		for _, checklist := range *args.Updates.Checklists {
 			for _, item := range checklist.Items {
 				if err := app.ValidateChecklistItemCommand(item.Command, existingCommands, knownNames); err != nil {
-					return "", err
+					return "", newGraphQLError(err)
 				}
 			}
 		}

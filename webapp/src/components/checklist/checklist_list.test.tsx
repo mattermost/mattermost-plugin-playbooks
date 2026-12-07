@@ -37,6 +37,10 @@ jest.mock('src/graphql/hooks', () => ({
     useUpdatePlaybook: jest.fn(() => jest.fn()),
 }));
 
+jest.mock('src/components/backstage/toast_banner', () => ({
+    useToaster: () => ({add: jest.fn()}),
+}));
+
 const mockUsePlaybookAttributes = jest.fn();
 const mockSetPlaybook = jest.fn();
 jest.mock('src/hooks', () => ({

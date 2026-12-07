@@ -123,10 +123,16 @@ export const useTemplateVariablePicker = ({
         setSelectedIndex(0);
     }, [filteredOptions]);
 
-    const closeSuggestions = useCallback(() => {
-        setTrigger(null);
-        setSelectedIndex(0);
+    const triggerRef = useRef<TriggerState>(null);
+    const setTriggerState = useCallback((next: TriggerState) => {
+        triggerRef.current = next;
+        setTrigger(next);
     }, []);
+
+    const closeSuggestions = useCallback(() => {
+        setTriggerState(null);
+        setSelectedIndex(0);
+    }, [setTriggerState]);
 
     const acceptOption = useCallback((option: TokenOption) => {
         const token = `{${option.value}}`;
@@ -200,13 +206,12 @@ export const useTemplateVariablePicker = ({
         const pos = findTrigger(val, cursor);
         if (pos === null) {
             if (trigger !== null) {
-                setTrigger(null);
-                setSelectedIndex(0);
+                closeSuggestions();
             }
         } else {
-            setTrigger({pos, isInsert: false, filterStart: pos + 1, leading: ''});
+            setTriggerState({pos, isInsert: false, filterStart: pos + 1, leading: ''});
         }
-    }, [trigger, input, closeSuggestions, findTrigger, keyboardTrigger]);
+    }, [trigger, input, closeSuggestions, findTrigger, keyboardTrigger, setTriggerState]);
 
     // Returns true when the key was consumed by the suggestion list.
     const handleKeyDown = useCallback((e: React.KeyboardEvent | KeyboardEvent): boolean => {
@@ -246,14 +251,51 @@ export const useTemplateVariablePicker = ({
             const cursor = el?.selectionStart ?? value.length;
             const placement = prepareInsert ? prepareInsert(value, cursor) : {pos: cursor};
             cursorPosRef.current = placement.pos;
+            setTriggerState({pos: placement.pos, isInsert: true, filterStart: placement.pos, leading: placement.leading ?? ''});
+            setSelectedIndex(0);
+
+            // Move the caret after recording the insert position, so the selection event matches it.
             if (el && placement.pos !== cursor) {
                 el.setSelectionRange(placement.pos, placement.pos);
             }
-            setTrigger({pos: placement.pos, isInsert: true, filterStart: placement.pos, leading: placement.leading ?? ''});
-            setSelectedIndex(0);
             el?.focus();
         }
     }, [openInsertToggle]); // eslint-disable-line react-hooks/exhaustive-deps -- read live DOM value, no need to react to `input` changes
+
+    // Arrow keys, Home, and clicks move the caret without changing the value.
+    // The list would otherwise keep its old insert position.
+    const handleSelectionChange = useCallback(() => {
+        if (triggerRef.current === null) {
+            return;
+        }
+        const el = getInputElement();
+        if (!el || document.activeElement !== el) {
+            return;
+        }
+        const start = el.selectionStart ?? 0;
+        const end = el.selectionEnd ?? start;
+        if (start === end && start === cursorPosRef.current) {
+            return;
+        }
+        closeSuggestions();
+    }, [closeSuggestions, getInputElement]);
+
+    useEffect(() => {
+        const el = getInputElement();
+        if (!el) {
+            return undefined;
+        }
+
+        // keyup covers arrows and Home. click and mouseup cover a pointer move.
+        el.addEventListener('keyup', handleSelectionChange);
+        el.addEventListener('click', handleSelectionChange);
+        el.addEventListener('mouseup', handleSelectionChange);
+        return () => {
+            el.removeEventListener('keyup', handleSelectionChange);
+            el.removeEventListener('click', handleSelectionChange);
+            el.removeEventListener('mouseup', handleSelectionChange);
+        };
+    }, [getInputElement, handleSelectionChange]);
 
     const handleContainerBlur = useCallback(() => {
         if (blurTimeoutRef.current !== undefined) {

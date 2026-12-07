@@ -46,7 +46,10 @@ import {
     updatePlaybookCondition,
 } from 'src/client';
 import {ButtonsFormat as ItemButtonsFormat} from 'src/components/checklist_item/checklist_item';
+import {useToaster} from 'src/components/backstage/toast_banner';
+import {ToastStyle} from 'src/components/backstage/toast';
 import {FullPlaybook, Loaded, useUpdatePlaybook} from 'src/graphql/hooks';
+import {errorText, isCommandNameRejection, restoreChecklistCommands} from 'src/components/checklist/checklist_save';
 import {usePlaybookAttributes, useProxyState} from 'src/hooks';
 import {useBulkActions} from 'src/hooks/bulk_actions';
 import {usePlaybookConditions} from 'src/hooks/conditions';
@@ -132,6 +135,11 @@ const ChecklistList = ({
     const [isDragging, setIsDragging] = useState(false);
     const [newlyCreatedConditionIds, setNewlyCreatedConditionIds] = useState<Set<string>>(new Set());
     const updatePlaybook = useUpdatePlaybook(inPlaybook?.id);
+    const {add: addToast} = useToaster();
+    const setPlaybookRef = useRef<((playbook: Loaded<FullPlaybook>) => void) | null>(null);
+    const serverPlaybookRef = useRef(inPlaybook);
+    serverPlaybookRef.current = inPlaybook;
+    const restoringCommands = useRef(false);
     const {conditions, createCondition} = usePlaybookConditions(inPlaybook?.id || '');
     const playbookPropertyFields = usePlaybookAttributes(inPlaybook?.id || '');
 
@@ -166,8 +174,28 @@ const ChecklistList = ({
             }
         }
 
-        updatePlaybook(updates);
-    }, [updatePlaybook]), 0);
+        const previous = serverPlaybookRef.current;
+        Promise.resolve(updatePlaybook(updates)).then(() => {
+            restoringCommands.current = false;
+        }, (err: unknown) => {
+            const message = errorText(err);
+            addToast({
+                content: message || formatMessage({defaultMessage: 'The playbook could not be saved.'}),
+                toastStyle: ToastStyle.Failure,
+            });
+            if (restoringCommands.current || !updatedPlaybook || !isCommandNameRejection(message)) {
+                restoringCommands.current = false;
+                return;
+            }
+            const restored = restoreChecklistCommands(updatedPlaybook, previous);
+            if (restored === updatedPlaybook) {
+                return;
+            }
+            restoringCommands.current = true;
+            setPlaybookRef.current?.(restored);
+        });
+    }, [updatePlaybook, addToast, formatMessage]), 0);
+    setPlaybookRef.current = setPlaybook;
 
     const previousFieldNames = useRef<Map<string, string>>(new Map());
     useEffect(() => {

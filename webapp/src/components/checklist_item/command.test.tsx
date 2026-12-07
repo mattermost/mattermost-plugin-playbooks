@@ -204,4 +204,19 @@ describe('Command editor', () => {
         fireEvent.click(screen.getByTestId('checklist-item-save-button'));
         expect(onChangeCommand).toHaveBeenCalledWith('/echo {Zone} now');
     });
+
+    it('disables save while a variable is in the command name', () => {
+        const onChangeCommand = jest.fn();
+        renderEditor('/echo hi', onChangeCommand);
+        fireEvent.click(screen.getByText('/echo hi'));
+        fireEvent.change(screen.getByTestId('command-textbox'), {
+            target: {value: '/{SEQ} hello', selectionStart: '/{SEQ} hello'.length},
+        });
+
+        expect(screen.getByTestId('command-input-trigger-hint').textContent).toContain('{SEQ}');
+        const save = screen.getByTestId('checklist-item-save-button') as HTMLButtonElement;
+        expect(save.disabled).toBe(true);
+        fireEvent.click(save);
+        expect(onChangeCommand).not.toHaveBeenCalled();
+    });
 });

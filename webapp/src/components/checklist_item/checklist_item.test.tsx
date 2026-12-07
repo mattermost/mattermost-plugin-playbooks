@@ -3,6 +3,7 @@
 
 import React, {act} from 'react';
 import renderer from 'react-test-renderer';
+import {ClientError} from '@mattermost/client';
 
 import {emptyChecklistItem} from 'src/types/playbook';
 
@@ -55,6 +56,7 @@ jest.mock('src/client', () => ({
 }));
 
 const mockToasterAdd = jest.fn();
+const mockSaveButtons: {onSave?: () => Promise<void> | void} = {};
 jest.mock('src/components/backstage/toast_banner', () => ({
     useToaster: jest.fn(() => ({add: mockToasterAdd})),
 }));
@@ -117,7 +119,10 @@ jest.mock('@mattermost/shared/components/tooltip', () => ({
 }));
 
 jest.mock('./inputs', () => ({
-    CancelSaveButtons: () => null,
+    CancelSaveButtons: (props: {onSave: () => void}) => {
+        mockSaveButtons.onSave = props.onSave;
+        return null;
+    },
     CheckBoxButton: ({disabled}: {disabled?: boolean}) => (
         <input
             data-testid='checklist-item-checkbox'
@@ -367,5 +372,66 @@ describe('ChecklistItem › command variables', () => {
         });
 
         expect(MockCommand.mock.calls[0][0].fieldNames).toEqual(['Zone']);
+    });
+
+    it('reverts a rejected run command and shows the server message', async () => {
+        const {clientSetChecklistItemCommand} = jest.requireMock('src/client');
+        (clientSetChecklistItemCommand as jest.Mock).mockRejectedValueOnce(new ClientError('http://localhost', {
+            message: 'variables are not allowed in the command name: {OWNER}',
+            status_code: 400,
+        }));
+        mockToasterAdd.mockClear();
+        MockCommand.mockClear();
+        renderItem({
+            playbookRunId: 'run-1',
+            checklistItem: makeItem({command: '/echo hi'}),
+        });
+
+        await act(async () => {
+            await MockCommand.mock.calls[0][0].onChangeCommand('/{OWNER} hi');
+        });
+
+        expect(mockToasterAdd).toHaveBeenCalledWith(expect.objectContaining({
+            content: 'variables are not allowed in the command name: {OWNER}',
+            toastStyle: 'failure',
+        }));
+        expect(MockCommand.mock.calls[MockCommand.mock.calls.length - 1][0].command).toBe('/echo hi');
+    });
+
+    it('keeps the task open and restores the command when saving the task is rejected', async () => {
+        const {clientSetChecklistItemCommand, clientEditChecklistItem} = jest.requireMock('src/client');
+        (clientSetChecklistItemCommand as jest.Mock).mockResolvedValueOnce({});
+        (clientEditChecklistItem as jest.Mock).mockRejectedValueOnce(new ClientError('http://localhost', {
+            message: 'variables are not allowed in the command name: {SEQ}',
+            status_code: 400,
+        }));
+        mockToasterAdd.mockClear();
+        MockCommand.mockClear();
+        MockHoverMenu.mockClear();
+        renderItem({
+            playbookRunId: 'run-1',
+            checklistItem: makeItem({command: '/echo hi', title: 'Check logs'}),
+        });
+
+        await act(async () => {
+            MockHoverMenu.mock.calls[0][0].onEdit();
+        });
+        await act(async () => {
+            await MockCommand.mock.calls[MockCommand.mock.calls.length - 1][0].onChangeCommand('/{SEQ} hello');
+        });
+        mockToasterAdd.mockClear();
+        await act(async () => {
+            await mockSaveButtons.onSave?.();
+        });
+
+        expect(clientEditChecklistItem).toHaveBeenCalledWith('run-1', 0, 0, expect.objectContaining({
+            title: 'Check logs',
+            command: '/{SEQ} hello',
+        }));
+        expect(mockToasterAdd).toHaveBeenCalledWith(expect.objectContaining({
+            content: 'variables are not allowed in the command name: {SEQ}',
+        }));
+        expect(MockCommand.mock.calls[MockCommand.mock.calls.length - 1][0].command).toBe('/echo hi');
+        expect(mockSaveButtons.onSave).toEqual(expect.any(Function));
     });
 });
