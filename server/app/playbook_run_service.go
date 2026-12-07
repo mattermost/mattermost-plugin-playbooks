@@ -3053,19 +3053,10 @@ func (s *PlaybookRunServiceImpl) RunChecklistItemSlashCommand(playbookRunID, use
 		return "", errors.New("no slash command associated with this checklist item")
 	}
 
-	// parse playbook summary for variables and values
-	varsAndVals := parseVariablesAndValues(playbookRun.Summary)
-
-	// parse slash command for variables
-	varsInCmd := parseVariables(itemToRun.Command)
-
-	command := itemToRun.Command
-	for _, v := range varsInCmd {
-		if val, ok := varsAndVals[v]; !ok || val == "" {
-			s.poster.EphemeralPost(userID, playbookRun.ChannelID, &model.Post{Message: fmt.Sprintf("Found undefined or empty variable in slash command: %s", v)})
-			return "", errors.Errorf("Found undefined or empty variable in slash command: %s", v)
-		}
-		command = strings.ReplaceAll(command, v, varsAndVals[v])
+	command, undefinedVar := s.resolveSlashCommandForRun(itemToRun.Command, playbookRun)
+	if undefinedVar != "" {
+		s.poster.EphemeralPost(userID, playbookRun.ChannelID, &model.Post{Message: fmt.Sprintf("Found undefined or empty variable in slash command: %s", undefinedVar)})
+		return "", errors.Errorf("Found undefined or empty variable in slash command: %s", undefinedVar)
 	}
 
 	cmdResponse, err := s.pluginAPI.SlashCommand.Execute(&model.CommandArgs{
@@ -6938,6 +6929,23 @@ func (s *PlaybookRunServiceImpl) resolveMessageForRun(msg string, run *PlaybookR
 		return msg
 	}
 	return s.resolveAttributePlaceholders(msg, run)
+}
+
+// resolveSlashCommandForRun substitutes legacy $VARIABLES defined in the run summary, then
+// {FieldName}/{SEQ}/{OWNER}/{CREATOR} placeholders the same way as the run name (unknown or empty
+// tokens are left as-is). $VARIABLES are parsed from the original command so property values
+// containing `$` are never treated as variables.
+// Returns the first $VARIABLE that is undefined or empty, in which case the command must not run.
+func (s *PlaybookRunServiceImpl) resolveSlashCommandForRun(command string, run *PlaybookRun) (string, string) {
+	varsAndVals := parseVariablesAndValues(run.Summary)
+	for _, v := range parseVariables(command) {
+		val, ok := varsAndVals[v]
+		if !ok || val == "" {
+			return "", v
+		}
+		command = strings.ReplaceAll(command, v, val)
+	}
+	return s.resolveMessageForRun(command, run), ""
 }
 
 // resolveAttributePlaceholders replaces {FieldName} and system tokens in msg using the run's property values and metadata.

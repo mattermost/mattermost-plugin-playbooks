@@ -32,6 +32,7 @@ interface CommandProps {
     command_last_run: number;
     command: string;
     isEditing: boolean;
+    fieldNames?: string[];
 
     onChangeCommand: (newCommand: string) => void;
 }
@@ -160,6 +161,7 @@ const Command = (props: CommandProps) => {
                         command={command === '' ? '/' : command}
                         setCommand={setCommand}
                         autocompleteOnBottom={true}
+                        fieldNames={props.fieldNames}
                     />
                 </CommandInputContainer>
                 <CancelSaveButtons
