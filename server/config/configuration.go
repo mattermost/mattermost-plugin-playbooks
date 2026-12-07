@@ -40,6 +40,9 @@ type Configuration struct {
 	// ExposeMCPExternal controls whether the Playbooks MCP tools may be exposed
 	// through the Agents plugin's external MCP endpoint.
 	ExposeMCPExternal bool `json:"exposemcpexternal"`
+
+	// ReportTemplates is a JSON array of report.Template.
+	ReportTemplates string `json:"reporttemplates"`
 }
 
 // BetaFeaturesConfig stores per-feature beta toggles from the System Console accordion.
@@ -76,5 +79,6 @@ func (c *Configuration) serialize() map[string]any {
 		"reports":           c.BetaFeatures.Reports,
 	}
 	ret["ExposeMCPExternal"] = c.ExposeMCPExternal
+	ret["ReportTemplates"] = c.ReportTemplates
 	return ret
 }

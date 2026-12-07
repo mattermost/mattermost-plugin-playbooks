@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"html/template"
 	"strings"
+	"unicode"
 
 	"github.com/mattermost/mattermost-plugin-playbooks/server/report"
 )
@@ -28,6 +29,8 @@ var textTmpl string
 var runTemplate = template.Must(template.Must(template.Must(template.New("run_report").Funcs(template.FuncMap{
 	"markdown":       markdownToHTML,
 	"markdownInline": markdownInlineToHTML,
+	"logo":           logoURL,
+	"cssString":      cssString,
 	"avatarURI":      avatarURI,
 	"splitName":      splitName,
 }).Parse(stylesTmpl)).Parse(textTmpl)).Parse(runReportTmpl))
@@ -83,4 +86,29 @@ func markdownInlineToHTML(md string) template.HTML {
 		full = full[len("<p>") : len(full)-len("</p>")]
 	}
 	return template.HTML(full) //nolint:gosec
+}
+
+// logoURL lets a template logo, an image data URI, through as an image source.
+func logoURL(s string) template.URL {
+	if !report.IsLogoDataURI(s) {
+		return ""
+	}
+	return template.URL(s) //nolint:gosec
+}
+
+// cssString quotes s as a CSS string, escaping everything but ASCII letters,
+// digits and spaces. html/template would take a string that starts like a
+// URL scheme, such as "Incident: login failures", for an unsafe URL.
+func cssString(s string) template.CSS {
+	var b strings.Builder
+	b.WriteByte('"')
+	for _, r := range s {
+		if r < unicode.MaxASCII && (unicode.IsLetter(r) || unicode.IsDigit(r) || r == ' ') {
+			b.WriteRune(r)
+		} else {
+			fmt.Fprintf(&b, "\\%x ", r)
+		}
+	}
+	b.WriteByte('"')
+	return template.CSS(b.String()) //nolint:gosec
 }

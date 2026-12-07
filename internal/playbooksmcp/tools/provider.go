@@ -15,11 +15,13 @@ import (
 // APIClient is the interface the tool provider needs from the Playbooks HTTP client.
 type APIClient interface {
 	Get(ctx context.Context, endpoint string, params url.Values, result any) error
+	GetText(ctx context.Context, endpoint string, params url.Values) (string, error)
 	Post(ctx context.Context, endpoint string, body any, result any) error
 	Put(ctx context.Context, endpoint string, body any, result any) error
 	Delete(ctx context.Context, endpoint string) error
 	GetCurrentUserID(ctx context.Context) (string, error)
 	GetPlaybookURL(playbookID string) string
+	GetSiteURL() string
 }
 
 // ClientFactory creates an APIClient for the current MCP request context.
@@ -44,6 +46,7 @@ func (p *PlaybooksToolProvider) ProvideMCPHelperTools(mcpServer *mcphelper.Serve
 	p.addMCPHelperChecklistTools(mcpServer)
 	p.addMCPHelperResolveTools(mcpServer)
 	p.addMCPHelperPlaybookTools(mcpServer)
+	p.addMCPHelperReportTools(mcpServer)
 }
 
 func addMCPHelperTool[In any](server *mcphelper.Server, factory ClientFactory, name, description string, handler func(context.Context, APIClient, In) (string, error)) {

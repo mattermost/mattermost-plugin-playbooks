@@ -55,6 +55,13 @@ _Draft: this retrospective hasn't been published yet._
 - **Time to resolve**: not set
 - **Time to escalate**: 0s
 
+## What this report covers
+
+- **Included**: Executive summary, Status updates, Retrospective
+- **Not included**: Timeline, Task outline, Timing, Timeline integrity, Chat history
+
+- 1 task hidden by a condition is left out.
+
 ---
 
 _Generated November 15, 2023, 1:13 AM UTC._

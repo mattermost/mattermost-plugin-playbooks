@@ -111,9 +111,95 @@ type RenderContext struct {
 	// without a name, is shown as an unknown user.
 	Users map[string]RenderUser
 
+	// Coverage counts what the data layer left out, so the report can say so.
+	Coverage RenderCoverage
+
+	// Timing is the run's measured timing; nil when it could not be computed.
+	Timing *RenderTiming
+
+	// Integrity is the result of verifying the run's timeline; nil when it
+	// could not be verified.
+	Integrity *RenderIntegrity
+
+	// Template brands the report and orders its sections.
+	Template Template
+
 	// GeneratedAtMillis is the wall-clock time when assembly completed
 	// (injected for deterministic golden tests).
 	GeneratedAtMillis int64
+}
+
+// RenderCoverage counts what the report leaves out of the run's data.
+type RenderCoverage struct {
+	SystemMessages        int
+	EditedMessages        int
+	HiddenTasks           int
+	HiddenAttributes      int
+	DeletedTimelineEvents int
+	UnreadableUpdates     int
+}
+
+// RenderTiming is how long the run and its tasks took.
+type RenderTiming struct {
+	DurationMs   int64
+	WaitingMs    int64
+	BlockedTasks int
+	Metrics      []RenderTimingMetric
+	Tasks        []RenderTaskTiming
+}
+
+// RenderTimingMetric is one measured interval between two points of a run.
+type RenderTimingMetric struct {
+	Name         string
+	IndustryName string
+	TargetMs     int64
+	ValueMs      int64
+	// Status is "met", "missed", "done", "running" or "not_started".
+	Status   string
+	Reopened bool
+}
+
+// RenderTaskTiming is how long one task took.
+type RenderTaskTiming struct {
+	Title      string
+	StartedAt  int64
+	FinishedAt int64
+	BlockedMs  int64
+	BlockCount int
+	Reopened   bool
+	BlockedNow bool
+}
+
+// RenderIntegrity is the outcome of re-checking the run's timeline chain.
+type RenderIntegrity struct {
+	Valid              bool
+	Reason             string
+	ChainedEvents      int
+	UnchainedEvents    int
+	DeletedEvents      int
+	ReceiptsChecked    int
+	ReceiptsMismatched int
+	HeadSeq            int64
+	HeadHash           string
+	VerifiedAt         int64
+	Receipts           []RenderReceipt
+}
+
+// RenderReceipt is a recorded chain head.
+type RenderReceipt struct {
+	Kind     string
+	Seq      int64
+	HeadHash string
+	At       int64
+	ActorID  string
+}
+
+// RenderFile is a file attached to a transcript message. Unreadable says
+// its details could not be loaded.
+type RenderFile struct {
+	Name       string
+	Size       int64
+	Unreadable bool
 }
 
 // RenderRun is the run's identity and headline state.
@@ -212,6 +298,7 @@ type RenderPost struct {
 	CreateAt int64
 	Message  string // markdown body
 	RootID   string // empty if not a reply
+	Files    []RenderFile
 }
 
 // Truncation records whether a section was truncated by a cap.
@@ -232,6 +319,8 @@ type SectionFlags struct {
 	Checklists       bool
 	Retrospective    bool
 	Transcript       bool
+	Timing           bool
+	Integrity        bool
 }
 
 // DefaultRunSections returns the default section set for a run export:
@@ -244,5 +333,7 @@ func DefaultRunSections() SectionFlags {
 		Checklists:       true,
 		Retrospective:    true,
 		Transcript:       false,
+		Timing:           true,
+		Integrity:        true,
 	}
 }

@@ -63,6 +63,13 @@ _No tasks._
 - [x] Close incident
   *(Assigned to Carol Chen · Checked off by Bob Builder on November 15, 2023, 12:13 AM UTC)*
 
+## What this report covers
+
+- **Included**: Executive summary, Status updates, Task outline
+- **Not included**: Timeline, Retrospective, Timing, Timeline integrity, Chat history
+
+- 1 task hidden by a condition is left out.
+
 ---
 
 _Generated November 15, 2023, 1:13 AM UTC._

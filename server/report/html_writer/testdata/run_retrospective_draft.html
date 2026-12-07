@@ -27,14 +27,17 @@ body { font-size: 14px; line-height: 1.5; color: #1e1f22; background: #fff; padd
 @page {
   size: A4;
   margin: 30mm 16mm 20mm;
-  @top-left { content: "Database outage #42"; vertical-align: bottom; margin-bottom: 8mm; padding-bottom: 3mm; border-bottom: 1px solid #e0e0e0; font-family: "Open Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif; font-size: 9pt; color: #72767d; }
-  @top-center { content: ""; vertical-align: bottom; margin-bottom: 8mm; border-bottom: 1px solid #e0e0e0; }
+  @top-left { content: "Database outage \23 42"; vertical-align: bottom; margin-bottom: 8mm; padding-bottom: 3mm; border-bottom: 1px solid #e0e0e0; font-family: "Open Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif; font-size: 9pt; color: #72767d; }
+  @top-center { content: ""; vertical-align: bottom; margin-bottom: 8mm; padding-bottom: 3mm; border-bottom: 1px solid #e0e0e0; font-family: "Open Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif; font-size: 9pt; font-weight: 700; color: #d24b4e; }
   @top-right { content: "Run report"; vertical-align: bottom; margin-bottom: 8mm; padding-bottom: 3mm; border-bottom: 1px solid #e0e0e0; font-family: "Open Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif; font-size: 9pt; color: #72767d; }
   @bottom-center { content: counter(page); vertical-align: top; padding-top: 6mm; font-family: "Open Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif; font-size: 9pt; color: #72767d; }
+  @bottom-left { content: ""; vertical-align: top; padding-top: 6mm; font-family: "Open Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif; font-size: 9pt; font-weight: 700; color: #d24b4e; }
+  @bottom-right { content: ""; vertical-align: top; padding-top: 6mm; font-family: "Open Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif; font-size: 8pt; color: #72767d; text-align: right; }
 }
+ 
 @page :first {
   @top-left { content: ""; border: none; }
-  @top-center { content: ""; border: none; }
+  @top-center { border: none; }
   @top-right { content: ""; border: none; }
   @bottom-center { content: ""; }
 }
@@ -63,6 +66,14 @@ th { background: #f8f9fb; font-weight: 600; }
 .cover__title { font-size: 32px; line-height: 1.25; margin-bottom: 0; }
 .cover__kind { font-size: 18px; font-weight: 600; color: #3f4350; margin: 12px 0; }
 .cover__date { color: #72767d; }
+.cover__logo { display: block; max-width: 200px; max-height: 80px; margin: 0 auto 16px; }
+.cover__org { font-size: 16px; font-weight: 600; color: #3f4350; margin: 0; }
+.cover__letterhead { font-size: 13px; color: #72767d; margin: 0; }
+.cover__letterhead:last-of-type { margin-bottom: 40px; }
+
+ 
+.marking-banner { margin: 0 0 16px; padding: 4px 8px; border: 1px solid #d24b4e; border-radius: 4px; color: #d24b4e; font-size: 12px; font-weight: 700; letter-spacing: .5px; text-align: center; }
+.marking-banner--bottom { margin: 16px 0 0; }
 
  
 .summary { color: #3f4350; }
@@ -146,6 +157,15 @@ th { background: #f8f9fb; font-weight: 600; }
 .msg-body > :last-child { margin-bottom: 0; }
 
  
+.data-table { width: 100%; font-size: 13px; }
+.data-table td, .facts td { vertical-align: top; overflow-wrap: anywhere; }
+.verdict { padding: 10px 14px; border-radius: 4px; font-weight: 600; }
+.verdict--ok { background: #e8f5e8; color: #1f6b35; }
+.verdict--broken { background: #fdecec; color: #b3261e; }
+.coverage-notes { color: #3f4350; }
+.msg-files { margin-top: 4px; font-size: 12px; color: #72767d; }
+.msg-files span { font-weight: 600; }
+ 
 .user__lead { white-space: nowrap; }
 .avatar { display: inline-block; width: 16px; height: 16px; margin-right: 4px; vertical-align: -3px; border-radius: 50%; overflow: hidden; }
 .status-update__byline .avatar, .msg-header .avatar { width: 20px; height: 20px; margin-right: 6px; vertical-align: -6px; }
@@ -165,6 +185,7 @@ th { background: #f8f9fb; font-weight: 600; }
   .section { break-before: page; }
   .section > h2:first-child { margin-top: 0; }
   .boxed-md, .transcript-thread { break-inside: avoid; }
+  .marking-banner { display: none; }
 }
 </style>
 
@@ -189,7 +210,6 @@ th { background: #f8f9fb; font-weight: 600; }
     <span class="status-pill status-pill--finished">Finished</span>
     <p class="cover__date">November 15, 2023, 1:13 AM UTC</p>
   </section>
-
   <section class="section">
   <h2>Executive summary</h2>
   <div class="summary"><p>Primary DB failed over. <strong>Resolved</strong> by @alice.</p>
@@ -261,6 +281,8 @@ th { background: #f8f9fb; font-weight: 600; }
   </div>
   
   </section>
+
+
   <section class="section">
   <h2>Retrospective</h2>
   <p class="muted">Draft: this retrospective hasn&#39;t been published yet.</p>
@@ -277,6 +299,21 @@ alert to ack</span></p>
   <p><strong>Customers affected:</strong> 7</p>
   <p><strong>Time to resolve:</strong> not set</p>
   <p><strong>Time to escalate:</strong> 0s</p>
+  </section>
+
+
+
+  <section class="section">
+  <h2>What this report covers</h2>
+  <div class="details">
+    <table class="facts">
+      <tr><th>Included</th><td>Executive summary, Status updates, Retrospective</td></tr>
+      <tr><th>Not included</th><td>Timeline, Task outline, Timing, Timeline integrity, Chat history</td></tr>
+    </table>
+  </div>
+  <ul class="coverage-notes">
+    <li>1 task hidden by a condition is left out.</li>
+  </ul>
   </section>
   <hr class="divider">
   <p class="muted">Generated November 15, 2023, 1:13 AM UTC.</p>

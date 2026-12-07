@@ -57,6 +57,13 @@
         "default": false
       },
       {
+        "key": "ReportTemplates",
+        "type": "longtext",
+        "display_name": "Report templates (beta)",
+        "help_text": "Requires the Reports beta feature. A JSON array of report templates. Each has an id and a name, and optionally: default (true to use it unless another is picked), organization, logo (a base64 data URI of a PNG, JPEG, GIF or WebP image, up to 256 KB), letterhead (up to 5 lines), marking (shown at the top and bottom of every page, such as CONFIDENTIAL // TLP:AMBER), footer, and sections (the section keys to show, in order: summary, updates, timeline, retro, tasks, timing, integrity, transcript, coverage). The summary, status updates and coverage are always included.",
+        "default": ""
+      },
+      {
         "key": "BetaFeatures",
         "type": "custom",
         "display_name": "Beta Features",

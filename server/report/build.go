@@ -154,15 +154,33 @@ func BuildRun(rc RenderContext, opts Options) *RunReport {
 		}
 	}
 
+	// Left-out sections keep their title, which the coverage section lists.
+	omitted := func(key string) Section {
+		return Section{Title: T("app.report.run." + key + ".title"), Omitted: true}
+	}
 	if rc.Sections.Retrospective {
 		r.Retrospective = b.retrospective(rc.Retrospective)
+	} else {
+		r.Retrospective.Section = omitted("retrospective")
 	}
-	r.Retrospective.Omitted = !rc.Sections.Retrospective
-
 	if rc.Sections.Transcript {
 		r.Transcript = b.transcript(rc, opts.TranscriptMode)
+	} else {
+		r.Transcript.Section = omitted("transcript")
 	}
-	r.Transcript.Omitted = !rc.Sections.Transcript
+	if rc.Sections.Timing {
+		r.Timing = b.timing(rc.Timing)
+	} else {
+		r.Timing.Section = omitted("timing")
+	}
+	if rc.Sections.Integrity {
+		r.Integrity = b.integrity(rc.Integrity)
+	} else {
+		r.Integrity.Section = omitted("integrity")
+	}
+	r.Branding = b.branding(rc.Template)
+	r.Order = rc.Template.Order()
+	r.Coverage = b.coverage(rc, r)
 
 	r.Avatars = b.avatars
 	return r
@@ -351,7 +369,7 @@ func (b *builder) transcript(rc RenderContext, mode TranscriptMode) TranscriptSe
 			authors[p.PostID] = p.AuthorID
 		}
 		for _, p := range posts {
-			post := b.post(p.AuthorID, p.CreateAt, p.Message)
+			post := b.transcriptPost(p)
 			if p.RootID != "" {
 				post.IsReply = true
 				post.ParentLabel = plain(T("app.report.run.transcript.reply_to_missing"))
@@ -365,14 +383,14 @@ func (b *builder) transcript(rc RenderContext, mode TranscriptMode) TranscriptSe
 	} else {
 		threads, orphans := CollateThreads(posts)
 		for _, thread := range threads {
-			t := Thread{Post: b.post(thread[0].AuthorID, thread[0].CreateAt, thread[0].Message)}
+			t := Thread{Post: b.transcriptPost(thread[0])}
 			for _, reply := range thread[1:] {
-				t.Replies = append(t.Replies, b.post(reply.AuthorID, reply.CreateAt, reply.Message))
+				t.Replies = append(t.Replies, b.transcriptPost(reply))
 			}
 			s.Threads = append(s.Threads, t)
 		}
 		for _, p := range orphans {
-			s.Orphans = append(s.Orphans, b.post(p.AuthorID, p.CreateAt, p.Message))
+			s.Orphans = append(s.Orphans, b.transcriptPost(p))
 		}
 		s.OrphansTitle = T("app.report.run.transcript.orphans_title")
 		s.OrphansNote = T("app.report.run.transcript.orphans_note")

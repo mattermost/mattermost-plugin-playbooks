@@ -908,7 +908,19 @@ export type ReportSections = {
     checklists?: boolean;
     retrospective?: boolean;
     transcript?: boolean;
+    timing?: boolean;
+    integrity?: boolean;
 };
+
+// ReportTemplate is an admin-configured report layout; sections lists its section keys in order.
+export type ReportTemplate = {
+    id: string;
+    name: string;
+    default: boolean;
+    sections: string[];
+};
+
+export const fetchReportTemplates = () => doGet<ReportTemplate[]>(`${apiUrl}/reports/templates`);
 
 export class ReportExportError extends Error {
     status: number;
@@ -938,7 +950,11 @@ const SECTION_KEY_TO_PARAM: Record<keyof ReportSections, string> = {
     checklists: 'tasks',
     retrospective: 'retro',
     transcript: 'transcript',
+    timing: 'timing',
+    integrity: 'integrity',
 };
+
+export const reportSectionParam = (key: keyof ReportSections) => SECTION_KEY_TO_PARAM[key];
 
 const sectionsToQueryString = (sections: ReportSections): string => {
     const keys = Object.keys(sections) as (keyof ReportSections)[];
@@ -964,9 +980,12 @@ export type RunReportOptions = {
 
     // timeZone is the IANA time zone the report's times are shown in; empty means the user's own.
     timeZone?: string;
+
+    // template is a report template ID; empty means the default template, if any.
+    template?: string;
 };
 
-export const exportRunReport = async (runID: string, format: ReportFormat, sections: ReportSections, {transcriptMode, timeZone}: RunReportOptions = {}): Promise<ReportExport> => {
+export const exportRunReport = async (runID: string, format: ReportFormat, sections: ReportSections, {transcriptMode, timeZone, template}: RunReportOptions = {}): Promise<ReportExport> => {
     const serverFormat = format === 'md' ? 'md' : 'html';
     const params = new URLSearchParams({format: serverFormat});
     const list = sectionsToQueryString(sections);
@@ -978,6 +997,9 @@ export const exportRunReport = async (runID: string, format: ReportFormat, secti
     }
     if (timeZone) {
         params.set('time_zone', timeZone);
+    }
+    if (template) {
+        params.set('template', template);
     }
 
     // The intent is recorded in the server's audit log for HTML exports.
