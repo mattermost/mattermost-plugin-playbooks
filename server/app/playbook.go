@@ -262,6 +262,10 @@ type ChecklistCommon interface {
 	GetItems() []ChecklistItemCommon
 }
 
+// MaxChecklistJSONLength is the maximum checklist JSON stored for a playbook.
+// sqlstore.maxJSONLength must stay equal to this value.
+const MaxChecklistJSONLength = 256 * 1024
+
 // Checklist represents a checklist in a playbook.
 type Checklist struct {
 	// ID is the identifier of the checklist.

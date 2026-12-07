@@ -38,9 +38,10 @@ jest.mock('src/graphql/hooks', () => ({
 }));
 
 const mockUsePlaybookAttributes = jest.fn();
+const mockSetPlaybook = jest.fn();
 jest.mock('src/hooks', () => ({
     usePlaybookAttributes: (...args: any[]) => mockUsePlaybookAttributes(...args),
-    useProxyState: jest.fn((val: any) => [val, jest.fn()]),
+    useProxyState: (val: any) => [val, mockSetPlaybook],
 }));
 
 jest.mock('src/hooks/bulk_actions', () => ({
@@ -184,5 +185,31 @@ describe('ChecklistList propertyFields resolution', () => {
 
         expect(mockUsePlaybookAttributes).toHaveBeenCalledWith('pb-1');
         expect(capturedProps?.propertyFields).toEqual([userField]);
+    });
+
+    it('rewrites a renamed field in local checklist commands, including $ in the new name', () => {
+        const zone = {...userField, id: 'field-zone', name: 'Zone'};
+        const playbook = makePlaybook({
+            checklists: [{
+                title: 'Stage 1',
+                items: [{...emptyChecklistItem(), command: '/echo {Zone}'}],
+            }],
+        });
+        mockUsePlaybookAttributes.mockReturnValue([zone]);
+        const tree = renderList({playbook});
+
+        mockUsePlaybookAttributes.mockReturnValue([{...zone, name: 'Cost $& x'}]);
+        tree.update(
+            <ChecklistList
+                playbook={playbook}
+                isReadOnly={false}
+                checklistsCollapseState={{}}
+                onChecklistCollapsedStateChange={jest.fn()}
+                onEveryChecklistCollapsedStateChange={jest.fn()}
+            />,
+        );
+
+        expect(mockSetPlaybook).toHaveBeenCalledTimes(1);
+        expect(mockSetPlaybook.mock.calls[0][0].checklists[0].items[0].command).toBe('/echo {Cost $& x}');
     });
 });

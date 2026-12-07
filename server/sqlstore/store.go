@@ -19,6 +19,7 @@ import (
 // maxJSONLength holds the limit we set for JSON data in postgres
 // Since JSON data type is unboounded, we need to set a limit
 // that we'll control manually.
+// Keep this equal to app.MaxChecklistJSONLength.
 const maxJSONLength = 256 * 1024 // 256KB
 
 const DeprecatedDatabaseDriverMysql = "mysql"

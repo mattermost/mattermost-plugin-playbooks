@@ -24,6 +24,10 @@ import (
 	mock_sqlstore "github.com/mattermost/mattermost-plugin-playbooks/server/sqlstore/mocks"
 )
 
+func TestMaxJSONLengthMatchesApp(t *testing.T) {
+	require.Equal(t, app.MaxChecklistJSONLength, maxJSONLength)
+}
+
 func membersFromIDs(ids []string) []app.PlaybookMember {
 	members := []app.PlaybookMember{}
 	for _, id := range ids {
@@ -2468,6 +2472,20 @@ func TestGetAndUpdateChecklistsIfUnchanged(t *testing.T) {
 
 		updated, err := playbookStore.UpdateChecklistsIfUnchanged(pbID, []byte(`[{"stale":true}]`), []byte(`[]`))
 		require.NoError(t, err)
+		require.False(t, updated)
+
+		after, err := playbookStore.GetChecklistsJSON(pbID)
+		require.NoError(t, err)
+		require.Equal(t, string(before), string(after))
+	})
+
+	t.Run("rejects a checklist json over the size limit", func(t *testing.T) {
+		before, err := playbookStore.GetChecklistsJSON(pbID)
+		require.NoError(t, err)
+
+		tooLong := make([]byte, maxJSONLength+1)
+		updated, err := playbookStore.UpdateChecklistsIfUnchanged(pbID, before, tooLong)
+		require.ErrorIs(t, err, app.ErrChecklistJSONTooLong)
 		require.False(t, updated)
 
 		after, err := playbookStore.GetChecklistsJSON(pbID)

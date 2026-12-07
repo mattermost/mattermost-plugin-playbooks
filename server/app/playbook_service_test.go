@@ -6,6 +6,7 @@ package app_test
 import (
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/golang/mock/gomock"
@@ -306,6 +307,80 @@ func TestPlaybookService_RenamePropertyField(t *testing.T) {
 
 		_, err := service.RenamePropertyField(playbookID, "Zone", renamed)
 		require.NoError(t, err)
+	})
+
+	t.Run("matches the old name ignoring case", func(t *testing.T) {
+		service, mockStore, mockPropertyService, ctrl := newService(t)
+		defer ctrl.Finish()
+		lower := []byte(`[{"title":"Checklist","items":[{"title":"Echo","command":"/echo {zone}"}]}]`)
+		mockStore.EXPECT().GetChecklistsJSON(playbookID).Return(lower, nil)
+		mockStore.EXPECT().UpdateChecklistsIfUnchanged(playbookID, lower, gomock.Any()).DoAndReturn(
+			func(_ string, _, neu []byte) (bool, error) {
+				var lists []app.Checklist
+				require.NoError(t, json.Unmarshal(neu, &lists))
+				require.Equal(t, "/echo {Severity}", lists[0].Items[0].Command)
+				return true, nil
+			},
+		)
+		mockPropertyService.EXPECT().UpdatePropertyField(playbookID, renamed).Return(&renamed, nil)
+		mockStore.EXPECT().BumpPlaybookUpdatedAt(playbookID).Return(nil)
+
+		_, err := service.RenamePropertyField(playbookID, "Zone", renamed)
+		require.NoError(t, err)
+	})
+
+	t.Run("unparseable checklist json does not block the rename", func(t *testing.T) {
+		service, mockStore, mockPropertyService, ctrl := newService(t)
+		defer ctrl.Finish()
+		broken := []byte(`{"not":"a checklist list" {Zone}}`)
+		mockStore.EXPECT().GetChecklistsJSON(playbookID).Return(broken, nil)
+		mockPropertyService.EXPECT().UpdatePropertyField(playbookID, renamed).Return(&renamed, nil)
+		mockStore.EXPECT().BumpPlaybookUpdatedAt(playbookID).Return(nil)
+
+		got, err := service.RenamePropertyField(playbookID, "Zone", renamed)
+		require.NoError(t, err)
+		assert.Equal(t, "Severity", got.Name)
+	})
+
+	t.Run("checklist json without the old name skips parsing and still renames", func(t *testing.T) {
+		service, mockStore, mockPropertyService, ctrl := newService(t)
+		defer ctrl.Finish()
+		broken := []byte(`this is not json`)
+		mockStore.EXPECT().GetChecklistsJSON(playbookID).Return(broken, nil)
+		mockPropertyService.EXPECT().UpdatePropertyField(playbookID, renamed).Return(&renamed, nil)
+		mockStore.EXPECT().BumpPlaybookUpdatedAt(playbookID).Return(nil)
+
+		got, err := service.RenamePropertyField(playbookID, "Zone", renamed)
+		require.NoError(t, err)
+		assert.Equal(t, "Severity", got.Name)
+	})
+
+	t.Run("rewritten checklist json over the size limit skips the rewrite and still renames", func(t *testing.T) {
+		service, mockStore, mockPropertyService, ctrl := newService(t)
+		defer ctrl.Finish()
+		longName := strings.Repeat("n", app.MaxChecklistJSONLength)
+		tooLong := renamed
+		tooLong.Name = longName
+		mockStore.EXPECT().GetChecklistsJSON(playbookID).Return(raw, nil)
+		mockPropertyService.EXPECT().UpdatePropertyField(playbookID, tooLong).Return(&tooLong, nil)
+		mockStore.EXPECT().BumpPlaybookUpdatedAt(playbookID).Return(nil)
+
+		got, err := service.RenamePropertyField(playbookID, "Zone", tooLong)
+		require.NoError(t, err)
+		assert.Equal(t, longName, got.Name)
+	})
+
+	t.Run("store size limit still lets the rename proceed", func(t *testing.T) {
+		service, mockStore, mockPropertyService, ctrl := newService(t)
+		defer ctrl.Finish()
+		mockStore.EXPECT().GetChecklistsJSON(playbookID).Return(raw, nil)
+		mockStore.EXPECT().UpdateChecklistsIfUnchanged(playbookID, raw, gomock.Any()).Return(false, app.ErrChecklistJSONTooLong)
+		mockPropertyService.EXPECT().UpdatePropertyField(playbookID, renamed).Return(&renamed, nil)
+		mockStore.EXPECT().BumpPlaybookUpdatedAt(playbookID).Return(nil)
+
+		got, err := service.RenamePropertyField(playbookID, "Zone", renamed)
+		require.NoError(t, err)
+		assert.Equal(t, "Severity", got.Name)
 	})
 }
 

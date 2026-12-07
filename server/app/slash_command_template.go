@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/pkg/errors"
+	"github.com/sirupsen/logrus"
 )
 
 const (
@@ -121,7 +122,8 @@ func scanSlashPieces(trimmed string, triggerEnd int, vars slashCommandVars) ([]s
 					flush()
 					label := "{" + name + "}"
 					if lookupErr != nil && !errors.Is(lookupErr, ErrSlashCommandVariable) {
-						lookupErr = slashCommandVariableErrorf("%s", lookupErr.Error())
+						logrus.WithError(lookupErr).WithField("variable", name).Warn("slash command variable could not be resolved")
+						lookupErr = slashCommandVariableErrorf("{%s} could not be resolved", name)
 					}
 					pieces = append(pieces, slashPiece{
 						isVar:     true,

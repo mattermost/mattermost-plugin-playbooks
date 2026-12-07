@@ -291,6 +291,27 @@ func (h *PlaybookHandler) getPlaybook(c *Context, w http.ResponseWriter, r *http
 	ReturnJSON(w, &playbook, http.StatusOK)
 }
 
+// playbookUpdateNeedsPropertyFields reports whether this update must load property fields.
+// A non-empty channel-name template is validated against them. A new or changed checklist
+// command that contains '{' may name a field; unchanged commands are not re-checked.
+func playbookUpdateNeedsPropertyFields(playbook, oldPlaybook app.Playbook) bool {
+	if playbook.ChannelNameTemplate != "" {
+		return true
+	}
+	existing := app.ChecklistCommandSet(oldPlaybook.Checklists)
+	for _, checklist := range playbook.Checklists {
+		for _, item := range checklist.Items {
+			if _, ok := existing[item.Command]; ok {
+				continue
+			}
+			if strings.Contains(item.Command, "{") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (h *PlaybookHandler) updatePlaybook(c *Context, w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	userID := r.Header.Get("Mattermost-User-ID")
@@ -350,10 +371,15 @@ func (h *PlaybookHandler) updatePlaybook(c *Context, w http.ResponseWriter, r *h
 	// Preserve server-managed counters that must not be set via REST PUT.
 	playbook.NextRunNumber = oldPlaybook.NextRunNumber
 
-	propertyFields, err := h.propertyService.GetPropertyFields(playbook.ID)
-	if err != nil {
-		h.HandleError(w, c.logger, err)
-		return
+	// Field names are only needed to validate a channel-name template or a new command that
+	// contains a brace. System tokens are known without the read, and unchanged commands are not re-checked.
+	var propertyFields []app.PropertyField
+	if playbookUpdateNeedsPropertyFields(playbook, oldPlaybook) {
+		propertyFields, err = h.propertyService.GetPropertyFields(playbook.ID)
+		if err != nil {
+			h.HandleError(w, c.logger, err)
+			return
+		}
 	}
 	if !h.validPlaybook(w, c.logger, &playbook, oldPlaybook.TimingMetrics, app.ChecklistCommandSet(oldPlaybook.Checklists), app.SlashCommandKnownNames(propertyFields)) {
 		return

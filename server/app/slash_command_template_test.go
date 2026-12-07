@@ -4,6 +4,7 @@
 package app
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 	"unicode"
@@ -69,7 +70,7 @@ func TestResolveSlashCommand(t *testing.T) {
 		{name: "dollar and brace are one argument", command: "/echo $x{Zone}", values: zone, dollar: map[string]string{"$x": "pre"}, want: "/echo preus-east"},
 		{name: "dollar names are not prefixes", command: "/echo $a $ab", dollar: map[string]string{"$a": "one", "$ab": "two"}, want: "/echo one two"},
 		{name: "undefined longer dollar", command: "/echo $ab", dollar: map[string]string{"$a": "one"}, wantErr: "undefined or empty variable"},
-		{name: "dollar value is not expanded again", command: "/echo $env", values: zone, dollar: map[string]string{"$env": "{OWNER}"}, wantErr: "not allowed"},
+		{name: "dollar value containing '{' is rejected by the allowlist", command: "/echo $env", values: zone, dollar: map[string]string{"$env": "{OWNER}"}, wantErr: "not allowed"},
 		{name: "field value is not expanded again", command: "/echo {Zone}", values: map[string]slashCommandValue{"Zone": slashVal("$env")}, dollar: map[string]string{"$env": "prod"}, wantErr: "not allowed"},
 		{name: "leading dash as whole argument", command: "/echo {Zone}", values: map[string]slashCommandValue{"Zone": slashVal("-x")}, wantErr: "cannot start with '-'"},
 		{name: "leading dash inside a flag is allowed", command: "/echo --zone={Zone}", values: map[string]slashCommandValue{"Zone": slashVal("-1")}, want: "/echo --zone=-1"},
@@ -151,7 +152,7 @@ func TestResolveSlashCommandAllowlist(t *testing.T) {
 		"a\u1160b", "a\uFFA0b",
 	}
 	for _, bad := range rejected {
-		t.Run("reject "+strconvQuote(bad), func(t *testing.T) {
+		t.Run("reject "+strconv.Quote(bad), func(t *testing.T) {
 			secret := "secret" + bad
 			_, err := resolveSlashCommand("/echo {Zone}", slashCommandVars{
 				Lookup: slashLookup(map[string]slashCommandValue{"Zone": slashVal(secret)}, nil),
@@ -207,40 +208,60 @@ func TestValidateChecklistItemCommand(t *testing.T) {
 	require.NoError(t, ValidateChecklistItemCommand("/echo {Nope}", nil, names))
 }
 
+func TestResolveSlashCommandHidesLookupCause(t *testing.T) {
+	_, err := resolveSlashCommand("/echo {Zone}", slashCommandVars{
+		Lookup: func(string) (slashCommandValue, bool, error) {
+			return slashCommandValue{}, true, errors.New("dial tcp secret-host:5432")
+		},
+	})
+	require.ErrorIs(t, err, ErrSlashCommandVariable)
+	assert.Contains(t, err.Error(), "could not be resolved")
+	assert.NotContains(t, err.Error(), "secret-host")
+}
+
+var fuzzSeeds = []struct{ command, value string }{
+	{"/echo", "us-east"},
+	{"/echo {Zone}", "us-east"},
+	{"/echo {Zone} {Zone}", "us-east"},
+	{`/webhook {"a": 1}`, "us-east"},
+	{`/webhook {"a": 1} {Zone}`, "east"},
+	{"/echo {$x}", "value"},
+	{"/echo $x{Zone}", "pre"},
+	{"/echo $a $ab", "one"},
+	{"/{SEQ}", "INC-00042"},
+	{"/a{Field Name} x", "east"},
+	{"/echo hi\n{Zone}", "/kick"},
+	{"/echo a {Zone}", "/path"},
+	{"  /echo \t hi \n", "us-east"},
+	{"/echo {Foo Bar}", "us-east"},
+	{"/echo " + strings.Repeat("a", 300), "us-east"},
+	{"/echo {Zone} $env", "us-east"},
+}
+
 func TestFuzzOracleAgreesOnSeeds(t *testing.T) {
-	command := "/echo {Zone} $env"
-	value := "us-east"
-	got, err := resolveSlashCommand(command, fuzzVars(value))
-	require.NoError(t, err)
-	require.NoError(t, fuzzOracle(command, value, got, err))
+	for _, seed := range fuzzSeeds {
+		t.Run(seed.command, func(t *testing.T) {
+			got, err := resolveSlashCommand(seed.command, fuzzVars(seed.value))
+			if errors.Is(err, errSlashCommandInvariant) {
+				t.Fatalf("invariant violation: %v", err)
+			}
+			require.NoError(t, fuzzOracle(seed.command, seed.value, got, err))
+		})
+	}
 }
 
 func FuzzResolveSlashCommand(f *testing.F) {
-	seeds := []struct{ command, value string }{
-		{"/echo", "us-east"},
-		{"/echo {Zone}", "us-east"},
-		{"/echo {Zone} {Zone}", "us-east"},
-		{`/webhook {"a": 1}`, "us-east"},
-		{`/webhook {"a": 1} {Zone}`, "east"},
-		{"/echo {$x}", "value"},
-		{"/echo $x{Zone}", "pre"},
-		{"/echo $a $ab", "one"},
-		{"/{SEQ}", "INC-00042"},
-		{"/a{Field Name} x", "east"},
-		{"/echo hi\n{Zone}", "/kick"},
-		{"/echo a {Zone}", "/path"},
-		{"  /echo \t hi \n", "us-east"},
-		{"/echo {Foo Bar}", "us-east"},
-		{"/echo " + strings.Repeat("a", 300), "us-east"},
-	}
-	for _, seed := range seeds {
+	for _, seed := range fuzzSeeds {
 		f.Add(seed.command, seed.value)
 	}
 
 	f.Fuzz(func(t *testing.T, command, value string) {
 		got, err := resolveSlashCommand(command, fuzzVars(value))
+		if errors.Is(err, errSlashCommandInvariant) {
+			t.Fatalf("invariant violation: command=%q value=%q err=%v", command, value, err)
+		}
 		if err != nil {
-			if !errors.Is(err, ErrSlashCommandVariable) && !errors.Is(err, errSlashCommandInvariant) {
+			if !errors.Is(err, ErrSlashCommandVariable) {
 				t.Fatalf("unexpected error: %v", err)
 			}
 			return
@@ -251,27 +272,74 @@ func FuzzResolveSlashCommand(f *testing.F) {
 	})
 }
 
+func fuzzNameKnown(name string) bool {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "zone", "field name", "seq", "owner":
+		return true
+	default:
+		return false
+	}
+}
+
 func fuzzVars(value string) slashCommandVars {
 	return slashCommandVars{
 		Lookup: func(name string) (slashCommandValue, bool, error) {
-			switch strings.ToLower(strings.TrimSpace(name)) {
-			case "zone", "field name", "seq", "owner":
-				if strings.EqualFold(strings.TrimSpace(name), "owner") {
-					return slashMention("@" + value), true, nil
-				}
-				return slashVal(value), true, nil
-			default:
+			if !fuzzNameKnown(name) {
 				return slashCommandValue{}, false, nil
 			}
+			if strings.EqualFold(strings.TrimSpace(name), "owner") {
+				return slashMention("@" + value), true, nil
+			}
+			return slashVal(value), true, nil
 		},
 		Dollar: map[string]string{"$x": value, "$env": value, "$a": value, "$ab": value, "$y": value},
 	}
+}
+
+// fuzzTemplateFields counts arguments after replacing each known variable with one token.
+// The scan matches resolveSlashCommand: unknown braces are not tokens, and every $name is.
+func fuzzTemplateFields(command string) int {
+	trimmed := strings.TrimSpace(command)
+	var b strings.Builder
+	for i := 0; i < len(trimmed); {
+		rest := trimmed[i:]
+		if rest[0] == '{' {
+			if m := slashBracePattern.FindString(rest); m != "" {
+				name := strings.TrimSpace(m[1 : len(m)-1])
+				if fuzzNameKnown(name) {
+					b.WriteByte('X')
+					i += len(m)
+					continue
+				}
+			}
+			b.WriteByte('{')
+			i++
+			continue
+		}
+		if rest[0] == '$' {
+			if m := slashDollarPattern.FindString(rest); m != "" {
+				b.WriteByte('X')
+				i += len(m)
+				continue
+			}
+		}
+		_, size := utf8.DecodeRuneInString(rest)
+		if size < 1 {
+			size = 1
+		}
+		b.WriteString(rest[:size])
+		i += size
+	}
+	return len(strings.Fields(b.String()))
 }
 
 // fuzzOracle checks the security invariant independently of assembleSlashCommand's own check.
 func fuzzOracle(command, value, out string, resolveErr error) error {
 	if resolveErr != nil {
 		return nil
+	}
+	if n := len(strings.Fields(out)); n != fuzzTemplateFields(command) {
+		return errors.Errorf("argument count %d, template fields %d, out %q", n, fuzzTemplateFields(command), out)
 	}
 	if out == command {
 		return nil
@@ -310,8 +378,4 @@ func fuzzOracle(command, value, out string, resolveErr error) error {
 		return errors.Errorf("oversized value was inserted")
 	}
 	return nil
-}
-
-func strconvQuote(s string) string {
-	return strings.Trim(strings.ReplaceAll(s, "\n", "\\n"), "")
 }

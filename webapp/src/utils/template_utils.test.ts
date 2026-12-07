@@ -10,9 +10,12 @@ import {
     formatRunDate,
     formatSequentialID,
     referencesFieldOverridableToken,
+    replaceFieldInTemplate,
     resolveTemplatePreview,
     runDateTimezone,
     shadowedSystemTokens,
+    slashCommandTriggerVariable,
+    unknownTemplateFieldNames,
 } from './template_utils';
 
 describe('template_utils', () => {
@@ -168,6 +171,33 @@ describe('template_utils', () => {
         it('returns system token names that fields reuse, case-insensitively', () => {
             expect(shadowedSystemTokens(['Run_Date', 'Zone', ' owner ', 'Seq'])).toEqual(['RUN_DATE']);
             expect(shadowedSystemTokens(['Zone'])).toEqual([]);
+        });
+    });
+
+    describe('replaceFieldInTemplate', () => {
+        it('replaces a field name and keeps $ sequences in the new name literal', () => {
+            expect(replaceFieldInTemplate('/echo {Zone}', 'Zone', 'Cost $& x')).toBe('/echo {Cost $& x}');
+            expect(replaceFieldInTemplate('/echo {Zone}', 'Zone', 'Cost $$ x')).toBe('/echo {Cost $$ x}');
+            expect(replaceFieldInTemplate('/echo {Zone}', 'Zone', 'Cost $1 x')).toBe('/echo {Cost $1 x}');
+        });
+
+        it('matches the name ignoring case and surrounding spaces', () => {
+            expect(replaceFieldInTemplate('/echo { zone }', 'Zone', 'Severity')).toBe('/echo {Severity}');
+        });
+    });
+
+    describe('slash command hints', () => {
+        it('finds a known token hidden inside an earlier brace', () => {
+            expect(slashCommandTriggerVariable('/{a{SEQ} x', [])).toBe('SEQ');
+            expect(unknownTemplateFieldNames('/{a{Region} x', ['Zone'], {skipJsonLike: true})).toEqual(['Region']);
+        });
+
+        it('does not treat JSON object text as a field', () => {
+            expect(unknownTemplateFieldNames('/webhook {"a": 1}', [], {skipJsonLike: true})).toEqual([]);
+        });
+
+        it('reports an unknown field and ignores system tokens', () => {
+            expect(unknownTemplateFieldNames('/echo {Region} {SEQ}', ['Zone'])).toEqual(['Region']);
         });
     });
 

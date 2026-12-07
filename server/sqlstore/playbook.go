@@ -1543,6 +1543,10 @@ func (p *playbookStore) UpdateChecklistsIfUnchanged(playbookID string, oldCheckl
 		return false, errors.New("playbookID cannot be empty")
 	}
 
+	if len(newChecklistsJSON) > maxJSONLength {
+		return false, errors.Wrapf(app.ErrChecklistJSONTooLong, "checklist json for playbook id '%s' is too long (max %d)", playbookID, maxJSONLength)
+	}
+
 	// ChecklistsJSON is a Postgres json column, which has no equality operator, so compare the text form.
 	// oldChecklistsJSON must be the exact bytes returned by GetChecklistsJSON.
 	result, err := p.store.db.Exec(

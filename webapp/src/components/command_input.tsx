@@ -102,11 +102,14 @@ const CommandInput = (props: CommandInputProps) => {
 
     const fieldNames = props.fieldNames ?? NO_FIELDS;
 
-    // A cursor still inside the command name would put the variable in the trigger, which the server rejects.
+    // A cursor still inside the command name, or on the space that ends it, would glue the
+    // variable to the trigger. Measure the trigger after leading whitespace, as the server does.
     const prepareInsert = useCallback((value: string, cursor: number) => {
-        const triggerEnd = value.search(/\s/);
-        const inTrigger = triggerEnd === -1 || cursor < triggerEnd;
-        if (!inTrigger) {
+        const leadingWhitespace = value.length - value.trimStart().length;
+        const trimmed = value.slice(leadingWhitespace);
+        const relativeEnd = trimmed.search(/\s/);
+        const triggerEnd = leadingWhitespace + (relativeEnd === -1 ? trimmed.length : relativeEnd);
+        if (cursor > triggerEnd) {
             return {pos: cursor};
         }
         const endsWithSpace = (/\s$/).test(value);

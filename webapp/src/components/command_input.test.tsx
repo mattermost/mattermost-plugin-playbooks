@@ -130,6 +130,24 @@ describe('CommandInput variables', () => {
         expect(setCommand).toHaveBeenLastCalledWith('/echo done {SEQ}');
     });
 
+    it('inserts at the end when the cursor is exactly at the end of the command name', () => {
+        const {setCommand, openList} = renderCommandInput({command: '/echo hi', fieldNames: ['Zone']});
+        openList('/echo'.length);
+
+        fireEvent.mouseDown(screen.getByTestId('command-input-variables-suggestion-SEQ'));
+
+        expect(setCommand).toHaveBeenLastCalledWith('/echo hi {SEQ}');
+    });
+
+    it('measures the command name after leading whitespace', () => {
+        const {setCommand, openList} = renderCommandInput({command: '  /echo hi', fieldNames: []});
+        openList('  /echo'.length);
+
+        fireEvent.mouseDown(screen.getByTestId('command-input-variables-suggestion-SEQ'));
+
+        expect(setCommand).toHaveBeenLastCalledWith('  /echo hi {SEQ}');
+    });
+
     it('adds a space when the command has no arguments yet', () => {
         const {setCommand, openList} = renderCommandInput({command: '/echo', fieldNames: []});
         openList(2);
@@ -173,5 +191,11 @@ describe('CommandInput variables', () => {
         renderCommandInput({command: '/a{Field Name} x', fieldNames: ['Field Name']});
 
         expect(screen.getByTestId('command-input-trigger-hint').textContent).toContain('{Field Name}');
+    });
+
+    it('hints a variable hidden inside an earlier brace', () => {
+        renderCommandInput({command: '/{a{SEQ} x', fieldNames: []});
+
+        expect(screen.getByTestId('command-input-trigger-hint').textContent).toContain('{SEQ}');
     });
 });
