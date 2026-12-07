@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -301,26 +302,87 @@ func fuzzVars(value string) slashCommandVars {
 	}
 }
 
+func TestUnclosedBraceDoesNotHideDollar(t *testing.T) {
+	got, err := resolveSlashCommand("/echo { $x", slashCommandVars{Dollar: map[string]string{"$x": "ok"}})
+	require.NoError(t, err)
+	assert.Equal(t, "/echo { ok", got)
+}
+
+func TestPlaceholderRuneCap(t *testing.T) {
+	atCap := strings.Repeat("n", maxSlashPlaceholderRunes)
+	over := strings.Repeat("n", maxSlashPlaceholderRunes+1)
+	lookups := 0
+	vars := slashCommandVars{
+		Lookup: func(name string) (slashCommandValue, bool, error) {
+			lookups++
+			if name == "Zone" || name == atCap {
+				return slashVal("us-east"), true, nil
+			}
+			return slashCommandValue{}, false, nil
+		},
+	}
+
+	got, err := resolveSlashCommand("/echo {"+atCap+"} {Zone}", vars)
+	require.NoError(t, err)
+	assert.Equal(t, "/echo us-east us-east", got)
+
+	lookups = 0
+	got, err = resolveSlashCommand("/echo {"+over+"} {Zone}", vars)
+	require.NoError(t, err)
+	assert.Equal(t, "/echo {"+over+"} us-east", got)
+	assert.Equal(t, 1, lookups)
+
+	require.NoError(t, ValidateChecklistItemCommand("/{"+over+"}", nil, []string{over}))
+	err = ValidateChecklistItemCommand("/{Zone}", nil, []string{"Zone"})
+	require.ErrorIs(t, err, ErrSlashCommandVariable)
+}
+
+func TestSlashCommandBraceScanIsLinear(t *testing.T) {
+	const n = 256 * 1024
+	braces := strings.Repeat("{", n)
+	command := "/echo " + braces + " $x"
+	closed := "/echo " + braces + "}"
+
+	resolve := func(cmd string, wantSuffix string) {
+		start := time.Now()
+		got, err := resolveSlashCommand(cmd, slashCommandVars{Dollar: map[string]string{"$x": "ok"}})
+		elapsed := time.Since(start)
+		require.NoError(t, err)
+		require.True(t, strings.HasSuffix(got, wantSuffix))
+		require.Less(t, elapsed, 100*time.Millisecond, "resolve took %s", elapsed)
+	}
+	validate := func(cmd string) {
+		start := time.Now()
+		err := ValidateChecklistItemCommand(cmd, nil, []string{"Zone"})
+		elapsed := time.Since(start)
+		require.NoError(t, err)
+		require.Less(t, elapsed, 100*time.Millisecond, "validate took %s", elapsed)
+	}
+
+	resolve(command, " ok")
+	resolve(closed, "}")
+	validate(command)
+	validate(closed)
+}
+
 // fuzzTemplateFields counts arguments after replacing each known variable with one token.
 // The scan matches resolveSlashCommand: unknown braces are not tokens, and every $name is.
 func fuzzTemplateFields(command string) int {
 	trimmed := strings.TrimSpace(command)
+	nextClose := closingBraces(trimmed)
 	var b strings.Builder
 	for i := 0; i < len(trimmed); {
-		rest := trimmed[i:]
-		if rest[0] == '{' {
-			if m := slashBracePattern.FindString(rest); m != "" {
-				name := strings.TrimSpace(m[1 : len(m)-1])
-				if fuzzNameKnown(name) {
-					b.WriteByte('X')
-					i += len(m)
-					continue
-				}
+		if trimmed[i] == '{' {
+			if matchLen, name, ok := slashBraceAt(trimmed, i, nextClose); ok && fuzzNameKnown(name) {
+				b.WriteByte('X')
+				i += matchLen
+				continue
 			}
 			b.WriteByte('{')
 			i++
 			continue
 		}
+		rest := trimmed[i:]
 		if rest[0] == '$' {
 			if m := slashDollarPattern.FindString(rest); m != "" {
 				b.WriteByte('X')

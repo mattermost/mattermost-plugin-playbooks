@@ -17,6 +17,10 @@ import (
 const (
 	maxSlashCommandValueRunes  = 256
 	maxSlashCommandValuesRunes = MaxRunNameLength
+	// maxSlashPlaceholderRunes is the longest {name} treated as a variable.
+	// A longer span, or a brace with no closing '}', is literal text. That keeps
+	// the scan linear and avoids a lookup of an unbounded name.
+	maxSlashPlaceholderRunes = 255
 )
 
 // slashCommandValue is one substituted value, already split into elements that are
@@ -48,7 +52,6 @@ func slashCommandVariableErrorf(format string, args ...any) error {
 }
 
 var (
-	slashBracePattern   = regexp.MustCompile(`^\{[^}]+\}`)
 	slashDollarPattern  = regexp.MustCompile(`^\$[A-Za-z0-9_]+`)
 	slashElementPattern = regexp.MustCompile(`^[\p{L}\p{M}\p{N}._:/+,#=?&%-]+$`)
 )
@@ -88,6 +91,38 @@ func resolveSlashCommand(command string, vars slashCommandVars) (string, error) 
 	return built, nil
 }
 
+// closingBraces is the index of the next '}' at or after each byte, or -1.
+// Built once so every '{' does not rescan the rest of the command.
+func closingBraces(s string) []int {
+	next := make([]int, len(s)+1)
+	next[len(s)] = -1
+	for i := len(s) - 1; i >= 0; i-- {
+		if s[i] == '}' {
+			next[i] = i
+		} else {
+			next[i] = next[i+1]
+		}
+	}
+	return next
+}
+
+// slashBraceAt returns the {name} that starts at s[i]. The name is trimmed.
+// A missing '}', an empty {}, or a name longer than maxSlashPlaceholderRunes is not a placeholder.
+func slashBraceAt(s string, i int, nextClose []int) (matchLen int, name string, ok bool) {
+	closeAt := nextClose[i+1]
+	if closeAt < 0 {
+		return 0, "", false
+	}
+	raw := s[i+1 : closeAt]
+	if raw == "" || len(raw) > maxSlashPlaceholderRunes*utf8.UTFMax {
+		return 0, "", false
+	}
+	if utf8.RuneCountInString(raw) > maxSlashPlaceholderRunes {
+		return 0, "", false
+	}
+	return closeAt - i + 1, strings.TrimSpace(raw), true
+}
+
 type slashPiece struct {
 	literal   string
 	isVar     bool
@@ -109,11 +144,10 @@ func scanSlashPieces(trimmed string, triggerEnd int, vars slashCommandVars) ([]s
 		literal.Reset()
 	}
 
+	nextClose := closingBraces(trimmed)
 	for i := 0; i < len(trimmed); {
-		rest := trimmed[i:]
-		if rest[0] == '{' {
-			if m := slashBracePattern.FindString(rest); m != "" {
-				name := strings.TrimSpace(m[1 : len(m)-1])
+		if trimmed[i] == '{' {
+			if matchLen, name, ok := slashBraceAt(trimmed, i, nextClose); ok {
 				value, known, lookupErr := vars.Lookup(name)
 				if known || (lookupErr != nil && errors.Is(lookupErr, ErrSlashCommandVariable)) {
 					if i < triggerEnd {
@@ -132,7 +166,7 @@ func scanSlashPieces(trimmed string, triggerEnd int, vars slashCommandVars) ([]s
 						lookupErr: lookupErr,
 					})
 					hasVar = true
-					i += len(m)
+					i += matchLen
 					continue
 				}
 			}
@@ -140,6 +174,7 @@ func scanSlashPieces(trimmed string, triggerEnd int, vars slashCommandVars) ([]s
 			i++
 			continue
 		}
+		rest := trimmed[i:]
 		if rest[0] == '$' {
 			if m := slashDollarPattern.FindString(rest); m != "" {
 				if i < triggerEnd {
@@ -448,22 +483,20 @@ func ValidateChecklistItemCommand(newCommand string, existingCommands map[string
 	}
 	trimmed := strings.TrimSpace(newCommand)
 	triggerEnd := indexOfFirstSpace(trimmed)
+	nextClose := closingBraces(trimmed)
 	for i := 0; i < len(trimmed); {
-		rest := trimmed[i:]
-		if rest[0] == '{' {
-			if m := slashBracePattern.FindString(rest); m != "" {
-				name := strings.TrimSpace(m[1 : len(m)-1])
-				if slashCommandNameKnown(name, knownNames) {
-					if i < triggerEnd {
-						return slashCommandVariableErrorf("variables are not allowed in the command name: {%s}", name)
-					}
-					i += len(m)
-					continue
+		if trimmed[i] == '{' {
+			if matchLen, name, ok := slashBraceAt(trimmed, i, nextClose); ok && slashCommandNameKnown(name, knownNames) {
+				if i < triggerEnd {
+					return slashCommandVariableErrorf("variables are not allowed in the command name: {%s}", name)
 				}
+				i += matchLen
+				continue
 			}
 			i++
 			continue
 		}
+		rest := trimmed[i:]
 		_, size := utf8.DecodeRuneInString(rest)
 		if size < 1 {
 			size = 1
