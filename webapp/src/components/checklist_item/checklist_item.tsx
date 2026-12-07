@@ -142,6 +142,8 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
     const isPlaybookEditor = !props.playbookRunId;
     const betaFeaturesEnabled = useAppSelector(selectTaskRequirementsEnabled);
     const isMounted = useRef(true);
+    const savePendingRef = useRef(false);
+    const [savePending, setSavePending] = useState(false);
     useEffect(() => {
         return () => {
             isMounted.current = false;
@@ -686,7 +688,7 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
         );
     };
 
-    const handleSave = async () => {
+    const handleSave = async (): Promise<boolean> => {
         discardPendingLock();
         const finalTitle = titleValue.trim() || 'Untitled task';
         if (props.newItem) {
@@ -710,20 +712,33 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
                 assignee_property_field_id: assigneePropertyFieldID,
             };
             if (props.playbookRunId) {
+                if (savePendingRef.current) {
+                    return false;
+                }
+                savePendingRef.current = true;
+                setSavePending(true);
                 try {
                     await clientAddChecklistItem(props.playbookRunId, props.checklistNum, newItem);
                 } catch (err) {
                     if (isMounted.current) {
                         reportSaveError(err);
                     }
-                    return;
+                    return false;
+                } finally {
+                    savePendingRef.current = false;
+                    if (isMounted.current) {
+                        setSavePending(false);
+                    }
+                }
+                if (!isMounted.current) {
+                    return false;
                 }
             } else {
                 props.onAddChecklistItem?.(newItem);
             }
             props.cancelAddingItem?.();
             setIsEditing(false);
-            return;
+            return true;
         }
         if (props.playbookRunId) {
             try {
@@ -739,10 +754,10 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
                         setCommand(props.checklistItem.command);
                     }
                 }
-                return;
+                return false;
             }
             setIsEditing(false);
-            return;
+            return true;
         }
         setIsEditing(false);
         const newItem = {...props.checklistItem};
@@ -751,11 +766,14 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
         newItem.description = descValue;
         newItem.task_actions = taskActions;
         props.onUpdateChecklistItem?.(newItem);
+        return true;
     };
 
-    const handleSaveAndAddNew = () => {
-        handleSave();
-        props.onSaveAndAddNew?.();
+    const handleSaveAndAddNew = async () => {
+        const saved = await handleSave();
+        if (saved) {
+            props.onSaveAndAddNew?.();
+        }
     };
 
     const renderRow = (): null | React.ReactNode => {
@@ -966,6 +984,7 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
                         props.cancelAddingItem?.();
                     }}
                     onSave={handleSave}
+                    saveDisabled={savePending}
                 />
                 }
             </ItemContainer>
