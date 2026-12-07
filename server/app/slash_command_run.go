@@ -75,6 +75,28 @@ func (s *PlaybookRunServiceImpl) resolveSlashCommandForRun(command string, run *
 	})
 }
 
+// validateRunCommand rejects a new or changed run command whose trigger contains a known name.
+// An unlicensed run does not carry property fields, so a command that contains '{' is checked
+// against the stored field names. Values are not loaded.
+func (s *PlaybookRunServiceImpl) validateRunCommand(run *PlaybookRun, command string) error {
+	if run == nil {
+		return nil
+	}
+	if _, unchanged := ChecklistCommandSet(run.Checklists)[command]; unchanged {
+		return nil
+	}
+	fields := run.PropertyFields
+	licensed := s.licenseChecker != nil && s.licenseChecker.PlaybookAttributesAllowed()
+	if !licensed && strings.Contains(command, "{") {
+		loaded, err := s.propertyService.GetRunPropertyFields(run.ID)
+		if err != nil {
+			return errors.Wrap(err, "failed to load run property fields for slash command validation")
+		}
+		fields = loaded
+	}
+	return ValidateChecklistItemCommand(command, nil, SlashCommandKnownNames(fields))
+}
+
 func findPropertyFieldByName(fields []PropertyField, name string) *PropertyField {
 	for i := range fields {
 		if strings.EqualFold(strings.TrimSpace(fields[i].Name), name) {

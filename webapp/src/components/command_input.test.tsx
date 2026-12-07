@@ -85,6 +85,16 @@ describe('CommandInput variables', () => {
         expect(list.hidden).toBe(true);
     });
 
+    it('replaces text typed to filter the insert list', () => {
+        const {setCommand, input, openList} = renderCommandInput({command: '/echo ', fieldNames: ['Zone']});
+        openList('/echo '.length);
+
+        fireEvent.change(input, {target: {value: '/echo OW', selectionStart: 8}});
+        fireEvent.keyDown(input, {key: 'Enter'});
+
+        expect(setCommand).toHaveBeenLastCalledWith('/echo {OWNER}');
+    });
+
     it('supports keyboard navigation and selection', () => {
         const {setCommand, input, openList} = renderCommandInput({command: '/page '});
         openList(6);

@@ -193,6 +193,39 @@ func TestResolveSlashCommandForRun(t *testing.T) {
 		assert.Equal(t, 2, props.runReads)
 	})
 
+	t.Run("unlicensed save rejects a stored field in the trigger", func(t *testing.T) {
+		props := &slashPropertyStub{runFields: []PropertyField{{
+			PropertyField: model.PropertyField{ID: "f1", Name: "Zone", Type: model.PropertyFieldTypeText},
+		}}}
+		svc := &PlaybookRunServiceImpl{
+			licenseChecker:  slashUnlicensedChecker{},
+			propertyService: props,
+		}
+		run := &PlaybookRun{ID: "run1"}
+
+		err := svc.validateRunCommand(run, "/{Zone} show")
+		require.ErrorIs(t, err, ErrSlashCommandVariable)
+		assert.Contains(t, err.Error(), "command name")
+		assert.Equal(t, 1, props.runReads)
+
+		require.NoError(t, svc.validateRunCommand(run, "/echo hi"))
+		assert.Equal(t, 1, props.runReads)
+	})
+
+	t.Run("licensed save uses the fields already on the run", func(t *testing.T) {
+		props := &slashPropertyStub{}
+		svc := &PlaybookRunServiceImpl{
+			licenseChecker:  allowAllLicenseChecker{},
+			propertyService: props,
+		}
+		run := &PlaybookRun{PropertyFields: []PropertyField{{
+			PropertyField: model.PropertyField{Name: "Zone", Type: model.PropertyFieldTypeText},
+		}}}
+		err := svc.validateRunCommand(run, "/{Zone} show")
+		require.ErrorIs(t, err, ErrSlashCommandVariable)
+		assert.Zero(t, props.runReads)
+	})
+
 	t.Run("unlicensed read is skipped when there is no brace", func(t *testing.T) {
 		props := &slashPropertyStub{}
 		svc := &PlaybookRunServiceImpl{

@@ -16,11 +16,10 @@ import (
 	"github.com/mattermost/mattermost-plugin-playbooks/server/app"
 )
 
-// maxJSONLength holds the limit we set for JSON data in postgres
-// Since JSON data type is unboounded, we need to set a limit
-// that we'll control manually.
-// Keep this equal to app.MaxChecklistJSONLength.
-const maxJSONLength = 256 * 1024 // 256KB
+// maxJSONLength holds the limit we set for JSON data in postgres.
+// Since the JSON type is unbounded, the limit is enforced in code.
+// It is app.MaxChecklistJSONLength so the two cannot drift.
+const maxJSONLength = app.MaxChecklistJSONLength
 
 const DeprecatedDatabaseDriverMysql = "mysql"
 

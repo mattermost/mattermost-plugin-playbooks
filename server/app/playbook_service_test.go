@@ -309,6 +309,64 @@ func TestPlaybookService_RenamePropertyField(t *testing.T) {
 		require.NoError(t, err)
 	})
 
+	t.Run("rewrites a field name that JSON encoding escapes", func(t *testing.T) {
+		service, mockStore, mockPropertyService, ctrl := newService(t)
+		defer ctrl.Finish()
+		escaped, err := json.Marshal([]app.Checklist{{
+			Title: "Checklist",
+			Items: []app.ChecklistItem{{Title: "Echo", Command: "/echo {R&D}"}},
+		}})
+		require.NoError(t, err)
+		require.NotContains(t, string(escaped), "R&D")
+		require.Contains(t, string(escaped), `\u0026`)
+
+		research := renamed
+		research.Name = "Research"
+		mockStore.EXPECT().GetChecklistsJSON(playbookID).Return(escaped, nil)
+		mockStore.EXPECT().UpdateChecklistsIfUnchanged(playbookID, escaped, gomock.Any()).DoAndReturn(
+			func(_ string, _, neu []byte) (bool, error) {
+				var lists []app.Checklist
+				require.NoError(t, json.Unmarshal(neu, &lists))
+				require.Equal(t, "/echo {Research}", lists[0].Items[0].Command)
+				return true, nil
+			},
+		)
+		mockPropertyService.EXPECT().UpdatePropertyField(playbookID, research).Return(&research, nil)
+		mockStore.EXPECT().BumpPlaybookUpdatedAt(playbookID).Return(nil)
+
+		got, err := service.RenamePropertyField(playbookID, "R&D", research)
+		require.NoError(t, err)
+		assert.Equal(t, "Research", got.Name)
+	})
+
+	t.Run("rewrites a name that matches only under case folding", func(t *testing.T) {
+		service, mockStore, mockPropertyService, ctrl := newService(t)
+		defer ctrl.Finish()
+		folded, err := json.Marshal([]app.Checklist{{
+			Title: "Checklist",
+			Items: []app.ChecklistItem{{Title: "Echo", Command: "/echo {\u017Fize}"}},
+		}})
+		require.NoError(t, err)
+		require.NotContains(t, strings.ToLower(string(folded)), "size")
+
+		length := renamed
+		length.Name = "Length"
+		mockStore.EXPECT().GetChecklistsJSON(playbookID).Return(folded, nil)
+		mockStore.EXPECT().UpdateChecklistsIfUnchanged(playbookID, folded, gomock.Any()).DoAndReturn(
+			func(_ string, _, neu []byte) (bool, error) {
+				var lists []app.Checklist
+				require.NoError(t, json.Unmarshal(neu, &lists))
+				require.Equal(t, "/echo {Length}", lists[0].Items[0].Command)
+				return true, nil
+			},
+		)
+		mockPropertyService.EXPECT().UpdatePropertyField(playbookID, length).Return(&length, nil)
+		mockStore.EXPECT().BumpPlaybookUpdatedAt(playbookID).Return(nil)
+
+		_, err = service.RenamePropertyField(playbookID, "Size", length)
+		require.NoError(t, err)
+	})
+
 	t.Run("matches the old name ignoring case", func(t *testing.T) {
 		service, mockStore, mockPropertyService, ctrl := newService(t)
 		defer ctrl.Finish()
@@ -342,7 +400,7 @@ func TestPlaybookService_RenamePropertyField(t *testing.T) {
 		assert.Equal(t, "Severity", got.Name)
 	})
 
-	t.Run("checklist json without the old name skips parsing and still renames", func(t *testing.T) {
+	t.Run("unparseable checklist json without the old name does not block the rename", func(t *testing.T) {
 		service, mockStore, mockPropertyService, ctrl := newService(t)
 		defer ctrl.Finish()
 		broken := []byte(`this is not json`)

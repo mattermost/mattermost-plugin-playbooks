@@ -803,9 +803,8 @@ func rewrittenChecklistsJSON(playbookID string, raw []byte, oldName, newName str
 	if len(raw) == 0 || string(raw) == "null" || oldName == "" {
 		return nil, false, nil
 	}
-	if !strings.Contains(strings.ToLower(string(raw)), strings.ToLower(oldName)) {
-		return nil, false, nil
-	}
+	// Always decode. A search of the raw text misses names JSON escaped (&, <, >)
+	// and names that match only under Unicode case folding.
 	var checklists []Checklist
 	if err := json.Unmarshal(raw, &checklists); err != nil {
 		logrus.WithError(err).WithFields(logrus.Fields{

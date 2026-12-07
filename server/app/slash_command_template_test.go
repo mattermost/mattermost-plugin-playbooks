@@ -60,6 +60,7 @@ func TestResolveSlashCommand(t *testing.T) {
 	}{
 		{name: "trigger only", command: "/echo", want: "/echo", identical: true},
 		{name: "several arguments", command: "/echo --zone={Zone} hi", values: zone, want: "/echo --zone=us-east hi"},
+		{name: "multibyte space after the trigger becomes an ordinary space", command: "/notify\u00A0{Zone}", values: zone, want: "/notify us-east"},
 		{name: "tabs newlines preserved", command: "/echo a\n\tb {Zone}", values: zone, want: "/echo a\n\tb us-east"},
 		{name: "leading and trailing whitespace trimmed when substituting", command: "  /echo {Zone}  ", values: zone, want: "/echo us-east"},
 		{name: "field name with spaces is one argument", command: "/echo { Field Name }", values: zone, want: "/echo east"},
@@ -206,6 +207,10 @@ func TestValidateChecklistItemCommand(t *testing.T) {
 	require.NoError(t, ValidateChecklistItemCommand("/x$y info", nil, names))
 	require.NoError(t, ValidateChecklistItemCommand("/echo {Zone}", nil, names))
 	require.NoError(t, ValidateChecklistItemCommand("/echo {Nope}", nil, names))
+
+	err = ValidateChecklistItemCommand("/{\u017Ftatus} list", nil, []string{"Status"})
+	require.ErrorIs(t, err, ErrSlashCommandVariable)
+	assert.Contains(t, err.Error(), "command name")
 }
 
 func TestResolveSlashCommandHidesLookupCause(t *testing.T) {

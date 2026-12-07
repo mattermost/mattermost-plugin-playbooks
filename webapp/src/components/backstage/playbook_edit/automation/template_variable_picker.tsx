@@ -138,9 +138,9 @@ export const useTemplateVariablePicker = ({
         let before: string;
         let after: string;
         if (trigger.isInsert) {
-            // Insert-button mode — no `{` was typed, insert at trigger.pos
+            // Insert-button mode — no `{` was typed. Drop text typed to filter the list.
             before = input.slice(0, trigger.pos);
-            after = input.slice(trigger.pos);
+            after = input.slice(trigger.pos + query.length);
         } else {
             // Keyboard mode — replace from the `{` through the partial query
             before = input.slice(0, trigger.pos);
@@ -181,10 +181,7 @@ export const useTemplateVariablePicker = ({
 
         // Detect or dismiss the trigger on every keystroke
         if (trigger?.isInsert) {
-            // Update filterStart on the first character typed so subsequent chars filter correctly.
-            if (trigger.filterStart === trigger.pos) {
-                setTrigger({...trigger, filterStart: cursor - 1});
-            }
+            // filterStart stays at the insertion point, so the query is every character typed since.
             return;
         }
         if (!keyboardTrigger) {

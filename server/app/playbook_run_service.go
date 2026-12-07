@@ -3014,7 +3014,7 @@ func (s *PlaybookRunServiceImpl) SetCommandToChecklistItem(playbookRunID, userID
 	if !IsValidChecklistItemIndex(playbookRunToModify.Checklists, checklistNumber, itemNumber) {
 		return errors.New("invalid checklist item indices")
 	}
-	if err := validateRunCommand(playbookRunToModify, newCommand); err != nil {
+	if err := s.validateRunCommand(playbookRunToModify, newCommand); err != nil {
 		return err
 	}
 
@@ -3284,7 +3284,7 @@ func (s *PlaybookRunServiceImpl) AddChecklist(playbookRunID, userID string, chec
 			auditRec.AddErrorDesc(err.Error())
 			return err
 		}
-		if err := validateRunCommand(playbookRunToModify, item.Command); err != nil {
+		if err := s.validateRunCommand(playbookRunToModify, item.Command); err != nil {
 			auditRec.AddErrorDesc(err.Error())
 			return err
 		}
@@ -3487,7 +3487,7 @@ func (s *PlaybookRunServiceImpl) AddChecklistItem(playbookRunID, userID string, 
 		auditRec.AddErrorDesc(err.Error())
 		return err
 	}
-	if err := validateRunCommand(playbookRunToModify, checklistItem.Command); err != nil {
+	if err := s.validateRunCommand(playbookRunToModify, checklistItem.Command); err != nil {
 		auditRec.AddErrorDesc(err.Error())
 		return err
 	}
@@ -3829,7 +3829,7 @@ func (s *PlaybookRunServiceImpl) EditChecklistItem(playbookRunID, userID string,
 	item := playbookRunToModify.Checklists[checklistNumber].Items[itemNumber]
 	model.AddEventParameterToAuditRec(auditRec, "currentTitle", item.Title)
 	model.AddEventParameterToAuditRec(auditRec, "currentCommand", item.Command)
-	if err := validateRunCommand(playbookRunToModify, newCommand); err != nil {
+	if err := s.validateRunCommand(playbookRunToModify, newCommand); err != nil {
 		return err
 	}
 

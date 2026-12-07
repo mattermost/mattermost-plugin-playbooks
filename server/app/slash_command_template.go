@@ -259,7 +259,14 @@ func assembleSlashCommand(trigger string, pieces []slashPiece) (string, int, str
 	out.WriteString(trigger)
 	var totalRunes int
 	for i, arg := range args {
-		out.WriteString(seps[i])
+		sep := seps[i]
+		if i == 0 {
+			// Mattermost splits the trigger with IndexFunc(unicode.IsSpace) but then
+			// skips only one byte. A multibyte space would leave invalid UTF-8 in the
+			// argument text, so a substituted command uses an ordinary space there.
+			sep = normalizeMultibyteTriggerSeparator(sep)
+		}
+		out.WriteString(sep)
 		for _, part := range arg {
 			if part.variable == nil {
 				out.WriteString(part.text)
@@ -370,6 +377,14 @@ func splitKeepingSpaces(s string) []spacePart {
 	return parts
 }
 
+func normalizeMultibyteTriggerSeparator(sep string) string {
+	r, size := utf8.DecodeRuneInString(sep)
+	if size > 1 && unicode.IsSpace(r) {
+		return " " + sep[size:]
+	}
+	return sep
+}
+
 func indexOfFirstSpace(s string) int {
 	for i, r := range s {
 		if unicode.IsSpace(r) {
@@ -431,10 +446,6 @@ func ValidateChecklistItemCommand(newCommand string, existingCommands map[string
 	if _, ok := existingCommands[newCommand]; ok {
 		return nil
 	}
-	known := make(map[string]struct{}, len(knownNames))
-	for _, name := range knownNames {
-		known[strings.ToLower(strings.TrimSpace(name))] = struct{}{}
-	}
 	trimmed := strings.TrimSpace(newCommand)
 	triggerEnd := indexOfFirstSpace(trimmed)
 	for i := 0; i < len(trimmed); {
@@ -442,7 +453,7 @@ func ValidateChecklistItemCommand(newCommand string, existingCommands map[string
 		if rest[0] == '{' {
 			if m := slashBracePattern.FindString(rest); m != "" {
 				name := strings.TrimSpace(m[1 : len(m)-1])
-				if _, ok := known[strings.ToLower(name)]; ok {
+				if slashCommandNameKnown(name, knownNames) {
 					if i < triggerEnd {
 						return slashCommandVariableErrorf("variables are not allowed in the command name: {%s}", name)
 					}
@@ -462,11 +473,15 @@ func ValidateChecklistItemCommand(newCommand string, existingCommands map[string
 	return nil
 }
 
-func validateRunCommand(run *PlaybookRun, command string) error {
-	if run == nil {
-		return nil
+// slashCommandNameKnown reports whether name matches a known token the way runtime lookup does,
+// including Unicode case folding. strings.ToLower does not.
+func slashCommandNameKnown(name string, knownNames []string) bool {
+	for _, known := range knownNames {
+		if strings.EqualFold(strings.TrimSpace(known), name) {
+			return true
+		}
 	}
-	return ValidateChecklistItemCommand(command, ChecklistCommandSet(run.Checklists), SlashCommandKnownNames(run.PropertyFields))
+	return false
 }
 
 func rewriteChecklistCommands(checklists []Checklist, oldName, newName string) bool {
