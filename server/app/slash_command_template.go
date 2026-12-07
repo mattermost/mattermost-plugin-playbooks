@@ -276,6 +276,9 @@ func assembleSlashCommand(trigger string, pieces []slashPiece) (string, int, str
 		startsLine := false
 		if startsArg {
 			startsLine = strings.ContainsAny(pendingSep.String(), "\n\r")
+		} else if argTextIsOnlyQuotes(current) {
+			// /cmd "{Zone}" still starts an argument once a quote-aware parser strips the quotes.
+			startsArg = true
 		}
 		current = append(current, slashArgPiece{
 			variable:   piece,
@@ -347,6 +350,23 @@ func validateSlashVariable(piece *slashPiece, startsArg, startsLine bool) (strin
 	return joined, nil
 }
 
+func argTextIsOnlyQuotes(parts []slashArgPiece) bool {
+	if len(parts) == 0 {
+		return false
+	}
+	for _, part := range parts {
+		if part.variable != nil || part.text == "" {
+			return false
+		}
+		for _, r := range part.text {
+			if r != '"' && r != '\'' {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 func slashElementAllowed(element string, trustedMention bool) bool {
 	if element == "" {
 		return false
@@ -358,12 +378,31 @@ func slashElementAllowed(element string, trustedMention bool) bool {
 			return false
 		}
 	}
+	first := true
 	for _, r := range body {
-		if isBlankLetter(r) {
+		if first && unicode.IsMark(r) {
+			return false
+		}
+		first = false
+		if isBlankLetter(r) || isDefaultIgnorable(r) {
 			return false
 		}
 	}
 	return slashElementPattern.MatchString(body)
+}
+
+func isDefaultIgnorable(r rune) bool {
+	switch r {
+	case '\u034F', '\u115F', '\u1160', '\u17B4', '\u17B5', '\u180E':
+		return true
+	}
+	if r >= '\u180B' && r <= '\u180F' {
+		return true
+	}
+	if r >= '\uFE00' && r <= '\uFE0F' {
+		return true
+	}
+	return r >= '\U000E0100' && r <= '\U000E01EF'
 }
 
 func isBlankLetter(r rune) bool {

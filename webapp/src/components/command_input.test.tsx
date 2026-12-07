@@ -95,6 +95,18 @@ describe('CommandInput variables', () => {
         expect(setCommand).toHaveBeenLastCalledWith('/echo {OWNER}');
     });
 
+    it('closes the insert list when an edit is outside the filter', () => {
+        const {setCommand, input, list, openList} = renderCommandInput({command: '/echo OWN', fieldNames: ['Zone']});
+        openList('/echo '.length);
+
+        fireEvent.change(input, {target: {value: '/echo OWNE', selectionStart: '/echo OWNE'.length}});
+        fireEvent.keyDown(input, {key: 'Enter'});
+
+        expect(list.hidden).toBe(true);
+        expect(setCommand).toHaveBeenLastCalledWith('/echo OWNE');
+        expect(input.value).toBe('/echo OWNE');
+    });
+
     it('supports keyboard navigation and selection', () => {
         const {setCommand, input, openList} = renderCommandInput({command: '/page '});
         openList(6);

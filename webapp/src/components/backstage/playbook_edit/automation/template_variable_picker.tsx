@@ -177,13 +177,23 @@ export const useTemplateVariablePicker = ({
 
     // Call after every value change, with the new value and cursor position. Does not call onChange.
     const handleValueChange = useCallback((val: string, cursor: number) => {
-        cursorPosRef.current = cursor;
-
         // Detect or dismiss the trigger on every keystroke
         if (trigger?.isInsert) {
-            // filterStart stays at the insertion point, so the query is every character typed since.
+            const oldCursor = cursorPosRef.current;
+            const prefix = input.slice(0, trigger.pos);
+            const suffix = input.slice(oldCursor);
+            const contiguous = val.startsWith(prefix) &&
+                cursor >= trigger.pos &&
+                val.slice(cursor) === suffix;
+            cursorPosRef.current = cursor;
+
+            // An edit outside the filter would be deleted on accept. Close instead.
+            if (!contiguous) {
+                closeSuggestions();
+            }
             return;
         }
+        cursorPosRef.current = cursor;
         if (!keyboardTrigger) {
             return;
         }
@@ -196,7 +206,7 @@ export const useTemplateVariablePicker = ({
         } else {
             setTrigger({pos, isInsert: false, filterStart: pos + 1, leading: ''});
         }
-    }, [trigger, findTrigger, keyboardTrigger]);
+    }, [trigger, input, closeSuggestions, findTrigger, keyboardTrigger]);
 
     // Returns true when the key was consumed by the suggestion list.
     const handleKeyDown = useCallback((e: React.KeyboardEvent | KeyboardEvent): boolean => {

@@ -33,6 +33,7 @@ import (
 const checklistItemDescriptionCharLimit = 4000
 const propertyValueMaxDisplayLength = 50
 const MaxRunNameLength = 1024
+const maxAuditCommandRunes = 1024
 
 const (
 	// PlaybookRunCreatedWSEvent is for playbook run creation.
@@ -3121,11 +3122,23 @@ func (s *PlaybookRunServiceImpl) SetDueDate(playbookRunID, userID string, duedat
 	return nil
 }
 
+func capAuditCommand(command string) string {
+	if utf8.RuneCountInString(command) <= maxAuditCommandRunes {
+		return command
+	}
+	return string([]rune(command)[:maxAuditCommandRunes])
+}
+
 // RunChecklistItemSlashCommand executes the slash command associated with the specified checklist
 // item.
-func (s *PlaybookRunServiceImpl) RunChecklistItemSlashCommand(playbookRunID, userID string, checklistNumber, itemNumber int) (RunSlashCommandResult, error) {
+func (s *PlaybookRunServiceImpl) RunChecklistItemSlashCommand(playbookRunID, userID string, checklistNumber, itemNumber int) (result RunSlashCommandResult, retErr error) {
 	auditRec := plugin.MakeAuditRecord("runChecklistItemSlashCommand", model.AuditStatusFail)
-	defer s.api.LogAuditRec(auditRec)
+	defer func() {
+		if retErr != nil {
+			auditRec.AddErrorDesc(retErr.Error())
+		}
+		s.api.LogAuditRec(auditRec)
+	}()
 	model.AddEventParameterToAuditRec(auditRec, "userID", userID)
 	model.AddEventParameterToAuditRec(auditRec, "playbookRunID", playbookRunID)
 	model.AddEventParameterToAuditRec(auditRec, "checklistNumber", checklistNumber)
@@ -3148,7 +3161,7 @@ func (s *PlaybookRunServiceImpl) RunChecklistItemSlashCommand(playbookRunID, use
 	if strings.TrimSpace(itemToRun.Command) == "" {
 		return RunSlashCommandResult{}, errors.New("no slash command associated with this checklist item")
 	}
-	model.AddEventParameterToAuditRec(auditRec, "commandTemplate", itemToRun.Command)
+	model.AddEventParameterToAuditRec(auditRec, "commandTemplate", capAuditCommand(itemToRun.Command))
 
 	command, err := s.resolveSlashCommandForRun(itemToRun.Command, playbookRun)
 	if err != nil {
@@ -3175,7 +3188,7 @@ func (s *PlaybookRunServiceImpl) RunChecklistItemSlashCommand(playbookRunID, use
 		return RunSlashCommandResult{}, errors.Wrap(err, "failed to run slash command")
 	}
 	auditRec.Success()
-	model.AddEventParameterToAuditRec(auditRec, "resolvedCommand", command)
+	model.AddEventParameterToAuditRec(auditRec, "resolvedCommand", capAuditCommand(command))
 
 	// Fetch the playbook run again, in case the slash command actually changed the run
 	// (e.g. `/playbook owner`).

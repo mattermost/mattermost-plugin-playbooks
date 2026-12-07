@@ -1,7 +1,7 @@
 // Copyright (c) 2020-present Mattermost, Inc. All Rights Reserved.
 // See LICENSE.txt for license information.
 
-import React, {useRef, useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {useIntl} from 'react-intl';
 
 import styled, {css} from 'styled-components';
@@ -48,6 +48,22 @@ const Command = (props: CommandProps) => {
 
     const [playbookRun] = useRun(String(props.playbookRunId));
     const [commandOpen, setCommandOpen] = useState(false);
+    const [inputKey, setInputKey] = useState(0);
+
+    // Adopt a renamed command while the popover is closed. An open edit is left alone.
+    useEffect(() => {
+        if (!commandOpen) {
+            setCommand(props.command);
+        }
+    }, [commandOpen, props.command]);
+
+    const updateCommandOpen = (open: boolean) => {
+        if (open) {
+            setCommand(props.command);
+            setInputKey((key) => key + 1);
+        }
+        setCommandOpen(open);
+    };
 
     // Setting running to true triggers the timeout by setting the delay to RunningTimeout
     useTimeout(() => setRunning(false), running ? RunningTimeout : null);
@@ -57,7 +73,7 @@ const Command = (props: CommandProps) => {
             $isDisabled={props.disabled}
             onClick={() => {
                 if (!props.disabled) {
-                    setCommandOpen((open) => !open);
+                    updateCommandOpen(!commandOpen);
                 }
             }}
         >
@@ -96,7 +112,7 @@ const Command = (props: CommandProps) => {
         <CommandText
             onClick={() => {
                 if (!props.disabled) {
-                    setCommandOpen((open) => !open);
+                    updateCommandOpen(!commandOpen);
                 }
             }}
             $isDisabled={props.disabled}
@@ -153,12 +169,13 @@ const Command = (props: CommandProps) => {
     return (
         <Dropdown
             isOpen={commandOpen}
-            onOpenChange={setCommandOpen}
+            onOpenChange={updateCommandOpen}
             target={commandButton}
         >
             <FormContainer>
                 <CommandInputContainer>
                     <CommandInput
+                        key={inputKey}
                         command={command === '' ? '/' : command}
                         setCommand={setCommand}
                         autocompleteOnBottom={true}
@@ -166,9 +183,9 @@ const Command = (props: CommandProps) => {
                     />
                 </CommandInputContainer>
                 <CancelSaveButtons
-                    onCancel={() => setCommandOpen(false)}
+                    onCancel={() => updateCommandOpen(false)}
                     onSave={() => {
-                        setCommandOpen(false);
+                        updateCommandOpen(false);
                         props.onChangeCommand(command);
                     }}
                 />

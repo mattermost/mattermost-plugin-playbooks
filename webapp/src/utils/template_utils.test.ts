@@ -184,6 +184,11 @@ describe('template_utils', () => {
         it('matches the name ignoring case and surrounding spaces', () => {
             expect(replaceFieldInTemplate('/echo { zone }', 'Zone', 'Severity')).toBe('/echo {Severity}');
         });
+
+        it('matches unicode case folding and the padding the server trims', () => {
+            expect(replaceFieldInTemplate('/echo {\u017Fize}', 'Size', 'Length')).toBe('/echo {Length}');
+            expect(replaceFieldInTemplate('/echo {Zone\u00A0}', 'Zone', 'Region')).toBe('/echo {Region}');
+        });
     });
 
     describe('slash command hints', () => {

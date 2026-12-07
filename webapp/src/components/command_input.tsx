@@ -182,6 +182,7 @@ const CommandInput = (props: CommandInputProps) => {
                                 if (e.target) {
                                     const input = e.target as HTMLInputElement;
                                     setCommand(input.value);
+                                    setCommandProp(input.value);
                                 }
                             }
                         }}
@@ -189,6 +190,7 @@ const CommandInput = (props: CommandInputProps) => {
                             if (e.target) {
                                 const input = e.target as HTMLInputElement;
                                 setCommand(input.value);
+                                setCommandProp(input.value);
                                 picker.handleValueChange(input.value, input.selectionStart ?? input.value.length);
                             }
                         }}

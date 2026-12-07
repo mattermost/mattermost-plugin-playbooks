@@ -5,7 +5,9 @@ package app
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/mattermost/mattermost/server/public/model"
 	"github.com/mattermost/mattermost/server/public/plugin/plugintest"
@@ -238,4 +240,12 @@ func TestResolveSlashCommandForRun(t *testing.T) {
 		assert.Equal(t, "/echo prod", got)
 		assert.Zero(t, props.runReads)
 	})
+}
+
+func TestCapAuditCommand(t *testing.T) {
+	assert.Equal(t, "/echo hi", capAuditCommand("/echo hi"))
+	long := strings.Repeat("é", maxAuditCommandRunes+8)
+	got := capAuditCommand(long)
+	assert.Equal(t, maxAuditCommandRunes, utf8.RuneCountInString(got))
+	assert.Equal(t, strings.Repeat("é", maxAuditCommandRunes), got)
 }

@@ -159,8 +159,9 @@ export function replaceFieldInTemplate(template: string, oldName: string, newNam
     }
     const escaped = oldName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+    // u folds case the way the server does, and [\s\p{Z}] is the server's padding.
     // A function replacement keeps $& and $$ in the new name as literal text.
-    return template.replace(new RegExp(`\\{\\s*${escaped}\\s*\\}`, 'gi'), () => `{${newName}}`);
+    return template.replace(new RegExp(`\\{[\\s\\p{Z}]*${escaped}[\\s\\p{Z}]*\\}`, 'giu'), () => `{${newName}}`);
 }
 
 export type BuildTemplatePreviewOptions = {
