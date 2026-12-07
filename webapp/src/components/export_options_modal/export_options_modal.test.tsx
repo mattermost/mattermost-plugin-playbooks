@@ -24,6 +24,21 @@ jest.mock('src/components/widgets/generic_modal', () => {
     };
 });
 
+const mockFetchReportTemplates = jest.fn();
+jest.mock('src/client', () => ({
+    fetchReportTemplates: () => mockFetchReportTemplates(),
+    reportSectionParam: (key: string) => ({
+        executiveSummary: 'summary',
+        timeline: 'timeline',
+        statusUpdates: 'updates',
+        checklists: 'tasks',
+        retrospective: 'retro',
+        transcript: 'transcript',
+        timing: 'timing',
+        integrity: 'integrity',
+    } as Record<string, string>)[key],
+}));
+
 jest.mock('react-redux', () => ({
     ...jest.requireActual('react-redux'),
     useSelector: () => 'Europe/Berlin',
@@ -68,12 +83,13 @@ const render = (overrides: RenderOverrides = {}) => {
 describe('ExportOptionsModal', () => {
     beforeEach(() => {
         capturedHandleConfirm = undefined;
+        mockFetchReportTemplates.mockResolvedValue([]);
     });
 
-    it('renders 6 toggles, all checked by default', () => {
+    it('renders 8 toggles, all checked by default', () => {
         const {tree} = render();
         const checkboxes = findCheckboxes(tree.root);
-        expect(checkboxes).toHaveLength(6);
+        expect(checkboxes).toHaveLength(8);
         expect(checkboxes.every((c) => c.props.checked)).toBe(true);
     });
 
@@ -118,7 +134,7 @@ describe('ExportOptionsModal', () => {
             capturedHandleConfirm?.();
         });
 
-        expect(onConfirm).toHaveBeenCalledWith(expect.any(Object), 'pdf', {transcriptMode: 'threaded', timeZone: 'UTC'});
+        expect(onConfirm).toHaveBeenCalledWith(expect.any(Object), 'pdf', {transcriptMode: 'threaded', timeZone: 'UTC', template: ''});
     });
 
     it('hides channel-export hint when unavailable', () => {
@@ -157,7 +173,7 @@ describe('ExportOptionsModal', () => {
             capturedHandleConfirm?.();
         });
 
-        expect(onConfirm).toHaveBeenCalledWith(expect.any(Object), 'pdf', {transcriptMode: 'threaded', timeZone: ''});
+        expect(onConfirm).toHaveBeenCalledWith(expect.any(Object), 'pdf', {transcriptMode: 'threaded', timeZone: '', template: ''});
     });
 
     it('onConfirm receives the html format when HTML is selected', () => {
@@ -170,7 +186,7 @@ describe('ExportOptionsModal', () => {
             capturedHandleConfirm?.();
         });
 
-        expect(onConfirm).toHaveBeenCalledWith(expect.any(Object), 'html', {transcriptMode: 'threaded', timeZone: ''});
+        expect(onConfirm).toHaveBeenCalledWith(expect.any(Object), 'html', {transcriptMode: 'threaded', timeZone: '', template: ''});
     });
 
     it('onConfirm receives the md format when Markdown is selected', () => {
@@ -185,7 +201,7 @@ describe('ExportOptionsModal', () => {
             capturedHandleConfirm?.();
         });
 
-        expect(onConfirm).toHaveBeenCalledWith(expect.any(Object), 'md', {transcriptMode: 'threaded', timeZone: ''});
+        expect(onConfirm).toHaveBeenCalledWith(expect.any(Object), 'md', {transcriptMode: 'threaded', timeZone: '', template: ''});
     });
 
     it('disables confirm while the export runs', async () => {
@@ -244,5 +260,36 @@ describe('ExportOptionsModal', () => {
             capturedHandleConfirm?.();
         });
         expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({retrospective: false}), 'pdf', expect.any(Object));
+    });
+
+    it('hides the template picker without templates', async () => {
+        const {tree} = render();
+        await act(async () => {
+            await Promise.resolve();
+        });
+        expect(tree.root.findAllByProps({'data-testid': 'template-field'})).toHaveLength(0);
+    });
+
+    it('picks the default template and only offers its sections', async () => {
+        mockFetchReportTemplates.mockResolvedValue([
+            {id: 'board', name: 'Board report', default: true, sections: ['summary', 'updates', 'timing', 'coverage']},
+            {id: 'full', name: 'Full', default: false, sections: ['summary', 'updates', 'timeline', 'tasks', 'timing', 'integrity', 'transcript', 'coverage']},
+        ]);
+        const {tree, onConfirm} = render();
+        await act(async () => {
+            await Promise.resolve();
+        });
+
+        expect(tree.root.findAllByProps({'data-testid': 'template-standard'})).toHaveLength(0);
+        const toggles = tree.root.findAll((n) => typeof n.type === 'string' && String(n.props['data-testid'] ?? '').startsWith('section-toggle-'));
+        expect(toggles.map((n) => n.props['data-testid'])).toEqual(['section-toggle-executiveSummary', 'section-toggle-statusUpdates', 'section-toggle-timing']);
+
+        act(() => {
+            tree.root.findByProps({'data-testid': 'template-full'}).findByType('input').props.onChange();
+        });
+        act(() => {
+            capturedHandleConfirm?.();
+        });
+        expect(onConfirm).toHaveBeenCalledWith(expect.any(Object), 'pdf', expect.objectContaining({template: 'full'}));
     });
 });

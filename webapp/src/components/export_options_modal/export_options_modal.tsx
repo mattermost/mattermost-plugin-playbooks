@@ -1,15 +1,17 @@
 // Copyright (c) 2020-present Mattermost, Inc. All Rights Reserved.
 // See LICENSE.txt for license information.
 
-import React, {useState} from 'react';
+import React, {useEffect, useState} from 'react';
 import styled from 'styled-components';
 import {FormattedMessage, useIntl} from 'react-intl';
 import {useSelector} from 'react-redux';
 import {getCurrentTimezone} from 'mattermost-redux/selectors/entities/timezone';
 
+import {fetchReportTemplates, reportSectionParam} from 'src/client';
 import type {
     ReportFormat,
     ReportSections,
+    ReportTemplate,
     RunReportOptions,
     TranscriptMode,
 } from 'src/client';
@@ -43,6 +45,8 @@ const DEFAULT_SECTIONS: ReportSections = {
     checklists: true,
     retrospective: true,
     transcript: true,
+    timing: true,
+    integrity: true,
 };
 
 const ExportOptionsModal = ({onConfirm, onCancel, channelExportAvailable = false, retrospectiveEnabled = true}: ExportOptionsModalProps) => {
@@ -54,6 +58,26 @@ const ExportOptionsModal = ({onConfirm, onCancel, channelExportAvailable = false
     // An empty time zone means the user's own, which the server uses by default.
     const [timeZone, setTimeZone] = useState('');
     const [exporting, setExporting] = useState(false);
+    const [templates, setTemplates] = useState<ReportTemplate[]>([]);
+    const [templateId, setTemplateId] = useState('');
+
+    useEffect(() => {
+        let cancelled = false;
+        fetchReportTemplates().then((list) => {
+            if (cancelled || !list?.length) {
+                return;
+            }
+            setTemplates(list);
+            setTemplateId(list.find((t) => t.default)?.id ?? '');
+        }).catch(() => {
+            // Without templates the report uses the standard layout.
+        });
+        return () => {
+            cancelled = true;
+        };
+    }, []);
+    const template = templates.find((t) => t.id === templateId);
+    const hasDefaultTemplate = templates.some((t) => t.default);
 
     const userTimeZone = useSelector(getCurrentTimezone);
 
@@ -68,7 +92,7 @@ const ExportOptionsModal = ({onConfirm, onCancel, channelExportAvailable = false
     const confirm = async () => {
         setExporting(true);
         try {
-            await onConfirm({...sections, retrospective: retrospectiveEnabled && sections.retrospective}, format, {transcriptMode, timeZone});
+            await onConfirm({...sections, retrospective: retrospectiveEnabled && sections.retrospective}, format, {transcriptMode, timeZone, template: templateId});
         } finally {
             setExporting(false);
         }
@@ -80,9 +104,14 @@ const ExportOptionsModal = ({onConfirm, onCancel, channelExportAvailable = false
         {key: 'timeline', label: formatMessage({defaultMessage: 'Timeline'})},
         {key: 'retrospective', label: formatMessage({defaultMessage: 'Retrospective'})},
         {key: 'checklists', label: formatMessage({defaultMessage: 'Task outline'})},
+        {key: 'timing', label: formatMessage({defaultMessage: 'Timing'})},
+        {key: 'integrity', label: formatMessage({defaultMessage: 'Timeline integrity'})},
         {key: 'transcript', label: formatMessage({defaultMessage: 'Complete chat history'})},
     ];
-    const rows = allRows.filter((row) => row.key !== 'retrospective' || retrospectiveEnabled);
+    const rows = allRows.filter((row) => (
+        (row.key !== 'retrospective' || retrospectiveEnabled) &&
+        (row.locked || !template || template.sections.includes(reportSectionParam(row.key)))
+    ));
 
     const toggle = (key: keyof ReportSections) => {
         setSections((prev) => ({...prev, [key]: !prev[key]}));
@@ -139,6 +168,42 @@ const ExportOptionsModal = ({onConfirm, onCancel, channelExportAvailable = false
                         <FormattedMessage defaultMessage='Choose "Save as PDF" in the print dialog that opens.'/>
                     </FormatHint>
                 )}
+                {templates.length > 0 && (
+                    <OptionGroup
+                        data-testid='template-field'
+                        role='radiogroup'
+                        aria-labelledby='export-template-label'
+                    >
+                        <OptionGroupLabel id='export-template-label'>
+                            <FormattedMessage defaultMessage='Template'/>
+                        </OptionGroupLabel>
+                        {!hasDefaultTemplate && (
+                            <OptionRadio data-testid='template-standard'>
+                                <input
+                                    type='radio'
+                                    name='export-template'
+                                    checked={templateId === ''}
+                                    onChange={() => setTemplateId('')}
+                                />
+                                <FormattedMessage defaultMessage='Standard'/>
+                            </OptionRadio>
+                        )}
+                        {templates.map((t) => (
+                            <OptionRadio
+                                key={t.id}
+                                data-testid={`template-${t.id}`}
+                            >
+                                <input
+                                    type='radio'
+                                    name='export-template'
+                                    checked={templateId === t.id}
+                                    onChange={() => setTemplateId(t.id)}
+                                />
+                                {t.name}
+                            </OptionRadio>
+                        ))}
+                    </OptionGroup>
+                )}
                 <Description>
                     <FormattedMessage defaultMessage="Select what you'd like the export to include:"/>
                 </Description>
@@ -159,7 +224,7 @@ const ExportOptionsModal = ({onConfirm, onCancel, channelExportAvailable = false
                         </ToggleLabel>
                     ))}
                 </Toggles>
-                {sections.transcript && (
+                {sections.transcript && (!template || template.sections.includes('transcript')) && (
                     <TranscriptModeBox data-testid='transcript-mode-box'>
                         <TranscriptModeLabel>
                             <FormattedMessage defaultMessage='Transcript layout'/>
@@ -196,15 +261,15 @@ const ExportOptionsModal = ({onConfirm, onCancel, channelExportAvailable = false
                         </TranscriptModeRadio>
                     </TranscriptModeBox>
                 )}
-                <TimeZoneField
+                <OptionGroup
                     data-testid='time-zone-field'
                     role='radiogroup'
                     aria-labelledby='export-time-zone-label'
                 >
-                    <TimeZoneLabel id='export-time-zone-label'>
+                    <OptionGroupLabel id='export-time-zone-label'>
                         <FormattedMessage defaultMessage='Time zone'/>
-                    </TimeZoneLabel>
-                    <TimeZoneRadio data-testid='time-zone-user'>
+                    </OptionGroupLabel>
+                    <OptionRadio data-testid='time-zone-user'>
                         <input
                             type='radio'
                             name='export-time-zone'
@@ -215,8 +280,8 @@ const ExportOptionsModal = ({onConfirm, onCancel, channelExportAvailable = false
                             defaultMessage='Your time zone ({timeZone})'
                             values={{timeZone: userTimeZone.replaceAll('_', ' ')}}
                         />
-                    </TimeZoneRadio>
-                    <TimeZoneRadio data-testid='time-zone-utc'>
+                    </OptionRadio>
+                    <OptionRadio data-testid='time-zone-utc'>
                         <input
                             type='radio'
                             name='export-time-zone'
@@ -224,8 +289,8 @@ const ExportOptionsModal = ({onConfirm, onCancel, channelExportAvailable = false
                             onChange={() => setTimeZone('UTC')}
                         />
                         <FormattedMessage defaultMessage='UTC'/>
-                    </TimeZoneRadio>
-                </TimeZoneField>
+                    </OptionRadio>
+                </OptionGroup>
                 {channelExportAvailable && (
                     <ChannelExportHint data-testid='channel-export-hint'>
                         <FormattedMessage defaultMessage="Need a CSV transcript? Use channel-export's /export slash command in this run's channel."/>
@@ -275,7 +340,7 @@ const ToggleLabel = styled.label<{locked?: boolean}>`
     }
 `;
 
-const TimeZoneField = styled.div`
+const OptionGroup = styled.div`
     display: flex;
     flex-direction: column;
     gap: 8px;
@@ -283,14 +348,14 @@ const TimeZoneField = styled.div`
     border-top: 1px solid rgba(var(--center-channel-color-rgb), 0.16);
 `;
 
-const TimeZoneLabel = styled.span`
+const OptionGroupLabel = styled.span`
     color: var(--center-channel-color);
     font-size: 14px;
     font-weight: 600;
     line-height: 20px;
 `;
 
-const TimeZoneRadio = styled.label`
+const OptionRadio = styled.label`
     display: flex;
     align-items: center;
     gap: 10px;

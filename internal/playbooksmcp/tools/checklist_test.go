@@ -63,6 +63,9 @@ type fakeAPIClient struct {
 	putMapResultSet bool
 
 	deleteEndpoint string
+
+	text      string
+	templates []reportTemplate
 }
 
 func (f *fakeAPIClient) Get(_ context.Context, endpoint string, params url.Values, result any) error {
@@ -95,6 +98,8 @@ func (f *fakeAPIClient) Get(_ context.Context, endpoint string, params url.Value
 		f.listCalls = append(f.listCalls, cloneValues(params))
 	case *listPlaybooksResponse:
 		*v = f.listPlaybooks
+	case *[]reportTemplate:
+		*v = f.templates
 	case *[]map[string]any:
 		if f.getMapListResultSet && f.getMapListResult == nil {
 			*v = nil
@@ -192,6 +197,17 @@ func (f *fakeAPIClient) GetCurrentUserID(context.Context) (string, error) {
 		return f.currentUserID, nil
 	}
 	return "abcdefghijklmnopqrstuvwxy0", nil
+}
+
+func (f *fakeAPIClient) GetText(_ context.Context, endpoint string, params url.Values) (string, error) {
+	f.getEndpoint = endpoint
+	f.getParams = params
+	f.getEndpoints = append(f.getEndpoints, endpoint)
+	return f.text, f.getErr
+}
+
+func (f *fakeAPIClient) GetSiteURL() string {
+	return "https://mattermost.example.com"
 }
 
 func (f *fakeAPIClient) GetPlaybookURL(playbookID string) string {

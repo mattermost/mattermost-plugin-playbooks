@@ -43,12 +43,35 @@ _No retrospective._
 - ~~Check certificates~~
   *(Assigned to Unknown user · Skipped by Unknown user on November 14, 2023, 10:19 PM UTC)*
 
+## Timing
+
+_Timing could not be measured for this run._
+
+## Timeline integrity
+
+**Verification failed: an event was changed after it was recorded.**
+
+- **Verified**: November 15, 2023, 1:13 AM UTC
+- **Verified events**: 1
+- **Events recorded before integrity checks**: 2
+- **Events removed from the timeline**: 0
+- **Recorded chain heads**: 0 checked, 0 mismatched
+- **Chain head**: \#1 · 1a2b3c
+
+_Each timeline event is hashed together with the one before it, and the chain head is written to the server audit log at every status update, when the run finishes and when the retrospective is published. The SHA-256 of this file is written to the audit log when it is exported, so a copy can be checked against the server._
+
 ## Chat history
 
 > **Dana Display** · November 14, 2023, 10:15 PM UTC
 > Seeing 500s from SSO.
 > ↳ **Unknown user** · November 14, 2023, 10:16 PM UTC
 >   Confirmed.
+
+## What this report covers
+
+- **Included**: Executive summary, Status updates, Timeline, Retrospective, Task outline, Timing, Timeline integrity, Chat history
+
+_Nothing else was left out._
 
 ---
 
