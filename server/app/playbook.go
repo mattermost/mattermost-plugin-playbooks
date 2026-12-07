@@ -548,6 +548,18 @@ type PlaybookService interface {
 	// Returns true if the row was updated, false if a concurrent edit changed the value first.
 	UpdateChannelNameTemplateIfUnchanged(playbookID, oldTemplate, newTemplate string) (bool, error)
 
+	// GetChecklistsJSON returns the playbook's ChecklistsJSON text exactly as stored.
+	GetChecklistsJSON(playbookID string) ([]byte, error)
+
+	// UpdateChecklistsIfUnchanged updates checklist JSON only when the stored text still equals oldChecklistsJSON.
+	// Returns false when a concurrent edit won or the playbook is gone. oldChecklistsJSON must be the bytes from GetChecklistsJSON.
+	UpdateChecklistsIfUnchanged(playbookID string, oldChecklistsJSON, newChecklistsJSON []byte) (bool, error)
+
+	// RenamePropertyField updates a property field. When the name changes, {oldName} in checklist
+	// slash commands is rewritten with a compare-and-set. A lost compare-and-set skips the rewrite
+	// and the rename still proceeds. A failed rename reverts a rewrite that landed.
+	RenamePropertyField(playbookID, oldName string, propertyField PropertyField) (*PropertyField, error)
+
 	// UpdateRunNumberPrefix updates only the run number prefix for a playbook.
 	UpdateRunNumberPrefix(playbookID, prefix, userID string) error
 
@@ -649,6 +661,12 @@ type PlaybookStore interface {
 	// UpdateChannelNameTemplateIfUnchanged updates the channel name template only if it still equals oldTemplate.
 	// Returns true if the row was updated, false if a concurrent edit changed the value first.
 	UpdateChannelNameTemplateIfUnchanged(playbookID, oldTemplate, newTemplate string) (bool, error)
+
+	// GetChecklistsJSON returns ChecklistsJSON::text for the playbook, unmodified.
+	GetChecklistsJSON(playbookID string) ([]byte, error)
+
+	// UpdateChecklistsIfUnchanged sets ChecklistsJSON when its stored text still equals oldChecklistsJSON.
+	UpdateChecklistsIfUnchanged(playbookID string, oldChecklistsJSON, newChecklistsJSON []byte) (bool, error)
 
 	// UpdateRunNumberPrefix updates only the RunNumberPrefix column for the given playbook.
 	UpdateRunNumberPrefix(id, prefix string) error

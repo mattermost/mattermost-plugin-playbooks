@@ -201,6 +201,114 @@ func TestPlaybookService_UpdatePropertyField(t *testing.T) {
 	})
 }
 
+func TestPlaybookService_RenamePropertyField(t *testing.T) {
+	playbookID := "pb1"
+	raw := []byte(`[{"title":"Checklist","items":[{"title":"Echo","command":"/echo {Zone}"}]}]`)
+	renamed := app.PropertyField{PropertyField: model.PropertyField{ID: "field1", Name: "Severity", Type: model.PropertyFieldTypeText}}
+
+	newService := func(t *testing.T) (app.PlaybookService, *mock_app.MockPlaybookStore, *mock_app.MockPropertyService, *gomock.Controller) {
+		t.Helper()
+		ctrl := gomock.NewController(t)
+		mockStore := mock_app.NewMockPlaybookStore(ctrl)
+		mockPropertyService := mock_app.NewMockPropertyService(ctrl)
+		service := app.NewPlaybookService(
+			mockStore,
+			mock_bot.NewMockPoster(ctrl),
+			nil,
+			nil,
+			&metrics.Metrics{},
+			mockPropertyService,
+			mock_app.NewMockConditionService(ctrl),
+		)
+		return service, mockStore, mockPropertyService, ctrl
+	}
+
+	t.Run("same name does not read checklists", func(t *testing.T) {
+		service, mockStore, mockPropertyService, ctrl := newService(t)
+		defer ctrl.Finish()
+		same := renamed
+		mockPropertyService.EXPECT().UpdatePropertyField(playbookID, same).Return(&same, nil)
+		mockStore.EXPECT().BumpPlaybookUpdatedAt(playbookID).Return(nil)
+
+		got, err := service.RenamePropertyField(playbookID, same.Name, same)
+		require.NoError(t, err)
+		assert.Equal(t, "Severity", got.Name)
+	})
+
+	t.Run("rewrites checklist commands", func(t *testing.T) {
+		service, mockStore, mockPropertyService, ctrl := newService(t)
+		defer ctrl.Finish()
+		mockStore.EXPECT().GetChecklistsJSON(playbookID).Return(raw, nil)
+		mockStore.EXPECT().UpdateChecklistsIfUnchanged(playbookID, raw, gomock.Any()).DoAndReturn(
+			func(_ string, _, neu []byte) (bool, error) {
+				var lists []app.Checklist
+				require.NoError(t, json.Unmarshal(neu, &lists))
+				require.Equal(t, "/echo {Severity}", lists[0].Items[0].Command)
+				return true, nil
+			},
+		)
+		mockPropertyService.EXPECT().UpdatePropertyField(playbookID, renamed).Return(&renamed, nil)
+		mockStore.EXPECT().BumpPlaybookUpdatedAt(playbookID).Return(nil)
+
+		got, err := service.RenamePropertyField(playbookID, "Zone", renamed)
+		require.NoError(t, err)
+		assert.Equal(t, &renamed, got)
+	})
+
+	t.Run("lost compare-and-set still renames the field", func(t *testing.T) {
+		service, mockStore, mockPropertyService, ctrl := newService(t)
+		defer ctrl.Finish()
+		mockStore.EXPECT().GetChecklistsJSON(playbookID).Return(raw, nil)
+		mockStore.EXPECT().UpdateChecklistsIfUnchanged(playbookID, raw, gomock.Any()).Return(false, nil)
+		mockPropertyService.EXPECT().UpdatePropertyField(playbookID, renamed).Return(&renamed, nil)
+		mockStore.EXPECT().BumpPlaybookUpdatedAt(playbookID).Return(nil)
+
+		got, err := service.RenamePropertyField(playbookID, "Zone", renamed)
+		require.NoError(t, err)
+		assert.Equal(t, "Severity", got.Name)
+	})
+
+	t.Run("failed rename reverts the checklist write", func(t *testing.T) {
+		service, mockStore, mockPropertyService, ctrl := newService(t)
+		defer ctrl.Finish()
+		updateErr := errors.New("property update failed")
+		var written []byte
+		gomock.InOrder(
+			mockStore.EXPECT().GetChecklistsJSON(playbookID).Return(raw, nil),
+			mockStore.EXPECT().UpdateChecklistsIfUnchanged(playbookID, raw, gomock.Any()).DoAndReturn(
+				func(_ string, _, neu []byte) (bool, error) {
+					written = append([]byte(nil), neu...)
+					return true, nil
+				},
+			),
+			mockPropertyService.EXPECT().UpdatePropertyField(playbookID, renamed).Return(nil, updateErr),
+			mockStore.EXPECT().UpdateChecklistsIfUnchanged(playbookID, gomock.Any(), raw).DoAndReturn(
+				func(_ string, old, restored []byte) (bool, error) {
+					assert.Equal(t, written, old)
+					assert.Equal(t, raw, restored)
+					return true, nil
+				},
+			),
+		)
+
+		got, err := service.RenamePropertyField(playbookID, "Zone", renamed)
+		require.ErrorIs(t, err, updateErr)
+		assert.Nil(t, got)
+	})
+
+	t.Run("no matching commands makes no checklist write", func(t *testing.T) {
+		service, mockStore, mockPropertyService, ctrl := newService(t)
+		defer ctrl.Finish()
+		plain := []byte(`[{"title":"Checklist","items":[{"title":"Echo","command":"/echo hi"}]}]`)
+		mockStore.EXPECT().GetChecklistsJSON(playbookID).Return(plain, nil)
+		mockPropertyService.EXPECT().UpdatePropertyField(playbookID, renamed).Return(&renamed, nil)
+		mockStore.EXPECT().BumpPlaybookUpdatedAt(playbookID).Return(nil)
+
+		_, err := service.RenamePropertyField(playbookID, "Zone", renamed)
+		require.NoError(t, err)
+	})
+}
+
 func TestPlaybookService_DeletePropertyField(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()

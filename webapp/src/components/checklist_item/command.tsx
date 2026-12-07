@@ -32,6 +32,7 @@ interface CommandProps {
     command_last_run: number;
     command: string;
     isEditing: boolean;
+    fieldNames?: string[];
 
     onChangeCommand: (newCommand: string) => void;
 }
@@ -79,10 +80,11 @@ const Command = (props: CommandProps) => {
             onClick={() => {
                 if (!running) {
                     setRunning(true);
-                    clientRunChecklistItemSlashCommand(dispatch, props.playbookRunId || '', props.checklistNum, props.itemNum);
-                    if (props.command?.startsWith(CallsSlashCommandPrefix) && playbookRun) {
-                        runCallsSlashCommand(props.command, playbookRun.channel_id, playbookRun.team_id);
-                    }
+                    clientRunChecklistItemSlashCommand(dispatch, props.playbookRunId || '', props.checklistNum, props.itemNum).then((result) => {
+                        if (result?.command?.startsWith(CallsSlashCommandPrefix) && playbookRun) {
+                            runCallsSlashCommand(result.command, playbookRun.channel_id, playbookRun.team_id);
+                        }
+                    });
                 }
             }}
         >
@@ -160,6 +162,7 @@ const Command = (props: CommandProps) => {
                         command={command === '' ? '/' : command}
                         setCommand={setCommand}
                         autocompleteOnBottom={true}
+                        fieldNames={props.fieldNames}
                     />
                 </CommandInputContainer>
                 <CancelSaveButtons

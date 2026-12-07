@@ -7,6 +7,7 @@ import renderer from 'react-test-renderer';
 import {emptyChecklistItem} from 'src/types/playbook';
 
 import HoverMenuDefault from './hover_menu';
+import Command from './command';
 import {ChecklistItem} from './checklist_item';
 
 jest.mock('./task_timing', () => ({
@@ -132,7 +133,7 @@ jest.mock('./duedate', () => ({
 
 jest.mock('./command', () => ({
     __esModule: true,
-    default: () => null,
+    default: jest.fn(() => null),
 }));
 
 jest.mock('./condition_indicator', () => ({
@@ -147,6 +148,7 @@ jest.mock('./checked_chip', () => ({
 }));
 
 const MockHoverMenu = HoverMenuDefault as unknown as jest.Mock;
+const MockCommand = Command as unknown as jest.Mock;
 
 const makeItem = (overrides = {}) => ({...emptyChecklistItem(), ...overrides});
 
@@ -347,5 +349,23 @@ describe('ChecklistItem › assignee_only_complete checkbox', () => {
         });
 
         expect(MockHoverMenu.mock.calls[0][0].assigneeEditable).toBe(true);
+    });
+});
+
+describe('ChecklistItem › command variables', () => {
+    it('passes property field names through to Command', () => {
+        MockCommand.mockClear();
+        renderItem({
+            checklistItem: makeItem({command: '/echo {Zone}'}),
+            propertyFields: [{
+                id: 'field-1',
+                name: 'Zone',
+                type: 'text',
+                target_type: 'playbook',
+                attrs: {visibility: 'when_set', sort_order: 0, options: null},
+            }],
+        });
+
+        expect(MockCommand.mock.calls[0][0].fieldNames).toEqual(['Zone']);
     });
 });

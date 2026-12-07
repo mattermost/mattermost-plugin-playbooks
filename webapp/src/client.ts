@@ -222,14 +222,16 @@ export async function clientExecuteCommand(dispatch: Dispatch<AnyAction>, getSta
     }
 }
 
-export async function clientRunChecklistItemSlashCommand(dispatch: Dispatch, playbookRunId: string, checklistNumber: number, itemNumber: number) {
+export async function clientRunChecklistItemSlashCommand(dispatch: Dispatch, playbookRunId: string, checklistNumber: number, itemNumber: number): Promise<{trigger_id: string; command: string} | null> {
     try {
         const data = await doPost(`${apiUrl}/runs/${playbookRunId}/checklists/${checklistNumber}/item/${itemNumber}/run`);
-        if (data.trigger_id) {
+        if (data?.trigger_id) {
             dispatch({type: IntegrationTypes.RECEIVED_DIALOG_TRIGGER_ID, data: data.trigger_id});
         }
+        return {trigger_id: data?.trigger_id || '', command: data?.command || ''};
     } catch (error) {
         console.error(error); //eslint-disable-line no-console
+        return null;
     }
 }
 

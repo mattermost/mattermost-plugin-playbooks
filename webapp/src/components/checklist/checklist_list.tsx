@@ -1,7 +1,13 @@
 // Copyright (c) 2020-present Mattermost, Inc. All Rights Reserved.
 // See LICENSE.txt for license information.
 
-import React, {useCallback, useState} from 'react';
+import React, {
+    useCallback,
+    useEffect,
+    useMemo,
+    useRef,
+    useState,
+} from 'react';
 import {useIntl} from 'react-intl';
 
 import styled from 'styled-components';
@@ -30,6 +36,7 @@ import {
     playbookRunUpdated,
 } from 'src/actions';
 import {Checklist, ChecklistItem} from 'src/types/playbook';
+import {replaceFieldInTemplate} from 'src/utils/template_utils';
 import {
     clientAddChecklist,
     clientDeleteChecklist,
@@ -132,7 +139,10 @@ const ChecklistList = ({
     // condition field IDs are remapped from playbook-level to run-level IDs at run
     // creation, so playbook fields must not be substituted (IDs would not match).
     // In the playbook editor, use playbook-level fields directly.
-    const propertyFields = playbookRun ? (playbookRun.property_fields ?? []) : playbookPropertyFields;
+    const propertyFields = useMemo(
+        () => (playbookRun ? (playbookRun.property_fields ?? []) : playbookPropertyFields),
+        [playbookRun, playbookPropertyFields],
+    );
     const [playbook, setPlaybook] = useProxyState(inPlaybook, useCallback((updatedPlaybook) => {
         const updatedChecklists = updatedPlaybook?.checklists.map((cl) => ({
             title: cl.title,
@@ -158,6 +168,44 @@ const ChecklistList = ({
 
         updatePlaybook(updates);
     }, [updatePlaybook]), 0);
+
+    const previousFieldNames = useRef<Map<string, string>>(new Map());
+    useEffect(() => {
+        const next = new Map((propertyFields ?? []).map((field) => [field.id, field.name]));
+        const previous = previousFieldNames.current;
+        previousFieldNames.current = next;
+        if (playbookRun || previous.size === 0) {
+            return;
+        }
+        const renames: Array<[string, string]> = [];
+        previous.forEach((name, id) => {
+            const renamed = next.get(id);
+            if (renamed && renamed !== name) {
+                renames.push([name, renamed]);
+            }
+        });
+        if (renames.length === 0 || !playbook?.checklists) {
+            return;
+        }
+        let changed = false;
+        const checklists = playbook.checklists.map((checklist) => ({
+            ...checklist,
+            items: checklist.items.map((item) => {
+                let command = item.command || '';
+                renames.forEach(([oldName, newName]) => {
+                    command = replaceFieldInTemplate(command, oldName, newName);
+                });
+                if (command !== (item.command || '')) {
+                    changed = true;
+                    return {...item, command};
+                }
+                return item;
+            }),
+        }));
+        if (changed) {
+            setPlaybook({...playbook, checklists});
+        }
+    }, [playbook, playbookRun, propertyFields, setPlaybook]);
     const checklists = playbookRun?.checklists || playbook?.checklists || [];
     const finished = (playbookRun !== undefined) && (playbookRun.current_status === PlaybookRunStatus.Finished);
     const archived = playbook != null && playbook.delete_at !== 0 && !playbookRun;

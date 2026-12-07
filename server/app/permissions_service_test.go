@@ -704,7 +704,7 @@ func (s *stubRunService) SetDueDate(string, string, int64, int, int) error {
 func (s *stubRunService) SetTaskActionsToChecklistItem(string, string, int, int, []TaskAction) error {
 	panic("stubRunService: SetTaskActionsToChecklistItem not implemented")
 }
-func (s *stubRunService) RunChecklistItemSlashCommand(string, string, int, int) (string, error) {
+func (s *stubRunService) RunChecklistItemSlashCommand(string, string, int, int) (RunSlashCommandResult, error) {
 	panic("stubRunService: RunChecklistItemSlashCommand not implemented")
 }
 func (s *stubRunService) DuplicateChecklistItem(string, string, int, int) error {
@@ -965,6 +965,15 @@ func (s *stubPlaybookService) UpdateChannelNameTemplateLocked(string, bool, stri
 }
 func (s *stubPlaybookService) UpdateChannelNameTemplateIfUnchanged(string, string, string) (bool, error) {
 	panic("stubPlaybookService: UpdateChannelNameTemplateIfUnchanged not implemented")
+}
+func (s *stubPlaybookService) GetChecklistsJSON(string) ([]byte, error) {
+	panic("stubPlaybookService: GetChecklistsJSON not implemented")
+}
+func (s *stubPlaybookService) UpdateChecklistsIfUnchanged(string, []byte, []byte) (bool, error) {
+	panic("stubPlaybookService: UpdateChecklistsIfUnchanged not implemented")
+}
+func (s *stubPlaybookService) RenamePropertyField(string, string, PropertyField) (*PropertyField, error) {
+	panic("stubPlaybookService: RenamePropertyField not implemented")
 }
 func (s *stubPlaybookService) UpdateRunNumberPrefix(string, string, string) error {
 	panic("stubPlaybookService: UpdateRunNumberPrefix not implemented")

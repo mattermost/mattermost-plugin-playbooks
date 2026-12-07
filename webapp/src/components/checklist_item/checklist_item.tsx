@@ -195,6 +195,7 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
     const {updateRunTaskActions} = useUpdateRunItemTaskActions(props.playbookRunId);
 
     const requirements = props.checklistItem.requirements || [];
+    const propertyFieldNames = useMemo(() => (props.propertyFields ?? []).map((f) => f.name), [props.propertyFields]);
 
     const userPropertyFields = useMemo(
         () => props.propertyFields?.filter((f) => f.type === PropertyFieldType.User) ?? [],
@@ -605,6 +606,7 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
                 itemNum={props.itemNum}
                 playbookRunId={props.playbookRunId}
                 isEditing={isEditing}
+                fieldNames={propertyFieldNames}
                 onChangeCommand={onCommandChange}
             />
         );

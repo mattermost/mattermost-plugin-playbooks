@@ -98,6 +98,45 @@ export function referencesFieldOverridableToken(template: string): boolean {
     return [...template.matchAll(/\{([^}]+)\}/g)].some((m) => FIELD_OVERRIDABLE_TOKENS.has(m[1].trim().toUpperCase()));
 }
 
+// Field names in a template that are neither system tokens nor known fields.
+// skipJsonLike drops names containing " or :, so JSON such as {"a": 1} is not hinted.
+export function unknownTemplateFieldNames(template: string, fieldNames: string[], options?: {skipJsonLike?: boolean}): string[] {
+    const known = new Set(fieldNames.map((name) => name.toUpperCase()));
+    return extractTemplateFieldNames(template).filter((name) => {
+        if (options?.skipJsonLike && (name.includes('"') || name.includes(':'))) {
+            return false;
+        }
+        return !known.has(name.toUpperCase());
+    });
+}
+
+// A known {Name} whose start is still inside the command trigger, including one that straddles it.
+export function slashCommandTriggerVariable(command: string, fieldNames: string[]): string | null {
+    const known = new Set<string>([...SYSTEM_TOKENS].map((name) => name.toUpperCase()));
+    fieldNames.forEach((name) => known.add(name.trim().toUpperCase()));
+    const trimmed = command.trim();
+    const spaceAt = trimmed.search(/\s/);
+    const triggerEnd = spaceAt === -1 ? trimmed.length : spaceAt;
+    const re = /\{([^}]+)\}/g;
+    let match: RegExpExecArray | null;
+    while ((match = re.exec(trimmed)) !== null) {
+        const name = match[1].trim();
+        if (name && known.has(name.toUpperCase()) && match.index < triggerEnd) {
+            return name;
+        }
+    }
+    return null;
+}
+
+// Case-insensitive {Old Name} → {New Name}, matching the server's ReplaceFieldInTemplate.
+export function replaceFieldInTemplate(template: string, oldName: string, newName: string): string {
+    if (!template || !oldName) {
+        return template;
+    }
+    const escaped = oldName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return template.replace(new RegExp(`\\{\\s*${escaped}\\s*\\}`, 'gi'), `{${newName}}`);
+}
+
 export type BuildTemplatePreviewOptions = {
     prefix?: string;
     userMap?: Record<string, string>;

@@ -82,6 +82,7 @@
   "4Hrh5B": "{name} changed status from {summary}",
   "4Iqlfe": "You've joined this run.",
   "4KeYM2": "Export run report",
+  "4LzggB": "Variables are not allowed in the command name: {token}.",
   "4aupaG": "The playbook {title} was successfully restored.",
   "4cwL43": "With archived",
   "4fHiNl": "Duplicate",

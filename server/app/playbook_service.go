@@ -4,6 +4,7 @@
 package app
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -734,6 +735,64 @@ func (s *playbookService) IncrementRunNumber(playbookID string) (int64, error) {
 
 func (s *playbookService) UpdateChannelNameTemplateIfUnchanged(playbookID, oldTemplate, newTemplate string) (bool, error) {
 	return s.store.UpdateChannelNameTemplateIfUnchanged(playbookID, oldTemplate, newTemplate)
+}
+
+func (s *playbookService) GetChecklistsJSON(playbookID string) ([]byte, error) {
+	return s.store.GetChecklistsJSON(playbookID)
+}
+
+func (s *playbookService) UpdateChecklistsIfUnchanged(playbookID string, oldChecklistsJSON, newChecklistsJSON []byte) (bool, error) {
+	return s.store.UpdateChecklistsIfUnchanged(playbookID, oldChecklistsJSON, newChecklistsJSON)
+}
+
+// RenamePropertyField updates a property field and, when its name changes, rewrites checklist slash commands.
+func (s *playbookService) RenamePropertyField(playbookID, oldName string, propertyField PropertyField) (*PropertyField, error) {
+	rewritten := false
+	var oldJSON, newJSON []byte
+	if oldName != propertyField.Name {
+		raw, err := s.store.GetChecklistsJSON(playbookID)
+		if err != nil {
+			return nil, err
+		}
+		if len(raw) > 0 && string(raw) != "null" {
+			var checklists []Checklist
+			if err := json.Unmarshal(raw, &checklists); err != nil {
+				return nil, errors.Wrap(err, "failed to parse playbook checklists")
+			}
+			if rewriteChecklistCommands(checklists, oldName, propertyField.Name) {
+				encoded, err := json.Marshal(checklists)
+				if err != nil {
+					return nil, errors.Wrap(err, "failed to marshal playbook checklists")
+				}
+				updated, err := s.store.UpdateChecklistsIfUnchanged(playbookID, raw, encoded)
+				if err != nil {
+					return nil, err
+				}
+				if !updated {
+					logrus.WithFields(logrus.Fields{
+						"playbook_id": playbookID,
+						"old_name":    oldName,
+						"new_name":    propertyField.Name,
+					}).Warn("checklist command rewrite lost compare-and-set; skipping")
+				} else {
+					rewritten = true
+					oldJSON = raw
+					newJSON = encoded
+				}
+			}
+		}
+	}
+
+	updatedField, err := s.UpdatePropertyField(playbookID, propertyField)
+	if err != nil {
+		if rewritten {
+			if _, revertErr := s.store.UpdateChecklistsIfUnchanged(playbookID, newJSON, oldJSON); revertErr != nil {
+				logrus.WithError(revertErr).WithField("playbook_id", playbookID).Warn("failed to revert checklist commands after failed field rename")
+			}
+		}
+		return nil, err
+	}
+	return updatedField, nil
 }
 
 func (s *playbookService) UpdateChannelNameTemplate(playbookID, template, userID string) error {

@@ -84,6 +84,7 @@ const PlaybookProperties = ({playbookID, canEdit = true}: Props) => {
         if (!canEdit) {
             return;
         }
+        const previousName = properties.find((property) => property.id === updatedProperty.id)?.name;
         const propertyFieldInput: PropertyFieldInput = {
             name: updatedProperty.name,
             type: updatedProperty.type,
@@ -97,6 +98,9 @@ const PlaybookProperties = ({playbookID, canEdit = true}: Props) => {
 
         try {
             await dispatch(updatePlaybookPropertyFieldAction(playbookID, updatedProperty.id, propertyFieldInput));
+            if (previousName !== undefined && previousName !== updatedProperty.name) {
+                await playbookResult.refetch();
+            }
         } catch (error) {
             addToast({
                 content: error instanceof Error ? error.message : 'Failed to update property field',
@@ -104,7 +108,7 @@ const PlaybookProperties = ({playbookID, canEdit = true}: Props) => {
                 duration: 8000,
             });
         }
-    }, [dispatch, playbookID, addToast, canEdit]);
+    }, [dispatch, playbookID, addToast, canEdit, properties, playbookResult]);
 
     const deleteProperty = useCallback(async (propertyId: string) => {
         if (!canEdit) {

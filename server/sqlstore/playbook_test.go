@@ -2425,6 +2425,71 @@ func TestUpdateChannelNameTemplateIfUnchanged(t *testing.T) {
 	})
 }
 
+func TestGetAndUpdateChecklistsIfUnchanged(t *testing.T) {
+	db := setupTestDB(t)
+	playbookStore := setupPlaybookStore(t, db)
+
+	t.Run("empty playbookID returns error", func(t *testing.T) {
+		_, err := playbookStore.GetChecklistsJSON("")
+		require.Error(t, err)
+		_, err = playbookStore.UpdateChecklistsIfUnchanged("", nil, []byte("[]"))
+		require.Error(t, err)
+	})
+
+	pb := NewPBBuilder().
+		WithTitle("Checklist JSON Playbook").
+		WithTeamID(model.NewId()).
+		ToPlaybook()
+	pb.Checklists = []app.Checklist{{
+		Title: "Checklist",
+		Items: []app.ChecklistItem{{Title: "Echo", Command: "/echo {Zone}"}},
+	}}
+	pbID, err := playbookStore.Create(pb)
+	require.NoError(t, err)
+
+	raw, err := playbookStore.GetChecklistsJSON(pbID)
+	require.NoError(t, err)
+	require.NotEmpty(t, raw)
+
+	t.Run("stored text matches as the compare-and-set old value", func(t *testing.T) {
+		replacement := []byte(`[{"title":"Checklist","items":[{"title":"Echo","command":"/echo {Severity}"}]}]`)
+		updated, err := playbookStore.UpdateChecklistsIfUnchanged(pbID, raw, replacement)
+		require.NoError(t, err)
+		require.True(t, updated)
+
+		got, err := playbookStore.Get(pbID)
+		require.NoError(t, err)
+		require.Equal(t, "/echo {Severity}", got.Checklists[0].Items[0].Command)
+	})
+
+	t.Run("different old bytes leave the row unchanged", func(t *testing.T) {
+		before, err := playbookStore.GetChecklistsJSON(pbID)
+		require.NoError(t, err)
+
+		updated, err := playbookStore.UpdateChecklistsIfUnchanged(pbID, []byte(`[{"stale":true}]`), []byte(`[]`))
+		require.NoError(t, err)
+		require.False(t, updated)
+
+		after, err := playbookStore.GetChecklistsJSON(pbID)
+		require.NoError(t, err)
+		require.Equal(t, string(before), string(after))
+	})
+
+	t.Run("archived playbook is not updated", func(t *testing.T) {
+		before, err := playbookStore.GetChecklistsJSON(pbID)
+		require.NoError(t, err)
+		require.NoError(t, playbookStore.Archive(pbID))
+
+		updated, err := playbookStore.UpdateChecklistsIfUnchanged(pbID, before, []byte(`[]`))
+		require.NoError(t, err)
+		require.False(t, updated)
+
+		got, err := playbookStore.Get(pbID)
+		require.NoError(t, err)
+		require.Equal(t, "/echo {Severity}", got.Checklists[0].Items[0].Command)
+	})
+}
+
 func TestUpdateChannelNameTemplateLocked(t *testing.T) {
 	db := setupTestDB(t)
 	playbookStore := setupPlaybookStore(t, db)
