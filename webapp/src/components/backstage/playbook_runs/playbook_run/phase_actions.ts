@@ -36,7 +36,7 @@ export const useRunPhaseActions = (playbookRunId: string) => {
 
         return {
             setPhase: (checklistId: string) => run(() => setRunPhase(playbookRunId, checklistId)),
-            moveToNext: (closeCurrent: boolean) => run(() => moveToNextPhase(playbookRunId, closeCurrent)),
+            moveToNext: (closeCurrent: boolean, expectedCurrentPhaseId: string) => run(() => moveToNextPhase(playbookRunId, closeCurrent, expectedCurrentPhaseId)),
             setPhaseState: (phaseId: string, state: 'done' | 'started') => run(() => setPhaseState(playbookRunId, phaseId, state)),
         };
     }, [playbookRunId, formatMessage, addToast]);

@@ -1386,8 +1386,9 @@ type PlaybookRunService interface {
 	SetRunPhase(playbookRunID, userID, checklistID string) error
 
 	// MoveRunPhase moves a run with phases of its own to the next one. The phase it leaves is
-	// finished unless closeCurrent is false. Permissions are checked by the caller.
-	MoveRunPhase(playbookRunID, userID string, closeCurrent bool) error
+	// finished unless closeCurrent is false. When expectedCurrentPhaseID is set and that phase is no
+	// longer current, nothing moves (ErrPlaybookRunChanged). Permissions are checked by the caller.
+	MoveRunPhase(playbookRunID, userID string, closeCurrent bool, expectedCurrentPhaseID string) error
 
 	// SetRunPhaseDone marks a phase of a run with phases of its own done, or reopens it.
 	SetRunPhaseDone(playbookRunID, userID, phaseID string, done bool) error

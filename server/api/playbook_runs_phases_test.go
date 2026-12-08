@@ -345,6 +345,34 @@ func TestMoveToNextPhaseHandler(t *testing.T) {
 		assert.Equal(t, http.StatusConflict, second.Code)
 		assert.Len(t, store.commits, 1)
 	})
+
+	t.Run("409: a second move from the same phase that loads the run after the first is written", func(t *testing.T) {
+		handler, store := newPhaseRunHandler(t, customPhasesRun())
+		vars := map[string]string{"id": phaseRunID}
+		body := `{"expected_current_phase_id": "p1"}`
+
+		first := callHandler(t, handler.moveToNextPhase, http.MethodPost, "/runs/"+phaseRunID+"/phases/move", phaseOwner, body, vars)
+		second := callHandler(t, handler.moveToNextPhase, http.MethodPost, "/runs/"+phaseRunID+"/phases/move", phaseOwner, body, vars)
+
+		assert.Equal(t, http.StatusOK, first.Code)
+		assert.Equal(t, http.StatusConflict, second.Code)
+		require.Len(t, store.commits, 1)
+		assert.Equal(t, []string{"phase_done", "current_phase_changed", "phase_started"}, eventTypesOf(store.events()))
+	})
+
+	t.Run("200: moves twice when each move names the phase it leaves", func(t *testing.T) {
+		run := customPhasesRun()
+		run.CustomPhases = append(run.CustomPhases, app.CustomPhase{ID: "p3", Title: "Wrap up"})
+		handler, store := newPhaseRunHandler(t, run)
+		vars := map[string]string{"id": phaseRunID}
+
+		first := callHandler(t, handler.moveToNextPhase, http.MethodPost, "/runs/"+phaseRunID+"/phases/move", phaseOwner, `{"expected_current_phase_id": "p1"}`, vars)
+		second := callHandler(t, handler.moveToNextPhase, http.MethodPost, "/runs/"+phaseRunID+"/phases/move", phaseOwner, `{"expected_current_phase_id": "p2"}`, vars)
+
+		assert.Equal(t, http.StatusOK, first.Code)
+		assert.Equal(t, http.StatusOK, second.Code)
+		assert.Len(t, store.commits, 2)
+	})
 }
 
 func TestSetPhaseStateHandler(t *testing.T) {

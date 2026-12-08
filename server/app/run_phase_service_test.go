@@ -104,7 +104,7 @@ func TestPhaseChangesReachThePersonWhoMadeThem(t *testing.T) {
 
 	t.Run("moving to the next phase", func(t *testing.T) {
 		svc, store := newPhaseServiceHarness(t, customRun())
-		require.NoError(t, svc.MoveRunPhase("run1", "admin1", true))
+		require.NoError(t, svc.MoveRunPhase("run1", "admin1", true, ""))
 		assert.Equal(t, []string{"admin1"}, store.notified)
 	})
 

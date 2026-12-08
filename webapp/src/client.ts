@@ -367,9 +367,11 @@ export async function setOwner(playbookRunId: string, ownerId: string) {
 }
 
 // Moves a run with phases of its own to the next phase, finishing the one it leaves unless asked not to.
-export async function moveToNextPhase(playbookRunId: string, closeCurrent: boolean) {
+// The server refuses the move (409) when expectedCurrentPhaseId is no longer the current phase.
+export async function moveToNextPhase(playbookRunId: string, closeCurrent: boolean, expectedCurrentPhaseId: string) {
     try {
-        return await doPost(`${apiUrl}/runs/${playbookRunId}/phases/move`, JSON.stringify({close_current: closeCurrent}));
+        const body = {close_current: closeCurrent, expected_current_phase_id: expectedCurrentPhaseId};
+        return await doPost(`${apiUrl}/runs/${playbookRunId}/phases/move`, JSON.stringify(body));
     } catch (error) {
         return {error};
     }

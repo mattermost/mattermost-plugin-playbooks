@@ -156,7 +156,7 @@ func TestMoveRunPhase(t *testing.T) {
 	t.Run("moving on finishes the phase it leaves and starts the next, by the person", func(t *testing.T) {
 		svc, store := newPhaseServiceHarness(t, customRun())
 
-		require.NoError(t, svc.MoveRunPhase("run1", "user1", true))
+		require.NoError(t, svc.MoveRunPhase("run1", "user1", true, ""))
 
 		assert.Equal(t, []timelineEventType{PhaseDone, CurrentPhaseChanged, PhaseStarted}, phaseTypes(store))
 		for _, event := range store.events {
@@ -172,7 +172,7 @@ func TestMoveRunPhase(t *testing.T) {
 	t.Run("moving on can leave the phase open", func(t *testing.T) {
 		svc, store := newPhaseServiceHarness(t, customRun())
 
-		require.NoError(t, svc.MoveRunPhase("run1", "user1", false))
+		require.NoError(t, svc.MoveRunPhase("run1", "user1", false, ""))
 
 		assert.Equal(t, []timelineEventType{CurrentPhaseChanged, PhaseStarted}, phaseTypes(store))
 	})
@@ -181,7 +181,7 @@ func TestMoveRunPhase(t *testing.T) {
 		run := customRun(phaseEvent(PhaseDone, "p1", phaseSourceManual, 1500))
 		svc, store := newPhaseServiceHarness(t, run)
 
-		require.NoError(t, svc.MoveRunPhase("run1", "user1", true))
+		require.NoError(t, svc.MoveRunPhase("run1", "user1", true, ""))
 
 		assert.Equal(t, []timelineEventType{CurrentPhaseChanged, PhaseStarted}, phaseTypes(store))
 	})
@@ -190,7 +190,7 @@ func TestMoveRunPhase(t *testing.T) {
 		run := customRun(phaseEvent(PhaseDone, "p1", phaseSourceManual, 1500), phaseEvent(PhaseStarted, "p2", phaseSourceManual, 1500))
 		svc, store := newPhaseServiceHarness(t, run)
 
-		require.NoError(t, svc.MoveRunPhase("run1", "user1", true))
+		require.NoError(t, svc.MoveRunPhase("run1", "user1", true, ""))
 
 		assert.Equal(t, []timelineEventType{PhaseDone, CurrentPhaseChanged, PhaseStarted}, phaseTypes(store))
 		assert.JSONEq(t, `{"checklist_id":"p3","title":"Recovery","source":"manual"}`, store.events[2].Details)
@@ -203,7 +203,7 @@ func TestMoveRunPhase(t *testing.T) {
 		)
 		svc, store := newPhaseServiceHarness(t, run)
 
-		require.ErrorIs(t, svc.MoveRunPhase("run1", "user1", true), ErrPhaseTransition)
+		require.ErrorIs(t, svc.MoveRunPhase("run1", "user1", true, ""), ErrPhaseTransition)
 
 		assert.Empty(t, store.events)
 	})
@@ -220,14 +220,14 @@ func TestMoveRunPhase(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				svc, store := newPhaseServiceHarness(t, run)
 
-				require.ErrorIs(t, svc.MoveRunPhase("run1", "user1", true), ErrPhasesNotEnabled)
+				require.ErrorIs(t, svc.MoveRunPhase("run1", "user1", true, ""), ErrPhasesNotEnabled)
 				assert.Empty(t, store.events)
 			})
 		}
 		t.Run("a finished run", func(t *testing.T) {
 			svc, store := newPhaseServiceHarness(t, finished)
 
-			require.ErrorIs(t, svc.MoveRunPhase("run1", "user1", true), ErrPlaybookRunNotActive)
+			require.ErrorIs(t, svc.MoveRunPhase("run1", "user1", true, ""), ErrPlaybookRunNotActive)
 			assert.Empty(t, store.events)
 		})
 	})
@@ -237,7 +237,7 @@ func TestMoveRunPhase(t *testing.T) {
 		svc, store := newPhaseServiceHarness(t, run)
 		store.token = "someone else"
 
-		require.ErrorIs(t, svc.MoveRunPhase("run1", "user1", true), ErrPlaybookRunChanged)
+		require.ErrorIs(t, svc.MoveRunPhase("run1", "user1", true, ""), ErrPlaybookRunChanged)
 
 		assert.Empty(t, store.events)
 	})
@@ -245,7 +245,7 @@ func TestMoveRunPhase(t *testing.T) {
 	t.Run("the events of a move are written together", func(t *testing.T) {
 		svc, store := newPhaseServiceHarness(t, customRun())
 
-		require.NoError(t, svc.MoveRunPhase("run1", "user1", true))
+		require.NoError(t, svc.MoveRunPhase("run1", "user1", true, ""))
 
 		require.Len(t, store.commits, 1)
 		assert.Equal(t, []timelineEventType{PhaseDone, CurrentPhaseChanged, PhaseStarted}, eventTypes(store.commits[0].Events))
@@ -255,17 +255,69 @@ func TestMoveRunPhase(t *testing.T) {
 		svc, store := newPhaseServiceHarness(t, customRun())
 		svc.store = newSameLoadStore(store)
 
-		require.NoError(t, svc.MoveRunPhase("run1", "user1", true))
-		require.ErrorIs(t, svc.MoveRunPhase("run1", "user1", true), ErrPlaybookRunChanged)
+		require.NoError(t, svc.MoveRunPhase("run1", "user1", true, ""))
+		require.ErrorIs(t, svc.MoveRunPhase("run1", "user1", true, ""), ErrPlaybookRunChanged)
 
 		assert.Equal(t, []timelineEventType{PhaseDone, CurrentPhaseChanged, PhaseStarted}, phaseTypes(store))
+	})
+
+	// The run as a second click from Triage finds it once the first click moved it to Containment.
+	movedToContainment := func() *PlaybookRun {
+		return customRun(phaseEvent(PhaseDone, "p1", phaseSourceManual, 1500), phaseEvent(PhaseStarted, "p2", phaseSourceManual, 1500))
+	}
+
+	t.Run("a move from a phase that is no longer current is refused, even with a fresh ledger", func(t *testing.T) {
+		svc, store := newPhaseServiceHarness(t, movedToContainment())
+
+		require.ErrorIs(t, svc.MoveRunPhase("run1", "user1", true, "p1"), ErrPlaybookRunChanged)
+
+		assert.Empty(t, store.commits)
+	})
+
+	t.Run("a move from the phase that is current goes on", func(t *testing.T) {
+		svc, store := newPhaseServiceHarness(t, movedToContainment())
+
+		require.NoError(t, svc.MoveRunPhase("run1", "user1", true, "p2"))
+
+		require.Len(t, store.commits, 1)
+		assert.Equal(t, []timelineEventType{PhaseDone, CurrentPhaseChanged, PhaseStarted}, phaseTypes(store))
+		assert.JSONEq(t, `{"checklist_id":"p2","title":"Containment","source":"manual"}`, store.events[0].Details)
+		assert.JSONEq(t, `{"checklist_id":"p3","title":"Recovery","source":"manual"}`, store.events[2].Details)
+	})
+
+	t.Run("a move that names no phase goes on from wherever the run is", func(t *testing.T) {
+		svc, store := newPhaseServiceHarness(t, movedToContainment())
+
+		require.NoError(t, svc.MoveRunPhase("run1", "user1", true, ""))
+
+		assert.JSONEq(t, `{"checklist_id":"p3","title":"Recovery","source":"manual"}`, store.events[2].Details)
+	})
+
+	t.Run("a stale move that finds the run in its last phase is a conflict, not a bad move", func(t *testing.T) {
+		run := customRun(
+			phaseEvent(PhaseDone, "p1", phaseSourceManual, 1500), phaseEvent(PhaseStarted, "p2", phaseSourceManual, 1500),
+			phaseEvent(PhaseDone, "p2", phaseSourceManual, 1600), phaseEvent(PhaseStarted, "p3", phaseSourceManual, 1600),
+		)
+		svc, store := newPhaseServiceHarness(t, run)
+
+		require.ErrorIs(t, svc.MoveRunPhase("run1", "user1", true, "p2"), ErrPlaybookRunChanged)
+
+		assert.Empty(t, store.commits)
+	})
+
+	t.Run("a move naming an unknown phase is refused", func(t *testing.T) {
+		svc, store := newPhaseServiceHarness(t, customRun())
+
+		require.ErrorIs(t, svc.MoveRunPhase("run1", "user1", true, "nope"), ErrPlaybookRunChanged)
+
+		assert.Empty(t, store.commits)
 	})
 
 	t.Run("a run finished after it was loaded is not moved", func(t *testing.T) {
 		svc, store := newPhaseServiceHarness(t, customRun())
 		store.finished = true
 
-		require.ErrorIs(t, svc.MoveRunPhase("run1", "user1", true), ErrPlaybookRunNotActive)
+		require.ErrorIs(t, svc.MoveRunPhase("run1", "user1", true, ""), ErrPlaybookRunNotActive)
 
 		assert.Empty(t, store.events)
 	})
@@ -274,7 +326,7 @@ func TestMoveRunPhase(t *testing.T) {
 		svc, store := newPhaseServiceHarness(t, customRun())
 		store.commitErr = errors.New("db down")
 
-		require.EqualError(t, svc.MoveRunPhase("run1", "user1", true), "db down")
+		require.EqualError(t, svc.MoveRunPhase("run1", "user1", true, ""), "db down")
 
 		assert.Empty(t, store.events)
 	})

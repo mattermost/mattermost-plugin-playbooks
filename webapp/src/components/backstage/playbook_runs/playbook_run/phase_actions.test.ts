@@ -53,12 +53,12 @@ describe('useRunPhaseActions', () => {
 
         await act(async () => {
             await setPhase('c2');
-            await moveToNext(false);
+            await moveToNext(false, 'p1');
             await setPhaseState('p1', 'done');
         });
 
         expect(mockSetRunPhase).toHaveBeenCalledWith('run-1', 'c2');
-        expect(mockMoveToNextPhase).toHaveBeenCalledWith('run-1', false);
+        expect(mockMoveToNextPhase).toHaveBeenCalledWith('run-1', false, 'p1');
         expect(mockSetPhaseState).toHaveBeenCalledWith('run-1', 'p1', 'done');
         expect(mockAddToast).not.toHaveBeenCalled();
     });
@@ -71,7 +71,7 @@ describe('useRunPhaseActions', () => {
 
         await act(async () => {
             await setPhase('c2');
-            await moveToNext(true);
+            await moveToNext(true, 'p1');
             await setPhaseState('p1', 'started');
         });
 
@@ -86,7 +86,7 @@ describe('useRunPhaseActions', () => {
 
         await act(async () => {
             await setPhase('c2');
-            await moveToNext(true);
+            await moveToNext(true, 'p1');
             await setPhaseState('p1', 'done');
         });
 
@@ -98,7 +98,7 @@ describe('useRunPhaseActions', () => {
         const {moveToNext} = actions();
 
         await act(async () => {
-            await moveToNext(true);
+            await moveToNext(true, 'p1');
         });
 
         expect(mockAddToast).toHaveBeenCalledWith(failureToast);

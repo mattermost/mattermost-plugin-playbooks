@@ -45,8 +45,10 @@ func manualPhaseEvent(runID, userID string, eventType timelineEventType, phase R
 // MoveRunPhase moves a run with phases of its own to the next one, which it starts. The phase it
 // leaves is finished, unless closeCurrent is false and it is to stay open next to the new one. The
 // events of the move are written together, and not at all when someone else changed the phases at
-// the same time (ErrPlaybookRunChanged), so a double click cannot move the run twice.
-func (s *PlaybookRunServiceImpl) MoveRunPhase(playbookRunID, userID string, closeCurrent bool) error {
+// the same time (ErrPlaybookRunChanged), so a double click cannot move the run twice. A move that
+// names the phase it expects to leave is refused the same way once another phase is current, even
+// when it loads the run only after the other move was written.
+func (s *PlaybookRunServiceImpl) MoveRunPhase(playbookRunID, userID string, closeCurrent bool, expectedCurrentPhaseID string) error {
 	run, phases, err := s.customPhasesRun(playbookRunID)
 	if err != nil {
 		return err
@@ -57,6 +59,9 @@ func (s *PlaybookRunServiceImpl) MoveRunPhase(playbookRunID, userID string, clos
 		if phase.Current {
 			currentIndex = i
 		}
+	}
+	if expectedCurrentPhaseID != "" && (currentIndex < 0 || phases[currentIndex].ChecklistID != expectedCurrentPhaseID) {
+		return errors.Wrapf(ErrPlaybookRunChanged, "phase %s is no longer the current one", expectedCurrentPhaseID)
 	}
 	if currentIndex < 0 || currentIndex+1 >= len(phases) {
 		return errors.Wrap(ErrPhaseTransition, "there is no next phase to move to")

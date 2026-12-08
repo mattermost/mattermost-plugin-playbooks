@@ -952,7 +952,8 @@ func (h *PlaybookRunHandler) handlePhaseError(c *Context, w http.ResponseWriter,
 }
 
 // moveToNextPhase handles the POST /runs/{id}/phases/move endpoint: a run with phases of its own is
-// moved to the next one, finishing the phase it leaves unless close_current is false.
+// moved to the next one, finishing the phase it leaves unless close_current is false. With
+// expected_current_phase_id, the move is refused (409) when that phase is no longer the current one.
 func (h *PlaybookRunHandler) moveToNextPhase(c *Context, w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	userID := r.Header.Get("Mattermost-User-ID")
@@ -962,7 +963,8 @@ func (h *PlaybookRunHandler) moveToNextPhase(c *Context, w http.ResponseWriter, 
 	}
 
 	params := struct {
-		CloseCurrent *bool `json:"close_current"`
+		CloseCurrent           *bool  `json:"close_current"`
+		ExpectedCurrentPhaseID string `json:"expected_current_phase_id"`
 	}{}
 
 	// No body at all means the default. The length cannot be told from the request, which a plugin
@@ -973,7 +975,7 @@ func (h *PlaybookRunHandler) moveToNextPhase(c *Context, w http.ResponseWriter, 
 	}
 	closeCurrent := params.CloseCurrent == nil || *params.CloseCurrent
 
-	if err := h.playbookRunService.MoveRunPhase(vars["id"], userID, closeCurrent); err != nil {
+	if err := h.playbookRunService.MoveRunPhase(vars["id"], userID, closeCurrent, params.ExpectedCurrentPhaseID); err != nil {
 		h.handlePhaseError(c, w, err)
 		return
 	}

@@ -81,7 +81,7 @@ describe('PhaseTimeline with phases of the run\'s own', () => {
             expect(screen.getByTestId('phase-timeline-next').textContent).toBe('Move to Recovery');
             fireEvent.click(screen.getByTestId('phase-timeline-next'));
 
-            expect(onMove).toHaveBeenCalledWith(true);
+            expect(onMove).toHaveBeenCalledWith(true, 'containment');
             expect(screen.queryByTestId('confirm')).toBeNull();
         });
 
@@ -93,8 +93,37 @@ describe('PhaseTimeline with phases of the run\'s own', () => {
             expect(screen.getByTestId('phase-timeline-keep-open').textContent).toBe('Move to Recovery and keep Containment open');
             fireEvent.click(screen.getByTestId('phase-timeline-keep-open'));
 
-            expect(onMove).toHaveBeenCalledWith(false);
+            expect(onMove).toHaveBeenCalledWith(false, 'containment');
             expect(screen.queryByTestId('phase-timeline-keep-open')).toBeNull();
+        });
+
+        it('moves on from the phase it now shows once the run has moved', () => {
+            const onMove = jest.fn();
+            const {rerender} = render(
+                <PhaseTimeline
+                    phases={phases}
+                    custom={true}
+                    onMove={onMove}
+                />,
+            );
+            const moved = [
+                phases[0],
+                phase('Containment', {status: 'done', started_at: NOW - (20 * MINUTE), ended_at: NOW - MINUTE}),
+                phase('Recovery', {status: 'started', current: true, started_at: NOW - MINUTE}),
+                phase('Lessons'),
+            ];
+            rerender(
+                <PhaseTimeline
+                    phases={moved}
+                    custom={true}
+                    onMove={onMove}
+                />,
+            );
+
+            expect(screen.getByTestId('phase-timeline-next').textContent).toBe('Move to Lessons');
+            fireEvent.click(screen.getByTestId('phase-timeline-next'));
+
+            expect(onMove).toHaveBeenCalledWith(true, 'recovery');
         });
 
         it('closes the menu on Escape and when clicking elsewhere', () => {

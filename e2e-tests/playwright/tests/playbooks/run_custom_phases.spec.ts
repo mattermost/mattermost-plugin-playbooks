@@ -1512,6 +1512,37 @@ test.describe('run custom phases', () => {
         });
 
         /**
+         * @objective A move names the phase it leaves, so a second move from the same phase is refused once the
+         * first one went through, even when it reaches the server after the first was written.
+         */
+        test('refuses a second move from a phase that is no longer current, and moves on from the new one', {tag: '@playbooks'}, async ({page}) => {
+            // # Start a run with three phases and move on from the first
+            const {run} = await startRun(page);
+            const draftId = phaseOf(run, 'Draft').checklist_id;
+            expect((await moveRunToNextPhase(page, run.id, {expected_current_phase_id: draftId})).status()).toBe(200);
+
+            // # Move again with the same expectation
+            const stale = await moveRunToNextPhase(page, run.id, {expected_current_phase_id: draftId});
+
+            // * It is refused as a conflict and the run stays on the second phase
+            expect(stale.status()).toBe(409);
+            const afterStale = await getRun(page, run.id);
+            expect(phaseStatuses(afterStale)).toEqual([['Draft', 'done', false], ['Review', 'started', true], ['Publish', 'not_started', false]]);
+            expect(phaseEvents(afterStale)).toEqual([
+                {type: 'phase_started', title: 'Draft'},
+                {type: 'phase_done', title: 'Draft'},
+                {type: 'current_phase_changed', title: 'Review'},
+                {type: 'phase_started', title: 'Review'},
+            ]);
+
+            // # Move on from the phase that is now current
+            expect((await moveRunToNextPhase(page, run.id, {expected_current_phase_id: phaseOf(afterStale, 'Review').checklist_id})).status()).toBe(200);
+
+            // * The run moves on to the third phase
+            expect(phaseStatuses(await getRun(page, run.id))).toEqual([['Draft', 'done', false], ['Review', 'done', false], ['Publish', 'started', true]]);
+        });
+
+        /**
          * @objective Moving on when the current phase was already finished does not finish it again.
          */
         test('does not write a second done event when moving on from a phase that is already done', {tag: '@playbooks'}, async ({page}) => {

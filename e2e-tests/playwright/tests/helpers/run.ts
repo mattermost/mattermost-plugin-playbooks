@@ -138,8 +138,9 @@ export function setRunPhase(page: Page, runId: string, checklistId: string) {
 }
 
 // Moves a run with phases of its own to the next phase. Without a body the phase it leaves is
-// finished, the same as {close_current: true}.
-export function moveRunToNextPhase(page: Page, runId: string, body?: {close_current?: boolean}) {
+// finished, the same as {close_current: true}. With expected_current_phase_id the move is refused
+// (409) once that phase is no longer the current one.
+export function moveRunToNextPhase(page: Page, runId: string, body?: {close_current?: boolean; expected_current_phase_id?: string}) {
     return page.request.post(`${runsApi}/${runId}/phases/move`, {...requestedWith, ...(body === undefined ? {} : {data: body})});
 }
 

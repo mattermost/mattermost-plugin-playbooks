@@ -29,8 +29,8 @@ interface Props {
     /** True for the phases of a run that has its own, which only people move. */
     custom?: boolean;
 
-    /** Custom phases, present when the viewer may move them: go to the next phase, keeping the current one open or finishing it. */
-    onMove?: (closeCurrent: boolean) => void;
+    /** Custom phases, present when the viewer may move them: go to the next phase from the one shown as current, keeping it open or finishing it. */
+    onMove?: (closeCurrent: boolean, expectedCurrentPhaseId: string) => void;
 
     /** Custom phases, present when the viewer may move them: mark a phase done, or reopen it. */
     onPhaseState?: (phaseId: string, state: 'done' | 'started') => void;
@@ -216,7 +216,7 @@ const PhaseTimeline = ({id, phases, override, onSetPhase, custom = false, onMove
                                 size='sm'
                                 onClick={() => {
                                     setMenu(null);
-                                    onMove(true);
+                                    onMove(true, current.checklist_id);
                                 }}
                                 data-testid='phase-timeline-next'
                             >
@@ -246,7 +246,7 @@ const PhaseTimeline = ({id, phases, override, onSetPhase, custom = false, onMove
                                                 data-testid='phase-timeline-keep-open'
                                                 onClick={() => {
                                                     setMenu(null);
-                                                    onMove(false);
+                                                    onMove(false, current.checklist_id);
                                                 }}
                                             >
                                                 {formatMessage({defaultMessage: 'Move to {next} and keep {current} open'}, {next: next.title, current: current.title})}
