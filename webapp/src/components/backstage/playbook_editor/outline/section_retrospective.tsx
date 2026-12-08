@@ -61,6 +61,7 @@ const SectionRetrospective = ({playbook, refetch, canEdit = true}: Props) => {
     const confirmedPlaybookRef = useRef(playbook);
     const saveChainRef = useRef(Promise.resolve());
     const pendingSavesRef = useRef(0);
+    const queuedUpdatesRef = useRef<Array<(base: typeof playbook) => typeof playbook>>([]);
     useEffect(() => {
         // Skip prop sync while saves (and their awaited refetches) are queued or in
         // flight so an older response cannot clobber newer optimistic metrics.
@@ -109,26 +110,31 @@ const SectionRetrospective = ({playbook, refetch, canEdit = true}: Props) => {
                 <Metrics
                     playbook={convertToPlaybookWithChecklist(playbook, propertyFields || [])} // TODO reduce prop scope to min-essentials
                     setPlaybook={(update) => {
+                        const apply = (base: typeof playbook) => {
+                            const current = convertToPlaybookWithChecklist(base, propertyFields || []);
+                            const next = typeof update === 'function' ? update(current) : {...current, ...update};
+                            return {...base, ...next};
+                        };
+
                         // Apply the update to the optimistic ref synchronously so a follow-up
                         // delete/add sees the new metrics list, then serialize the PUTs.
-                        const current = convertToPlaybookWithChecklist(playbookRef.current, propertyFields || []);
-                        const next = typeof update === 'function' ? update(current) : {...current, ...update};
-                        playbookRef.current = {...playbookRef.current, ...next};
-                        const snapshot = {...playbookRef.current};
+                        playbookRef.current = apply(playbookRef.current);
+                        queuedUpdatesRef.current.push(apply);
                         pendingSavesRef.current += 1;
 
                         const run = async () => {
                             try {
+                                // Built from the last saved state so a rejected earlier edit is not carried along.
+                                const payload = apply(confirmedPlaybookRef.current);
                                 try {
-                                    await savePlaybook(snapshot); // TODO replace with graphql / useUpdatePlaybook
+                                    await savePlaybook(payload); // TODO replace with graphql / useUpdatePlaybook
                                 } catch (err) {
-                                    // Drop the rejected edit so a later save does not persist it.
-                                    if (pendingSavesRef.current === 1) {
-                                        playbookRef.current = confirmedPlaybookRef.current;
-                                    }
+                                    queuedUpdatesRef.current.shift();
+                                    playbookRef.current = queuedUpdatesRef.current.reduce((pb, fn) => fn(pb), confirmedPlaybookRef.current);
                                     throw err;
                                 }
-                                confirmedPlaybookRef.current = snapshot;
+                                queuedUpdatesRef.current.shift();
+                                confirmedPlaybookRef.current = payload;
 
                                 // Only refetch after a successful PUT, and await it so the
                                 // next queued save sees server-assigned metric IDs.
