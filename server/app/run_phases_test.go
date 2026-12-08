@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/mattermost/mattermost/server/public/model"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -913,6 +914,102 @@ func TestPopulatePhasesStartsTheFirstPhaseWithTheRun(t *testing.T) {
 
 		assert.Equal(t, PhaseStatusSkipped, phases[0].Status)
 		assert.Zero(t, phases[0].StartedAt)
+	})
+}
+
+func TestDeletingTheListTheRunStartedIn(t *testing.T) {
+	list := func(id string, items ...ChecklistItem) Checklist {
+		return Checklist{ID: id, Title: id, Items: items}
+	}
+	// The run started in c1 at 1000, which is recorded, and c1 was then deleted.
+	run := func(events ...TimelineEvent) *PlaybookRun {
+		return &PlaybookRun{
+			ID: "run1", UseChecklistsAsPhases: true, CreateAt: 1000,
+			TimelineEvents: append([]TimelineEvent{phaseEvent(PhaseStarted, "c1", phaseSourceAutomatic, 1000)}, events...),
+			Checklists: []Checklist{
+				list("c2", phaseItem("b", ChecklistItemStateOpen, 0)),
+				list("c3", phaseItem("c", ChecklistItemStateOpen, 0)),
+			},
+		}
+	}
+	record := func(t *testing.T, r *PlaybookRun) ([]RunPhase, *phasesStore) {
+		t.Helper()
+		store := &phasesStore{}
+		phases, err := (&PlaybookRunServiceImpl{store: store}).recordPhaseEvents(r)
+		require.NoError(t, err)
+		return phases, store
+	}
+
+	t.Run("the next list starts when the run moves into it, not when the run was created", func(t *testing.T) {
+		r := run()
+		before := model.GetMillis()
+
+		phases, store := record(t, r)
+
+		after := model.GetMillis()
+		assert.Equal(t, []string{"c2:started*", "c3:not_started"}, phaseSummary(phases))
+		assert.GreaterOrEqual(t, phases[0].StartedAt, before)
+		assert.LessOrEqual(t, phases[0].StartedAt, after)
+
+		require.Len(t, store.events, 1)
+		assert.Equal(t, PhaseStarted, store.events[0].EventType)
+		assert.Equal(t, phases[0].StartedAt, store.events[0].EventAt)
+		assert.JSONEq(t, `{"checklist_id":"c2","title":"c2","source":"automatic"}`, store.events[0].Details)
+
+		// * The deleted list's start stays in the timeline
+		assert.Equal(t, int64(1000), ledgerFromEvents(r.TimelineEvents).entries["c1"].startedAt)
+	})
+
+	t.Run("the start is kept once recorded", func(t *testing.T) {
+		r := run()
+		first, _ := record(t, r)
+
+		again, store := record(t, r)
+
+		assert.Equal(t, first[0].StartedAt, again[0].StartedAt)
+		assert.Empty(t, store.commits)
+	})
+
+	t.Run("a list the run already moved to keeps its own start", func(t *testing.T) {
+		r := run(phaseEvent(PhaseDone, "c1", phaseSourceAutomatic, 1500), phaseEvent(PhaseStarted, "c2", phaseSourceAutomatic, 1500))
+
+		phases, store := record(t, r)
+
+		assert.Equal(t, []string{"c2:started*", "c3:not_started"}, phaseSummary(phases))
+		assert.Equal(t, int64(1500), phases[0].StartedAt)
+		assert.Empty(t, store.commits)
+	})
+
+	t.Run("a list the run was moved past does not start", func(t *testing.T) {
+		r := run(phaseEvent(PhaseStarted, "c3", phaseSourceManual, 2000))
+		r.PhaseOverrideChecklistID = "c3"
+
+		phases, store := record(t, r)
+
+		assert.Equal(t, []string{"c2:not_started", "c3:started*"}, phaseSummary(phases))
+		assert.Empty(t, store.commits)
+	})
+
+	t.Run("a list added before the one the run started in does not start", func(t *testing.T) {
+		r := run()
+		r.Checklists = append([]Checklist{list("c0", phaseItem("z", ChecklistItemStateOpen, 0)), list("c1", phaseItem("a", ChecklistItemStateOpen, 0))}, r.Checklists...)
+
+		phases, store := record(t, r)
+
+		assert.Equal(t, []string{"c0:not_started", "c1:started*", "c2:not_started", "c3:not_started"}, phaseSummary(phases))
+		assert.Equal(t, int64(1000), phases[1].StartedAt)
+		assert.Empty(t, store.commits)
+	})
+
+	t.Run("before anything is recorded, the first list starts with the run", func(t *testing.T) {
+		r := run()
+		r.TimelineEvents = nil
+
+		phases, store := record(t, r)
+
+		assert.Equal(t, int64(1000), phases[0].StartedAt)
+		require.Len(t, store.events, 1)
+		assert.Equal(t, int64(1000), store.events[0].EventAt)
 	})
 }
 

@@ -296,14 +296,14 @@ func earliest(current, candidate int64) int64 {
 }
 
 // runPhasesFrom computes a run's phases from its task state changes and the ledger its timeline
-// carries, which it also returns.
-func runPhasesFrom(run *PlaybookRun, changes []ChecklistItemStateChange) ([]RunPhase, phaseLedger) {
+// carries, which it also returns. now is when a phase the timeline cannot place starts.
+func runPhasesFrom(run *PlaybookRun, changes []ChecklistItemStateChange, now int64) ([]RunPhase, phaseLedger) {
 	ledger := ledgerFromEvents(run.TimelineEvents)
 	if !run.UseChecklistsAsPhases {
 		return ComputeCustomPhases(run.CustomPhases, ledger, run.CreateAt), ledger
 	}
 
-	phases := ComputePhasesWithOverride(run.Checklists, changes, run.PhaseOverrideChecklistID, phaseMoves(run, ledger))
+	phases := ComputePhasesWithOverride(run.Checklists, changes, run.PhaseOverrideChecklistID, phaseMoves(run, ledger, now))
 	applyLedger(phases, ledger)
 	return phases, ledger
 }

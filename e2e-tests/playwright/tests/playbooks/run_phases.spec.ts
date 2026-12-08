@@ -21,6 +21,7 @@ import {
     moveChecklist,
     phaseEvents,
     phaseOf,
+    phaseTimelineEvents,
     removeChecklist,
     restoreRun,
     setRunPhase,
@@ -771,6 +772,36 @@ test.describe('run phases', () => {
             const restRun = await getRun(page, run.id);
             expect(restRun.checklists.map((checklist) => checklist.title)).toEqual(['Triage', 'Containment']);
             expect(restRun.phases?.map((phase) => phase.title)).toEqual(['Triage', 'Containment']);
+        });
+
+        /**
+         * @objective Deleting the task list the run started in moves the run to the next one from then on; that
+         * phase does not take over the deleted one's start, which stays in the timeline.
+         */
+        test('starts the next phase when the first task list is deleted, not when the run started', {tag: '@playbooks'}, async ({page}) => {
+            // # Start a run with phases and read it, so its start in the first phase is recorded
+            const {run} = await startRun(page, {phases: true});
+            const started = await getRun(page, run.id);
+            const triageStart = phaseTimelineEvents(started).find((event) => event.event_type === 'phase_started');
+            expect(triageStart?.event_at).toBe(started.create_at);
+
+            // # Delete the first task list, where nothing was done
+            expect((await removeChecklist(page, run.id, 0)).ok()).toBe(true);
+
+            // * The run is in the next phase, started after the run was created
+            const restRun = await getRun(page, run.id);
+            expect(restRun.phases?.map((phase) => [phase.title, phase.status, phase.current])).toEqual([['Containment', 'started', true], ['Recovery', 'not_started', false]]);
+            const containment = phaseOf(restRun, 'Containment');
+            expect(containment.started_at).toBeGreaterThan(restRun.create_at);
+
+            // * The timeline keeps the deleted phase's start and records the next one's at its own time
+            const events = phaseTimelineEvents(restRun);
+            expect(phaseEvents(restRun)).toEqual([
+                {type: 'phase_started', title: 'Triage'},
+                {type: 'phase_started', title: 'Containment'},
+            ]);
+            expect(events.map((event) => event.event_at)).toEqual([restRun.create_at, containment.started_at]);
+            expect(events[0].id).toBe(triageStart?.id);
         });
     });
 

@@ -123,10 +123,10 @@ func firstChecklistWithTasks(checklists []Checklist) string {
 // phaseMoves are the starts the tasks do not tell: the run starting in its first phase, and every
 // phase the timeline says started. A phase the run reached stays started when work in the phase
 // before it is reopened, so what the timeline recorded is not undone by the tasks.
-func phaseMoves(run *PlaybookRun, ledger phaseLedger) []phaseMove {
+func phaseMoves(run *PlaybookRun, ledger phaseLedger, now int64) []phaseMove {
 	var moves []phaseMove
-	if first := firstChecklistWithTasks(run.Checklists); first != "" && run.CreateAt > 0 {
-		moves = append(moves, phaseMove{checklistID: first, at: run.CreateAt})
+	if initial, ok := initialPhaseMove(run, ledger, now); ok {
+		moves = append(moves, initial)
 	}
 	for checklistID, entry := range ledger.entries {
 		moves = append(moves, phaseMove{checklistID: checklistID, at: entry.startedAt})
@@ -138,6 +138,27 @@ func phaseMoves(run *PlaybookRun, ledger phaseLedger) []phaseMove {
 		return moves[i].checklistID < moves[j].checklistID
 	})
 	return moves
+}
+
+// initialPhaseMove starts the run in its first list with tasks when it was created, unless the
+// timeline already recorded where the run started. Once it did, the first list only starts, now,
+// when every list the timeline recorded was deleted, so it does not inherit the deleted one's start.
+func initialPhaseMove(run *PlaybookRun, ledger phaseLedger, now int64) (phaseMove, bool) {
+	first := firstChecklistWithTasks(run.Checklists)
+	if first == "" || run.CreateAt <= 0 {
+		return phaseMove{}, false
+	}
+	startRecorded := false
+	for _, entry := range ledger.entries {
+		startRecorded = startRecorded || entry.startedAt <= run.CreateAt
+	}
+	if !startRecorded {
+		return phaseMove{checklistID: first, at: run.CreateAt}, true
+	}
+	if slices.ContainsFunc(run.Checklists, func(checklist Checklist) bool { _, recorded := ledger.entries[checklist.ID]; return recorded }) {
+		return phaseMove{}, false
+	}
+	return phaseMove{checklistID: first, at: now}, true
 }
 
 // applyPhaseMoves lets those starts set when a phase started: the earliest of its first task
@@ -249,13 +270,13 @@ func (s *PlaybookRunServiceImpl) recordPhaseEvents(run *PlaybookRun) ([]RunPhase
 		return nil, nil
 	}
 
+	now := model.GetMillis()
 	changes, readErr := s.readStateChanges(run)
-	phases, ledger := runPhasesFrom(run, changes)
+	phases, ledger := runPhasesFrom(run, changes, now)
 	if readErr != nil || run.EndAt > 0 {
 		return phases, readErr
 	}
 
-	now := model.GetMillis()
 	planned := planPhaseEvents(phases, ledger, now)
 	if len(planned) == 0 {
 		return phases, nil
@@ -277,7 +298,7 @@ func (s *PlaybookRunServiceImpl) recordPhaseEvents(run *PlaybookRun) ([]RunPhase
 	}
 
 	// The times are now read from the events just written.
-	phases, _ = runPhasesFrom(run, changes)
+	phases, _ = runPhasesFrom(run, changes, now)
 	return phases, nil
 }
 
