@@ -5,12 +5,16 @@ import {act, renderHook, waitFor} from '@testing-library/react';
 
 import {PropertyFieldType} from 'src/types/properties';
 
-import {usePlaybook} from './playbooks';
+import {subscribeLHSRefresh} from 'src/components/backstage/lhs_navigation';
+
+import {usePlaybook, useUpdatePlaybook} from './playbooks';
 
 const mockClientFetchPlaybook = jest.fn();
 const mockIsFavoriteItem = jest.fn();
+const mockUpdatePlaybook = jest.fn();
 jest.mock('src/client', () => ({
     ...jest.requireActual('src/client'),
+    updatePlaybook: (...args: unknown[]) => mockUpdatePlaybook(...args),
     clientFetchPlaybook: (...args: unknown[]) => mockClientFetchPlaybook(...args),
     isFavoriteItem: (...args: unknown[]) => mockIsFavoriteItem(...args),
 }));
@@ -521,6 +525,41 @@ describe('Playbook hooks', () => {
                 expect(option).toHaveProperty('name', expect.any(String));
                 expect(option).toHaveProperty('color', expect.any(String));
             }
+        });
+    });
+    describe('useUpdatePlaybook', () => {
+        it('refreshes the LHS after a rename', async () => {
+            mockUpdatePlaybook.mockResolvedValue(undefined);
+            const lhsListener = jest.fn();
+            const unsubscribe = subscribeLHSRefresh(lhsListener);
+
+            const {result} = renderHook(() => useUpdatePlaybook(mockPlaybookID));
+            await act(async () => {
+                await result.current({title: 'Renamed'});
+            });
+            expect(mockUpdatePlaybook).toHaveBeenCalledWith(mockPlaybookID, {title: 'Renamed'});
+            expect(lhsListener).toHaveBeenCalledTimes(1);
+
+            await act(async () => {
+                await result.current({statusUpdateEnabled: false});
+            });
+            expect(lhsListener).toHaveBeenCalledTimes(1);
+
+            unsubscribe();
+        });
+
+        it('does not refresh the LHS when the update fails', async () => {
+            mockUpdatePlaybook.mockRejectedValue(new Error('rejected'));
+            const lhsListener = jest.fn();
+            const unsubscribe = subscribeLHSRefresh(lhsListener);
+
+            const {result} = renderHook(() => useUpdatePlaybook(mockPlaybookID));
+            await act(async () => {
+                await expect(result.current({title: 'Renamed'})).rejects.toThrow('rejected');
+            });
+            expect(lhsListener).not.toHaveBeenCalled();
+
+            unsubscribe();
         });
     });
 });

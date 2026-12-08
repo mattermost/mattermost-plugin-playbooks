@@ -181,13 +181,20 @@ export const usePlaybook = (id: string): [FullPlaybook, PlaybookFetchResult] => 
 };
 
 export const useUpdatePlaybook = (id?: string) => {
+    const refreshLHS = useLHSRefresh();
+
     return useCallback(async (updates: PlaybookUpdateFields) => {
         if (!id) {
             return;
         }
         await updatePlaybookRequest(id, updates);
         notifyPlaybookRefresh(id);
-    }, [id]);
+
+        // The LHS lists playbooks by title with a public/private icon.
+        if (updates.title !== undefined || updates.public !== undefined) {
+            refreshLHS();
+        }
+    }, [id, refreshLHS]);
 };
 
 export const useUpdatePlaybookFavorite = (id: string|undefined) => {
