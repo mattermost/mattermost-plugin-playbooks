@@ -5934,6 +5934,10 @@ func (s *PlaybookRunServiceImpl) MessageHasBeenPosted(post *model.Post) {
 			}).Error("unable retrieve run from ID")
 			return
 		}
+		// The tasks of a finished run cannot change.
+		if run.CurrentStatus == StatusFinished {
+			continue
+		}
 
 		for checklistNum, checklist := range run.Checklists {
 			for itemNum, item := range checklist.Items {

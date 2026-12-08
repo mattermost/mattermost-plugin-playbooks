@@ -406,14 +406,21 @@ func (s *PlaybookRunServiceImpl) addPhasesToChanges(run *PlaybookRun, changes ma
 }
 
 // capPhasesAtRunEnd stops the clock of phases still active when the run ended, so a finished run's
-// phases do not keep growing. It matches how run timing treats an ended run.
+// phases do not keep growing. It matches how run timing treats an ended run. A time after the end,
+// which only a change racing the end of the run can leave, is brought back to the end.
 func capPhasesAtRunEnd(phases []RunPhase, runEndAt int64) []RunPhase {
 	if runEndAt <= 0 {
 		return phases
 	}
 	for i := range phases {
+		if phases[i].StartedAt > runEndAt {
+			phases[i].StartedAt = runEndAt
+		}
+		if phases[i].EndedAt > runEndAt {
+			phases[i].EndedAt = runEndAt
+		}
 		if phases[i].StartedAt > 0 && phases[i].EndedAt == 0 {
-			phases[i].EndedAt = max(runEndAt, phases[i].StartedAt)
+			phases[i].EndedAt = runEndAt
 		}
 	}
 	return phases

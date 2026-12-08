@@ -232,10 +232,40 @@ func TestCapPhasesAtRunEnd(t *testing.T) {
 		assert.Zero(t, got[3].EndedAt)
 	})
 
-	t.Run("never ends a phase before it started", func(t *testing.T) {
+	t.Run("a phase started after the run ended starts and ends at the end, never ending before it started", func(t *testing.T) {
 		got := capPhasesAtRunEnd([]RunPhase{{Status: PhaseStatusStarted, StartedAt: 200}}, 100)
-		assert.Equal(t, int64(200), got[0].EndedAt)
+		assert.Equal(t, int64(100), got[0].StartedAt)
+		assert.Equal(t, int64(100), got[0].EndedAt)
 	})
+
+	t.Run("a phase finished after the run ended is brought back to the end", func(t *testing.T) {
+		got := capPhasesAtRunEnd([]RunPhase{
+			{Status: PhaseStatusDone, StartedAt: 40, EndedAt: 150},
+			{Status: PhaseStatusDone, StartedAt: 120, EndedAt: 150},
+			{Status: PhaseStatusDone, StartedAt: 40, EndedAt: 100},
+		}, 100)
+
+		assert.Equal(t, []int64{40, 100}, []int64{got[0].StartedAt, got[0].EndedAt})
+		assert.Equal(t, []int64{100, 100}, []int64{got[1].StartedAt, got[1].EndedAt})
+		assert.Equal(t, []int64{40, 100}, []int64{got[2].StartedAt, got[2].EndedAt}, "a phase finished exactly at the end keeps its times")
+	})
+}
+
+func TestFinishedRunPhasesStayWithinTheEnd(t *testing.T) {
+	// The last task was closed at 6000 by a request that raced the run ending at 5000.
+	run := phasesRun(true, phaseItem("a", ChecklistItemStateClosed, 6000))
+	run.CreateAt = 1000
+	run.EndAt = 5000
+	run.CurrentStatus = StatusFinished
+	store := &phasesStore{changes: []ChecklistItemStateChange{phaseChange("a", ChecklistItemStateClosed, 6000)}}
+
+	(&PlaybookRunServiceImpl{store: store}).PopulatePhases(run)
+
+	require.Len(t, run.Phases, 1)
+	assert.Equal(t, PhaseStatusDone, run.Phases[0].Status)
+	assert.Equal(t, int64(1000), run.Phases[0].StartedAt)
+	assert.Equal(t, int64(5000), run.Phases[0].EndedAt)
+	assert.Empty(t, store.commits, "nothing is recorded for a finished run")
 }
 
 func TestPopulatePhases(t *testing.T) {

@@ -1611,7 +1611,8 @@ type PlaybookRunStore interface {
 	UpdatePlaybookRun(playbookRun *PlaybookRun) (*PlaybookRun, error)
 
 	// UpdatePlaybookRunWithStateChanges updates a playbook run and appends the checklist item
-	// state changes in the same transaction, so the log can never disagree with the run.
+	// state changes in the same transaction, so the log can never disagree with the run. It fails
+	// with ErrPlaybookRunNotActive once the run is finished.
 	UpdatePlaybookRunWithStateChanges(playbookRun *PlaybookRun, changes []ChecklistItemStateChange) (*PlaybookRun, error)
 
 	// GetChecklistItemStateChanges returns every recorded checklist item state change for the

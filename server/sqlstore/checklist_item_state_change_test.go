@@ -6,6 +6,7 @@ package sqlstore
 import (
 	"testing"
 
+	"github.com/mattermost/mattermost/server/public/model"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -87,6 +88,51 @@ func TestChecklistItemStateChanges(t *testing.T) {
 		changes, err := store.GetChecklistItemStateChanges(run.ID)
 		require.NoError(t, err)
 		assert.Len(t, changes, 1)
+	})
+
+	t.Run("a state change on a run loaded after it finished is refused", func(t *testing.T) {
+		run := createRun(t)
+		require.NoError(t, store.FinishPlaybookRun(run.ID, model.GetMillis()))
+		finished, err := store.GetPlaybookRun(run.ID)
+		require.NoError(t, err)
+
+		finished.Checklists[0].Items[0].State = app.ChecklistItemStateClosed
+		_, err = store.UpdatePlaybookRunWithStateChanges(finished, []app.ChecklistItemStateChange{
+			changeFor(finished, 0, app.ChecklistItemStateOpen, app.ChecklistItemStateClosed, model.GetMillis()),
+		})
+		require.ErrorIs(t, err, app.ErrPlaybookRunNotActive)
+
+		stored, err := store.GetPlaybookRun(run.ID)
+		require.NoError(t, err)
+		assert.Equal(t, app.ChecklistItemStateOpen, stored.Checklists[0].Items[0].State)
+		changes, err := store.GetChecklistItemStateChanges(run.ID)
+		require.NoError(t, err)
+		assert.Empty(t, changes)
+	})
+
+	t.Run("a state change on a restored run goes through", func(t *testing.T) {
+		run := createRun(t)
+		require.NoError(t, store.FinishPlaybookRun(run.ID, model.GetMillis()))
+		require.NoError(t, store.RestorePlaybookRun(run.ID, model.GetMillis()+1))
+		restored, err := store.GetPlaybookRun(run.ID)
+		require.NoError(t, err)
+
+		restored.Checklists[0].Items[0].State = app.ChecklistItemStateClosed
+		_, err = store.UpdatePlaybookRunWithStateChanges(restored, []app.ChecklistItemStateChange{
+			changeFor(restored, 0, app.ChecklistItemStateOpen, app.ChecklistItemStateClosed, model.GetMillis()),
+		})
+		require.NoError(t, err)
+	})
+
+	t.Run("a plain update of a finished run is not refused", func(t *testing.T) {
+		run := createRun(t)
+		require.NoError(t, store.FinishPlaybookRun(run.ID, model.GetMillis()))
+		finished, err := store.GetPlaybookRun(run.ID)
+		require.NoError(t, err)
+
+		finished.Name = "renamed after the end"
+		_, err = store.UpdatePlaybookRun(finished)
+		require.NoError(t, err)
 	})
 
 	t.Run("a rejected state change rolls back the run update", func(t *testing.T) {

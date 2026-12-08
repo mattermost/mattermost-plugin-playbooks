@@ -576,7 +576,8 @@ func (s *playbookRunStore) UpdatePlaybookRun(playbookRun *app.PlaybookRun) (*app
 
 // UpdatePlaybookRunWithStateChanges updates a playbook run and appends the checklist item state
 // changes in the same transaction. It fails with app.ErrPlaybookRunChanged when the run was updated
-// after playbookRun was loaded, so the caller can reload the run and apply its change again.
+// after playbookRun was loaded, so the caller can reload the run and apply its change again, and with
+// app.ErrPlaybookRunNotActive when the run is finished.
 func (s *playbookRunStore) UpdatePlaybookRunWithStateChanges(playbookRun *app.PlaybookRun, changes []app.ChecklistItemStateChange) (*app.PlaybookRun, error) {
 	return s.updatePlaybookRun(playbookRun, changes, true)
 }
@@ -607,11 +608,17 @@ func (s *playbookRunStore) updatePlaybookRun(playbookRun *app.PlaybookRun, chang
 	defer s.store.finalizeTransaction(tx)
 
 	if failIfChanged {
-		var storedUpdateAt int64
-		if err = tx.Get(&storedUpdateAt, "SELECT UpdateAt FROM IR_Incident WHERE ID = $1 FOR UPDATE", playbookRun.ID); err != nil {
+		var stored struct {
+			UpdateAt      int64
+			CurrentStatus string
+		}
+		if err = tx.Get(&stored, "SELECT UpdateAt, CurrentStatus FROM IR_Incident WHERE ID = $1 FOR UPDATE", playbookRun.ID); err != nil {
 			return nil, errors.Wrapf(err, "failed to lock playbook run with id '%s'", playbookRun.ID)
 		}
-		if storedUpdateAt != loadedUpdateAt {
+		if stored.CurrentStatus == app.StatusFinished {
+			return nil, app.ErrPlaybookRunNotActive
+		}
+		if stored.UpdateAt != loadedUpdateAt {
 			return nil, app.ErrPlaybookRunChanged
 		}
 	}
