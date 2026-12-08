@@ -922,6 +922,35 @@ export type ReportTemplate = {
 
 export const fetchReportTemplates = () => doGet<ReportTemplate[]>(`${apiUrl}/reports/templates`);
 
+// AIAgent is an agent bot of the Agents plugin. The default agent comes first.
+export type AIAgent = {
+    id: string;
+    username: string;
+    displayName: string;
+    dmChannelID: string;
+};
+
+export const fetchAIAgents = async (): Promise<AIAgent[]> => {
+    const data = await doGet<{bots?: AIAgent[]}>(`${getSiteUrl()}/plugins/mattermost-ai/ai_bots`);
+    return data?.bots ?? [];
+};
+
+// saveChannelDraft stores a draft that appears in the channel's message box, ready to send.
+export const saveChannelDraft = (userId: string, channelId: string, message: string) => {
+    const now = Date.now();
+    return Client4.upsertDraft({
+        create_at: now,
+        update_at: now,
+        delete_at: 0,
+        user_id: userId,
+        channel_id: channelId,
+        root_id: '',
+        message,
+        props: {},
+        file_ids: [],
+    }, '');
+};
+
 export class ReportExportError extends Error {
     status: number;
     requestId: string | null;

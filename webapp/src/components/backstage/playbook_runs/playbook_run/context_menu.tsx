@@ -51,6 +51,7 @@ import {
     ToggleRunRetrospectiveMenuItem,
     ToggleRunStatusUpdateMenuItem,
 } from './controls';
+import AskAIReportMenuItem from './ask_ai_report_menu_item';
 
 export const CONTEXT_MENU_LOCATION = {
     RHS: 'rhs',
@@ -173,6 +174,9 @@ export const ContextMenu = ({playbookRun, hasPermanentViewerAccess, role, isFavo
                         <ExportRunReportMenuItem
                             onClick={() => setShowReportModal(true)}
                         />
+                    )}
+                    {reportsEnabled && (
+                        <AskAIReportMenuItem playbookRun={playbookRun}/>
                     )}
                     <SaveAsPlaybookMenuItem
                         playbookRun={playbookRun}

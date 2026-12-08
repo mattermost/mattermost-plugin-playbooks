@@ -40,11 +40,16 @@ type reportTemplate struct {
 
 func (p *PlaybooksToolProvider) addMCPHelperReportTools(server *mcphelper.Server) {
 	addMCPHelperTool(server, p.clientFactory, "export_run_report",
-		"Export a playbook run's report. Returns a link the user can open to get it as PDF, HTML or Markdown, and the report's content so you can answer questions about the run or draft a narrative from it. Ask the user what to include when they haven't said. Needs the Reports beta feature. Example: {\"run_id\": \"abc123...\", \"format\": \"pdf\", \"sections\": [\"summary\", \"timing\", \"tasks\", \"integrity\"]}",
+		"Export a playbook run's report. Returns a link the user can open to get it as PDF, HTML or Markdown, and the report's content so you can answer questions about the run or draft a narrative from it. "+
+			"When the user hasn't said what to include, ask who the report is for and choose from that: executives and boards want a short pdf with summary, updates and timing; "+
+			"auditors and regulators want a pdf with timeline, tasks, timing and integrity, plus transcript when they need the full record; "+
+			"the team's own review wants timeline, tasks, retro and timing, often as md to edit. The transcript can be long, so include it only when asked for. "+
+			"Call list_report_templates first and use a template whose name or sections fit. Needs the Reports beta feature. "+
+			"Example: {\"run_id\": \"abc123...\", \"format\": \"pdf\", \"sections\": [\"summary\", \"timing\", \"tasks\", \"integrity\"]}",
 		toolExportRunReport)
 
 	addMCPHelperTool(server, p.clientFactory, "list_report_templates",
-		"List the report templates an admin configured, with the sections each includes. Pass a template's id to export_run_report.",
+		"List the report templates an admin configured, with the sections each includes, such as a board pack or an auditor record. Pass a template's id to export_run_report.",
 		toolListReportTemplates)
 }
 
