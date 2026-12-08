@@ -164,9 +164,15 @@ const Metrics = ({
     };
 
     const confirmedDelete = () => {
+        const displayed = playbook.metrics[deletingIdx];
         setPlaybook((pb) => {
+            // pb can already reflect queued edits the displayed list doesn't show yet.
+            const index = displayed?.id ? pb.metrics.findIndex((m) => m.id === displayed.id) : deletingIdx;
+            if (index < 0) {
+                return pb;
+            }
             const metrics = [...pb.metrics];
-            metrics.splice(deletingIdx, 1);
+            metrics.splice(index, 1);
 
             return {
                 ...pb,
