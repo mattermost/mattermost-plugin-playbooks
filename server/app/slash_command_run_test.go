@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/mattermost/mattermost/server/public/model"
@@ -96,6 +97,46 @@ func TestResolveSlashCommandForRun(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "/echo INC-00001 @owner @creator @alice @alice,@bob", got)
 		api.AssertExpectations(t)
+	})
+
+	t.Run("run date in the creator's timezone", func(t *testing.T) {
+		api := &plugintest.API{}
+		creatorID := model.NewId()
+		api.On("GetUser", creatorID).Return(&model.User{Id: creatorID, Username: "creator", Timezone: model.StringMap{
+			"useAutomaticTimezone": "false",
+			"manualTimezone":       "Asia/Tokyo",
+		}}, nil)
+		svc := &PlaybookRunServiceImpl{
+			pluginAPI:       pluginapi.NewClient(api, &plugintest.Driver{}),
+			licenseChecker:  allowAllLicenseChecker{},
+			propertyService: &propertyService{},
+		}
+		createAt := time.Date(2026, 1, 1, 20, 0, 0, 0, time.UTC).UnixMilli()
+		run := &PlaybookRun{ID: "run1", ReporterUserID: creatorID, CreateAt: createAt}
+		got, err := svc.resolveSlashCommandForRun("/echo {RUN_DATE}", run)
+		require.NoError(t, err)
+		assert.Equal(t, "/echo 2026-01-02", got)
+	})
+
+	t.Run("field named RUN_DATE overrides the token", func(t *testing.T) {
+		svc := &PlaybookRunServiceImpl{
+			pluginAPI:       pluginapi.NewClient(&plugintest.API{}, &plugintest.Driver{}),
+			licenseChecker:  allowAllLicenseChecker{},
+			propertyService: &propertyService{},
+		}
+		fieldID := model.NewId()
+		run := &PlaybookRun{
+			ID: "run1",
+			PropertyFields: []PropertyField{{
+				PropertyField: model.PropertyField{ID: fieldID, Name: "Run_Date", Type: model.PropertyFieldTypeText},
+			}},
+			PropertyValues: []PropertyValue{
+				PropertyValue(model.PropertyValue{FieldID: fieldID, Value: json.RawMessage(`"Q3"`)}),
+			},
+		}
+		got, err := svc.resolveSlashCommandForRun("/echo {RUN_DATE}", run)
+		require.NoError(t, err)
+		assert.Equal(t, "/echo Q3", got)
 	})
 
 	t.Run("failed user lookup", func(t *testing.T) {

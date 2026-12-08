@@ -45,10 +45,10 @@ func (s *PlaybookRunServiceImpl) resolveSlashCommandForRun(command string, run *
 
 	lookup := func(name string) (slashCommandValue, bool, error) {
 		trimmed := strings.TrimSpace(name)
-		if isSystemToken(trimmed) {
+		field := findPropertyFieldByName(fields, trimmed)
+		if isSystemToken(trimmed) && (field == nil || !isFieldOverridableToken(trimmed)) {
 			return s.slashCommandSystemToken(run, trimmed, users, userErrs)
 		}
-		field := findPropertyFieldByName(fields, trimmed)
 		if field == nil {
 			return slashCommandValue{}, false, nil
 		}
@@ -125,6 +125,14 @@ func (s *PlaybookRunServiceImpl) slashCommandSystemToken(run *PlaybookRun, name 
 			return slashCommandValue{}, true, err
 		}
 		return value, true, nil
+	case "RUN_DATE":
+		var creator *model.User
+		if run.ReporterUserID != "" {
+			if user, err := s.pluginAPI.User.Get(run.ReporterUserID); err == nil {
+				creator = user
+			}
+		}
+		return slashCommandValue{Elements: []string{formatRunDate(run.CreateAt, creator)}}, true, nil
 	default:
 		// PROPERTY_USER is reserved and never resolved.
 		return slashCommandValue{}, true, nil

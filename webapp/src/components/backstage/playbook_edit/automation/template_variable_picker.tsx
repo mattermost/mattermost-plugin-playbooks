@@ -64,19 +64,19 @@ export const useTemplateTokenOptions = (fieldNames: string[]): TokenOption[] => 
     return useMemo(() => {
         const overriddenTokens = new Set(shadowedSystemTokens(fieldNames));
         return [
-            ...[...SYSTEM_TOKENS].
-                filter((token) => !overriddenTokens.has(token)).
-                map((token) => ({
+            ...[...SYSTEM_TOKENS]
+                .filter((token) => !overriddenTokens.has(token))
+                .map((token) => ({
                     value: token,
                     description: TOKEN_DESCRIPTIONS[token] ? formatMessage(TOKEN_DESCRIPTIONS[token]) : '',
                     isSystem: true,
                 })),
-            ...fieldNames.
-                filter((name) => {
+            ...fieldNames
+                .filter((name) => {
                     const upper = name.trim().toUpperCase();
                     return !SYSTEM_TOKENS.has(upper) || overriddenTokens.has(upper);
-                }).
-                map((name) => ({
+                })
+                .map((name) => ({
                     value: name,
                     description: '',
                     isSystem: false,
