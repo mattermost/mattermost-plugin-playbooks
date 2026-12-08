@@ -37,6 +37,7 @@ export const PlaybooksCategoryName = 'playbooksCategory';
 const pollInterval = 60000; // Poll every minute for updates
 
 type LHSData = {
+    teamID: string;
     runs: PlaybookRun[];
     playbooks: Playbook[];
 };
@@ -81,6 +82,7 @@ const useLHSData = (teamID: string) => {
                 return;
             }
             setData({
+                teamID,
                 runs: runsResult.items ?? [],
                 playbooks: playbooksResult?.items ?? [],
             });
@@ -125,7 +127,7 @@ const useLHSData = (teamID: string) => {
         };
     }, []);
 
-    if (error || !data) {
+    if (error || !data || data.teamID !== teamID) {
         return {groups: [] as SidebarGroup[], ready: false};
     }
 
