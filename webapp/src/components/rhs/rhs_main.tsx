@@ -267,6 +267,11 @@ const RightHandSidebar = () => {
         }
     }, [currentChannelId, fetchedRuns.runsInProgress, fetchedRuns.runsInProgressChannelID]);
 
+    // Not a channel
+    if (!currentChannelId) {
+        return <RHSHome/>;
+    }
+
     if (!fetchedRuns.runsInProgress || !fetchedRuns.runsFinished) {
         return <RHSLoading/>;
     }
@@ -290,11 +295,6 @@ const RightHandSidebar = () => {
             navigateToChannel(currentTeam.name, channelId);
         }
     };
-
-    // Not a channel
-    if (!currentChannelId) {
-        return <RHSHome/>;
-    }
 
     // Wait for full load to avoid flashing
     if (isLoading) {

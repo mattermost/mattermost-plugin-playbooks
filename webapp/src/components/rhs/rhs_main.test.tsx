@@ -99,6 +99,15 @@ describe('RHS auto-select', () => {
         expect((await findByTestId('rhs-run-details')).textContent).toBe('run_b');
         expect(queryByTestId('rhs-run-list')).toBeNull();
     });
+
+    it('shows the home view when no channel is selected', async () => {
+        mockChannelID = '';
+
+        const {findByTestId} = render(<RHSWrapped/>);
+
+        expect(await findByTestId('rhs-home')).toBeTruthy();
+        expect(mockFetch).not.toHaveBeenCalled();
+    });
 });
 
 describe('useFilteredSortedRuns', () => {
