@@ -374,7 +374,7 @@ func (s *PlaybookRunServiceImpl) SetRunPhase(playbookRunID, userID, checklistID 
 		return err
 	}
 
-	s.sendPlaybookRunUpdatedWS(playbookRunID)
+	s.sendPhaseChangeWS(playbookRunID, userID)
 	return nil
 }
 
@@ -389,4 +389,10 @@ func (s *PlaybookRunServiceImpl) reconcilePhases(run *PlaybookRun) []RunPhase {
 		logrus.WithError(err).WithField("playbook_run_id", run.ID).Warn("failed to read state changes to record phases")
 	}
 	return phases
+}
+
+// sendPhaseChangeWS also reaches the person who made the change, who may view the run without
+// following it, such as a system admin.
+func (s *PlaybookRunServiceImpl) sendPhaseChangeWS(playbookRunID, userID string) {
+	s.sendPlaybookRunUpdatedWS(playbookRunID, withRunWSOptions(&RunWSOptions{AdditionalUserIDs: []string{userID}}))
 }

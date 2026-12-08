@@ -29,5 +29,8 @@ export async function loginAs(page: Page, loginId: string, password: string) {
 // Logs in as the system admin (via API) and ensures the admin has a team. No
 // UI navigation — callers navigate to the page under test themselves.
 export async function loginAsAdmin(page: Page) {
+    await page.context().addInitScript(() => {
+        window.localStorage.setItem('__landingPageSeen__', 'true');
+    });
     await ensureAdminHasTeam(page.request);
 }

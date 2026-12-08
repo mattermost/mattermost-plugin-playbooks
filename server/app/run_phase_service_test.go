@@ -8,8 +8,14 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/golang/mock/gomock"
+	"github.com/mattermost/mattermost/server/public/model"
+	"github.com/mattermost/mattermost/server/public/plugin/plugintest"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+
+	mock_bot "github.com/mattermost/mattermost-plugin-playbooks/server/bot/mocks"
 )
 
 // stubPhaseStore is the store behind the service-level phase tests.
@@ -21,6 +27,8 @@ type stubPhaseStore struct {
 	reads   int
 	stored  *TimelineEvent
 	updated []*TimelineEvent
+	// notified lists the users sent a run update directly rather than through the run's channel.
+	notified []string
 }
 
 func (s *stubPhaseStore) GetChecklistItemStateChanges(string) ([]ChecklistItemStateChange, error) {
@@ -54,6 +62,12 @@ func newPhaseServiceHarness(t *testing.T, run *PlaybookRun) (*PlaybookRunService
 	svc, base := newModifyCheckedStateHarness(t, run, false)
 	store := &stubPhaseStore{stubRunStoreForCheckedState: *base}
 	svc.store = store
+
+	// Nobody is a member of the run's channel, and everyone can read it.
+	svc.api.(*plugintest.API).On("HasPermissionToChannel", mock.Anything, mock.Anything, model.PermissionReadChannel).Return(true).Maybe()
+	svc.permissions = NewPermissionsService(nil, svc, svc.pluginAPI, nil, nil)
+	svc.poster.(*mock_bot.MockPoster).EXPECT().PublishWebsocketEventToUserReliable(playbookRunUpdatedWSEvent, gomock.Any(), gomock.Any()).
+		Do(func(_ string, _ any, userID string) { store.notified = append(store.notified, userID) }).AnyTimes()
 	return svc, store
 }
 
@@ -78,6 +92,27 @@ func eventTypes(events []TimelineEvent) []timelineEventType {
 		out[i] = event.EventType
 	}
 	return out
+}
+
+func TestPhaseChangesReachThePersonWhoMadeThem(t *testing.T) {
+	// A system admin can change the phases of a run whose channel they are not in.
+	t.Run("setting the current phase", func(t *testing.T) {
+		svc, store := newPhaseServiceHarness(t, phasesServiceRun())
+		require.NoError(t, svc.SetRunPhase("run1", "admin1", "c3"))
+		assert.Equal(t, []string{"admin1"}, store.notified)
+	})
+
+	t.Run("moving to the next phase", func(t *testing.T) {
+		svc, store := newPhaseServiceHarness(t, customRun())
+		require.NoError(t, svc.MoveRunPhase("run1", "admin1", true))
+		assert.Equal(t, []string{"admin1"}, store.notified)
+	})
+
+	t.Run("marking a phase done", func(t *testing.T) {
+		svc, store := newPhaseServiceHarness(t, customRun())
+		require.NoError(t, svc.SetRunPhaseDone("run1", "admin1", "p1", true))
+		assert.Equal(t, []string{"admin1"}, store.notified)
+	})
 }
 
 func TestSetRunPhase(t *testing.T) {

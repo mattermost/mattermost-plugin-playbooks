@@ -78,7 +78,7 @@ func (s *PlaybookRunServiceImpl) MoveRunPhase(playbookRunID, userID string, clos
 		return err
 	}
 
-	s.sendPlaybookRunUpdatedWS(playbookRunID)
+	s.sendPhaseChangeWS(playbookRunID, userID)
 	return nil
 }
 
@@ -116,6 +116,6 @@ func (s *PlaybookRunServiceImpl) SetRunPhaseDone(playbookRunID, userID, phaseID 
 		return err
 	}
 
-	s.sendPlaybookRunUpdatedWS(playbookRunID)
+	s.sendPhaseChangeWS(playbookRunID, userID)
 	return nil
 }
