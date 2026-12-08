@@ -73,3 +73,10 @@ var ErrInvalidOwner = errors.New("invalid owner")
 
 // ErrChannelArchived occurs when trying to modify a run whose linked channel has been archived.
 var ErrChannelArchived = errors.New("channel is archived")
+
+// ErrSlashCommandVariable occurs when a checklist slash command's variables cannot be substituted safely.
+// The wrapped message is safe to show to the user; it names the variable and the rule, never the value.
+var ErrSlashCommandVariable = errors.New("invalid slash command variable")
+
+// ErrChecklistJSONTooLong occurs when checklist JSON exceeds the stored size limit.
+var ErrChecklistJSONTooLong = errors.New("checklist json too long")

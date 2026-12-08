@@ -19,6 +19,13 @@ type PropertyField struct {
 	Attrs       map[string]interface{} `json:"attrs"`
 }
 
+// PropertyFieldResponse is the body of a property field update.
+// CommandsRewritten reports whether a rename stored a slash-command rewrite.
+type PropertyFieldResponse struct {
+	PropertyField
+	CommandsRewritten bool `json:"commands_rewritten"`
+}
+
 // PropertyValue represents a property value
 type PropertyValue struct {
 	ID       string          `json:"id"`

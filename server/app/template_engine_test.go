@@ -502,6 +502,8 @@ func TestReplaceFieldInTemplate(t *testing.T) {
 
 	t.Run("surrounding text is preserved", func(t *testing.T) {
 		require.Equal(t, "prefix-{NewField}-suffix", ReplaceFieldInTemplate("prefix-{OldField}-suffix", "OldField", "NewField"))
+		require.Equal(t, "{Region}", ReplaceFieldInTemplate("{Zone\u00A0}", "Zone", "Region"))
+		require.Equal(t, "{Length}", ReplaceFieldInTemplate("{\u017Fize}", "Size", "Length"))
 	})
 }
 

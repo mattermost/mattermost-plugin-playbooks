@@ -59,6 +59,13 @@ type PropertyFieldRequest struct {
 	Attrs *PropertyFieldAttrsInput `json:"attrs,omitempty"`
 }
 
+// PropertyFieldResponse is the body of a property field update.
+// CommandsRewritten is true only when a rename stored a slash-command rewrite.
+type PropertyFieldResponse struct {
+	app.PropertyField
+	CommandsRewritten bool `json:"commands_rewritten"`
+}
+
 // NewPlaybookHandler returns a new playbook api handler
 func NewPlaybookHandler(router *mux.Router, playbookService app.PlaybookService, propertyService app.PropertyServiceReader, api *pluginapi.Client, configService config.Service, permissions *app.PermissionsService, licenseChecker app.LicenseChecker) *PlaybookHandler {
 	handler := &PlaybookHandler{
@@ -110,7 +117,7 @@ func NewPlaybookHandler(router *mux.Router, playbookService app.PlaybookService,
 	return handler
 }
 
-func (h *PlaybookHandler) validPlaybook(w http.ResponseWriter, logger logrus.FieldLogger, playbook *app.Playbook, previousTimingMetrics []app.TimingMetric) bool {
+func (h *PlaybookHandler) validPlaybook(w http.ResponseWriter, logger logrus.FieldLogger, playbook *app.Playbook, previousTimingMetrics []app.TimingMetric, existingCommands map[string]struct{}, knownNames []string) bool {
 	if playbook.WebhookOnCreationEnabled {
 		if err := app.ValidateWebhookURLs(playbook.WebhookOnCreationURLs); err != nil {
 			h.HandleErrorWithCode(w, logger, http.StatusBadRequest, err.Error(), err)
@@ -186,6 +193,10 @@ func (h *PlaybookHandler) validPlaybook(w http.ResponseWriter, logger logrus.Fie
 				h.HandleErrorWithCode(w, logger, http.StatusBadRequest, "invalid checklist item", err)
 				return false
 			}
+			if err := app.ValidateChecklistItemCommand(item.Command, existingCommands, knownNames); err != nil {
+				h.HandleErrorWithCode(w, logger, http.StatusBadRequest, err.Error(), err)
+				return false
+			}
 		}
 	}
 
@@ -232,7 +243,7 @@ func (h *PlaybookHandler) createPlaybook(c *Context, w http.ResponseWriter, r *h
 		}
 	}
 
-	if !h.validPlaybook(w, c.logger, &playbook, nil) {
+	if !h.validPlaybook(w, c.logger, &playbook, nil, nil, app.SlashCommandKnownNames(nil)) {
 		return
 	}
 
@@ -285,6 +296,27 @@ func (h *PlaybookHandler) getPlaybook(c *Context, w http.ResponseWriter, r *http
 	}
 
 	ReturnJSON(w, &playbook, http.StatusOK)
+}
+
+// playbookUpdateNeedsPropertyFields reports whether this update must load property fields.
+// A non-empty channel-name template is validated against them. A new or changed checklist
+// command that contains '{' may name a field; unchanged commands are not re-checked.
+func playbookUpdateNeedsPropertyFields(playbook, oldPlaybook app.Playbook) bool {
+	if playbook.ChannelNameTemplate != "" {
+		return true
+	}
+	existing := app.ChecklistCommandSet(oldPlaybook.Checklists)
+	for _, checklist := range playbook.Checklists {
+		for _, item := range checklist.Items {
+			if _, ok := existing[item.Command]; ok {
+				continue
+			}
+			if strings.Contains(item.Command, "{") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (h *PlaybookHandler) updatePlaybook(c *Context, w http.ResponseWriter, r *http.Request) {
@@ -346,7 +378,17 @@ func (h *PlaybookHandler) updatePlaybook(c *Context, w http.ResponseWriter, r *h
 	// Preserve server-managed counters that must not be set via REST PUT.
 	playbook.NextRunNumber = oldPlaybook.NextRunNumber
 
-	if !h.validPlaybook(w, c.logger, &playbook, oldPlaybook.TimingMetrics) {
+	// Field names are only needed to validate a channel-name template or a new command that
+	// contains a brace. System tokens are known without the read, and unchanged commands are not re-checked.
+	var propertyFields []app.PropertyField
+	if playbookUpdateNeedsPropertyFields(playbook, oldPlaybook) {
+		propertyFields, err = h.propertyService.GetPropertyFields(playbook.ID)
+		if err != nil {
+			h.HandleError(w, c.logger, err)
+			return
+		}
+	}
+	if !h.validPlaybook(w, c.logger, &playbook, oldPlaybook.TimingMetrics, app.ChecklistCommandSet(oldPlaybook.Checklists), app.SlashCommandKnownNames(propertyFields)) {
 		return
 	}
 
@@ -355,11 +397,6 @@ func (h *PlaybookHandler) updatePlaybook(c *Context, w http.ResponseWriter, r *h
 	// Sending ChannelNameTemplate: "" (intent: clear it) skips validation so both
 	// template and prefix can be cleared atomically in a single PUT.
 	if playbook.ChannelNameTemplate != "" {
-		propertyFields, err := h.propertyService.GetPropertyFields(playbook.ID)
-		if err != nil {
-			h.HandleError(w, c.logger, err)
-			return
-		}
 		if !h.validateTemplateWithFields(w, c.logger, playbook.ChannelNameTemplate, propertyFields) {
 			return
 		}
@@ -867,7 +904,13 @@ func (h *PlaybookHandler) importPlaybook(c *Context, w http.ResponseWriter, r *h
 		return
 	}
 
-	if !h.validPlaybook(w, c.logger, &playbook, nil) {
+	importFields := make([]app.PropertyField, 0, len(importBlock.Properties))
+	for _, epf := range importBlock.Properties {
+		var pf app.PropertyField
+		pf.Name = epf.Name
+		importFields = append(importFields, pf)
+	}
+	if !h.validPlaybook(w, c.logger, &playbook, nil, nil, app.SlashCommandKnownNames(importFields)) {
 		return
 	}
 
@@ -876,12 +919,6 @@ func (h *PlaybookHandler) importPlaybook(c *Context, w http.ResponseWriter, r *h
 		return
 	}
 
-	importFields := make([]app.PropertyField, 0, len(importBlock.Properties))
-	for _, epf := range importBlock.Properties {
-		var pf app.PropertyField
-		pf.Name = epf.Name
-		importFields = append(importFields, pf)
-	}
 	if !h.validateTemplateWithFields(w, c.logger, playbook.ChannelNameTemplate, importFields) {
 		return
 	}
@@ -1259,7 +1296,7 @@ func (h *PlaybookHandler) updatePlaybookPropertyField(c *Context, w http.Respons
 		}
 	}
 
-	updatedField, err := h.playbookService.UpdatePropertyField(playbookID, *propertyField)
+	updatedField, commandsRewritten, err := h.playbookService.RenamePropertyField(playbookID, existingField.Name, *propertyField)
 	if err != nil {
 		// Best-effort revert: if the template was updated but the field rename failed, try to
 		// roll the template back so we don't leave ChannelNameTemplate referencing a field name
@@ -1281,7 +1318,10 @@ func (h *PlaybookHandler) updatePlaybookPropertyField(c *Context, w http.Respons
 		return
 	}
 
-	ReturnJSON(w, updatedField, http.StatusOK)
+	ReturnJSON(w, PropertyFieldResponse{
+		PropertyField:     *updatedField,
+		CommandsRewritten: commandsRewritten,
+	}, http.StatusOK)
 }
 
 func (h *PlaybookHandler) deletePlaybookPropertyField(c *Context, w http.ResponseWriter, r *http.Request) {

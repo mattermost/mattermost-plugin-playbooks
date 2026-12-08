@@ -42,6 +42,15 @@ func (s *allocPlaybookServiceStub) UpdateChannelNameTemplateIfUnchanged(string, 
 	s.updateTemplateCalled++
 	return s.updateTemplateResult, s.updateTemplateErr
 }
+func (s *allocPlaybookServiceStub) GetChecklistsJSON(string) ([]byte, error) {
+	panic("not called")
+}
+func (s *allocPlaybookServiceStub) UpdateChecklistsIfUnchanged(string, []byte, []byte) (bool, error) {
+	panic("not called")
+}
+func (s *allocPlaybookServiceStub) RenamePropertyField(string, string, PropertyField) (*PropertyField, bool, error) {
+	panic("not called")
+}
 
 // Unused-by-resolveAndAllocate methods: panic to make accidental calls visible.
 func (s *allocPlaybookServiceStub) Create(Playbook, string) (string, error) { panic("not called") }

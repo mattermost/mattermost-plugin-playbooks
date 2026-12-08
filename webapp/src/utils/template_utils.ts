@@ -98,6 +98,72 @@ export function referencesFieldOverridableToken(template: string): boolean {
     return [...template.matchAll(/\{([^}]+)\}/g)].some((m) => FIELD_OVERRIDABLE_TOKENS.has(m[1].trim().toUpperCase()));
 }
 
+// Walk {…} groups. A name that itself contains '{' swallowed a later token, as in /{a{SEQ}.
+// Step one character and keep scanning, the way the server resumes at the next rune.
+// Other names are visited whole so an unknown field is still hinted.
+function forEachTemplateBrace(template: string, visit: (name: string, index: number) => void): void {
+    let i = 0;
+    while (i < template.length) {
+        if (template[i] !== '{') {
+            i += 1;
+            continue;
+        }
+        const match = (/^\{([^}]+)\}/).exec(template.slice(i));
+        const name = match ? match[1].trim() : '';
+        if (!match || !name || name.includes('{')) {
+            i += 1;
+            continue;
+        }
+        visit(name, i);
+        i += match[0].length;
+    }
+}
+
+// Field names in a template that are neither system tokens nor known fields.
+// skipJsonLike drops names containing " or :, so JSON such as {"a": 1} is not hinted.
+export function unknownTemplateFieldNames(template: string, fieldNames: string[], options?: {skipJsonLike?: boolean}): string[] {
+    const known = new Set(fieldNames.map((name) => name.toUpperCase()));
+    const names: string[] = [];
+    forEachTemplateBrace(template, (name) => {
+        if (SYSTEM_TOKENS.has(name.toUpperCase()) || known.has(name.toUpperCase())) {
+            return;
+        }
+        if (options?.skipJsonLike && (name.includes('"') || name.includes(':'))) {
+            return;
+        }
+        names.push(name);
+    });
+    return names;
+}
+
+// A known {Name} whose start is still inside the command trigger, including one that straddles it.
+export function slashCommandTriggerVariable(command: string, fieldNames: string[]): string | null {
+    const known = new Set<string>([...SYSTEM_TOKENS].map((name) => name.toUpperCase()));
+    fieldNames.forEach((name) => known.add(name.trim().toUpperCase()));
+    const trimmed = command.trim();
+    const spaceAt = trimmed.search(/\s/);
+    const triggerEnd = spaceAt === -1 ? trimmed.length : spaceAt;
+    let found: string | null = null;
+    forEachTemplateBrace(trimmed, (name, index) => {
+        if (found === null && known.has(name.toUpperCase()) && index < triggerEnd) {
+            found = name;
+        }
+    });
+    return found;
+}
+
+// Case-insensitive {Old Name} → {New Name}, matching the server's ReplaceFieldInTemplate.
+export function replaceFieldInTemplate(template: string, oldName: string, newName: string): string {
+    if (!template || !oldName) {
+        return template;
+    }
+    const escaped = oldName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+    // u folds case the way the server does, and [\s\p{Z}] is the server's padding.
+    // A function replacement keeps $& and $$ in the new name as literal text.
+    return template.replace(new RegExp(`\\{[\\s\\p{Z}]*${escaped}[\\s\\p{Z}]*\\}`, 'giu'), () => `{${newName}}`);
+}
+
 export type BuildTemplatePreviewOptions = {
     prefix?: string;
     userMap?: Record<string, string>;

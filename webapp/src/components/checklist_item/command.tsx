@@ -1,7 +1,12 @@
 // Copyright (c) 2020-present Mattermost, Inc. All Rights Reserved.
 // See LICENSE.txt for license information.
 
-import React, {useRef, useState} from 'react';
+import React, {
+    useEffect,
+    useMemo,
+    useRef,
+    useState,
+} from 'react';
 import {useIntl} from 'react-intl';
 
 import styled, {css} from 'styled-components';
@@ -14,6 +19,7 @@ import TextWithTooltipWhenEllipsis from 'src/components/widgets/text_with_toolti
 import CommandInput from 'src/components/command_input';
 import {CallsSlashCommandPrefix} from 'src/constants';
 import {runCallsSlashCommand} from 'src/utils';
+import {slashCommandTriggerVariable} from 'src/utils/template_utils';
 
 import Dropdown from 'src/components/dropdown';
 
@@ -32,6 +38,7 @@ interface CommandProps {
     command_last_run: number;
     command: string;
     isEditing: boolean;
+    fieldNames?: string[];
 
     onChangeCommand: (newCommand: string) => void;
 }
@@ -47,16 +54,37 @@ const Command = (props: CommandProps) => {
 
     const [playbookRun] = useRun(String(props.playbookRunId));
     const [commandOpen, setCommandOpen] = useState(false);
+    const [inputKey, setInputKey] = useState(0);
+
+    // Adopt a renamed command while the popover is closed. An open edit is left alone.
+    useEffect(() => {
+        if (!commandOpen) {
+            setCommand(props.command);
+        }
+    }, [commandOpen, props.command]);
+
+    const updateCommandOpen = (open: boolean) => {
+        if (open) {
+            setCommand(props.command);
+            setInputKey((key) => key + 1);
+        }
+        setCommandOpen(open);
+    };
 
     // Setting running to true triggers the timeout by setting the delay to RunningTimeout
     useTimeout(() => setRunning(false), running ? RunningTimeout : null);
+
+    const triggerVariable = useMemo(
+        () => slashCommandTriggerVariable(command, props.fieldNames ?? []),
+        [command, props.fieldNames],
+    );
 
     const placeholder = (
         <PlaceholderDiv
             $isDisabled={props.disabled}
             onClick={() => {
                 if (!props.disabled) {
-                    setCommandOpen((open) => !open);
+                    updateCommandOpen(!commandOpen);
                 }
             }}
         >
@@ -79,10 +107,11 @@ const Command = (props: CommandProps) => {
             onClick={() => {
                 if (!running) {
                     setRunning(true);
-                    clientRunChecklistItemSlashCommand(dispatch, props.playbookRunId || '', props.checklistNum, props.itemNum);
-                    if (props.command?.startsWith(CallsSlashCommandPrefix) && playbookRun) {
-                        runCallsSlashCommand(props.command, playbookRun.channel_id, playbookRun.team_id);
-                    }
+                    clientRunChecklistItemSlashCommand(dispatch, props.playbookRunId || '', props.checklistNum, props.itemNum).then((result) => {
+                        if (result?.command?.startsWith(CallsSlashCommandPrefix) && playbookRun) {
+                            runCallsSlashCommand(result.command, playbookRun.channel_id, playbookRun.team_id);
+                        }
+                    });
                 }
             }}
         >
@@ -94,7 +123,7 @@ const Command = (props: CommandProps) => {
         <CommandText
             onClick={() => {
                 if (!props.disabled) {
-                    setCommandOpen((open) => !open);
+                    updateCommandOpen(!commandOpen);
                 }
             }}
             $isDisabled={props.disabled}
@@ -151,21 +180,27 @@ const Command = (props: CommandProps) => {
     return (
         <Dropdown
             isOpen={commandOpen}
-            onOpenChange={setCommandOpen}
+            onOpenChange={updateCommandOpen}
             target={commandButton}
         >
             <FormContainer>
                 <CommandInputContainer>
                     <CommandInput
+                        key={inputKey}
                         command={command === '' ? '/' : command}
                         setCommand={setCommand}
                         autocompleteOnBottom={true}
+                        fieldNames={props.fieldNames}
                     />
                 </CommandInputContainer>
                 <CancelSaveButtons
-                    onCancel={() => setCommandOpen(false)}
+                    onCancel={() => updateCommandOpen(false)}
+                    saveDisabled={Boolean(triggerVariable)}
                     onSave={() => {
-                        setCommandOpen(false);
+                        if (triggerVariable) {
+                            return;
+                        }
+                        updateCommandOpen(false);
                         props.onChangeCommand(command);
                     }}
                 />
