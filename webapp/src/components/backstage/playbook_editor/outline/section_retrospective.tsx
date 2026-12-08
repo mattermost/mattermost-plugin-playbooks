@@ -58,13 +58,15 @@ const SectionRetrospective = ({playbook, refetch, canEdit = true}: Props) => {
     // Keep the latest playbook (including optimistic metric edits) so chained
     // savePlaybook calls do not race and overwrite each other with stale metrics.
     const playbookRef = useRef(playbook);
+    const confirmedPlaybookRef = useRef(playbook);
     const saveChainRef = useRef(Promise.resolve());
     const pendingSavesRef = useRef(0);
     useEffect(() => {
-        // Skip prop sync while saves (and their awaited refetches) are in flight so
-        // an older in-flight response cannot clobber newer optimistic metrics.
+        // Skip prop sync while saves (and their awaited refetches) are queued or in
+        // flight so an older response cannot clobber newer optimistic metrics.
         if (pendingSavesRef.current === 0) {
             playbookRef.current = playbook;
+            confirmedPlaybookRef.current = playbook;
         }
     }, [playbook]);
 
@@ -113,11 +115,21 @@ const SectionRetrospective = ({playbook, refetch, canEdit = true}: Props) => {
                         const next = typeof update === 'function' ? update(current) : {...current, ...update};
                         playbookRef.current = {...playbookRef.current, ...next};
                         const snapshot = {...playbookRef.current};
+                        pendingSavesRef.current += 1;
 
                         const run = async () => {
-                            pendingSavesRef.current += 1;
                             try {
-                                await savePlaybook(snapshot); // TODO replace with graphql / useUpdatePlaybook
+                                try {
+                                    await savePlaybook(snapshot); // TODO replace with graphql / useUpdatePlaybook
+                                } catch (err) {
+                                    // Drop the rejected edit so a later save does not persist it.
+                                    if (pendingSavesRef.current === 1) {
+                                        playbookRef.current = confirmedPlaybookRef.current;
+                                    }
+                                    throw err;
+                                }
+                                confirmedPlaybookRef.current = snapshot;
+
                                 // Only refetch after a successful PUT, and await it so the
                                 // next queued save sees server-assigned metric IDs.
                                 await refetch();

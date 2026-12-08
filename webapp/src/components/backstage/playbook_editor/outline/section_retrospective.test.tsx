@@ -5,6 +5,8 @@ import React from 'react';
 import renderer from 'react-test-renderer';
 import {IntlProvider} from 'react-intl';
 
+import {savePlaybook} from 'src/client';
+
 import SectionRetrospective from './section_retrospective';
 
 const renderWithIntl = (element: React.ReactElement) => renderer.create(
@@ -26,9 +28,13 @@ jest.mock('src/client', () => ({
     savePlaybook: jest.fn(),
 }));
 
+let mockMetricsProps: any;
 jest.mock('src/components/backstage/playbook_edit/metrics/metrics', () => ({
     __esModule: true,
-    default: () => <div data-testid='retrospective-metrics'/>,
+    default: (props: any) => {
+        mockMetricsProps = props;
+        return <div data-testid='retrospective-metrics'/>;
+    },
 }));
 
 jest.mock('src/components/markdown_edit', () => ({
@@ -103,5 +109,35 @@ describe('SectionRetrospective', () => {
         expect(treeStr).toContain('retrospective-interval-selector');
         expect(treeStr).toContain('retrospective-metrics');
         expect(treeStr).toContain('markdown-edit');
+    });
+
+    it('does not persist a rejected metric edit with the next save', async () => {
+        const mockSave = savePlaybook as jest.Mock;
+        mockSave.mockReset();
+        const playbook = makePlaybook({
+            metrics: [
+                {id: 'metric-a', title: 'A'},
+                {id: 'metric-b', title: 'B'},
+            ],
+        });
+
+        renderWithIntl(
+            <SectionRetrospective
+                playbook={playbook}
+                refetch={jest.fn()}
+            />,
+        );
+
+        mockSave.mockRejectedValueOnce(new Error('rejected'));
+        await expect(mockMetricsProps.setPlaybook((pb: any) => ({
+            ...pb,
+            metrics: [{...pb.metrics[0], title: 'Renamed'}, pb.metrics[1]],
+        }))).rejects.toThrow('rejected');
+
+        mockSave.mockResolvedValueOnce(undefined);
+        await mockMetricsProps.setPlaybook((pb: any) => ({...pb, metrics: pb.metrics.slice(0, 1)}));
+
+        expect(mockSave).toHaveBeenCalledTimes(2);
+        expect(mockSave.mock.calls[1][0].metrics).toEqual([{id: 'metric-a', title: 'A'}]);
     });
 });
