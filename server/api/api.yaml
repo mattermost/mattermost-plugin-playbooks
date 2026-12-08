@@ -3336,8 +3336,88 @@ components:
           type: string
         checklists:
           type: array
+          description: Replaces all checklists. Items without an id get a new one.
           items:
-            $ref: "#/components/schemas/Checklist"
+            $ref: "#/components/schemas/PlaybookChecklistUpdate"
+    PlaybookChecklistUpdate:
+      type: object
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+          description: The title of the checklist.
+          example: Triage issue
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PlaybookChecklistItemUpdate"
+    PlaybookChecklistItemUpdate:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          description: The checklist item identifier. Keep it to preserve the item across updates; leave it empty for a new item.
+          example: 6f6nsgxzoq84fqh1dnlyivgafd
+        title:
+          type: string
+        state:
+          type: string
+          enum:
+            - ""
+            - in_progress
+            - closed
+        state_modified:
+          type: integer
+          format: int64
+        assignee_id:
+          type: string
+        assignee_modified:
+          type: integer
+          format: int64
+        assignee_type:
+          type: string
+          nullable: true
+        assignee_property_field_id:
+          type: string
+          nullable: true
+        assignee_only_complete:
+          type: boolean
+          nullable: true
+        command:
+          type: string
+        command_last_run:
+          type: integer
+          format: int64
+        description:
+          type: string
+        delete_at:
+          type: integer
+          format: int64
+          description: The timestamp for the last time the item was skipped.
+        due_date:
+          type: integer
+          format: int64
+          description: Relative due date for the task, in milliseconds.
+        task_actions:
+          type: array
+          nullable: true
+          items:
+            type: object
+            properties:
+              trigger:
+                type: object
+              actions:
+                type: array
+                items:
+                  type: object
+        condition_id:
+          type: string
+        requirements:
+          type: array
+          nullable: true
+          items:
+            $ref: "#/components/schemas/TaskRequirement"
     Playbook:
       type: object
       properties:
