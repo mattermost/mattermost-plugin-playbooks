@@ -150,7 +150,7 @@ const AssignTo = (props: AssignedToProps) => {
                         nameFormatter={(preferredName) => (
                             <>
                                 {preferredName}
-                                <RolePillLabel data-testid={badgeTestId}>{label}</RolePillLabel>
+                                <RoleNameSuffix data-testid={badgeTestId}>{label}</RoleNameSuffix>
                             </>
                         )}
                     />
@@ -463,4 +463,8 @@ const RolePillLabel = styled.span`
     white-space: nowrap;
     font-size: 12px;
     line-height: 15px;
+`;
+
+const RoleNameSuffix = styled(RolePillLabel)`
+    margin-left: 6px;
 `;
