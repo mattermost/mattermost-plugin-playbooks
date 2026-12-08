@@ -357,7 +357,7 @@ const myPlaybookRunsByTeam = (
         }
 
         const existingAtDest = nextState[teamId]?.[playbookRun.channel_id];
-        if (isRun(existingAtDest) && existingAtDest.update_at > playbookRun.update_at) {
+        if (isRun(existingAtDest) && existingAtDest.id === playbookRun.id && existingAtDest.update_at > playbookRun.update_at) {
             return nextState;
         }
 

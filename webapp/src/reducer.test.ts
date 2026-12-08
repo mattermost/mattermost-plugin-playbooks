@@ -285,6 +285,17 @@ describe('websocket event actions', () => {
             expect(newState.myPlaybookRuns[moved.id]).toEqual(moved);
         });
 
+        it('accepts an update for a run whose channel slot holds a newer, different run', () => {
+            const other = {...testPlaybookRun, id: 'other_run', name: 'Other', update_at: 5000};
+            const state = makeStateWithRun(other);
+            const update = {...testPlaybookRun, name: 'Updated', update_at: 4500};
+
+            // @ts-ignore
+            const newState = reducer(state, playbookRunUpdated(update));
+
+            expect(newState.myPlaybookRunsByTeam[update.team_id]![update.channel_id]).toEqual(update);
+        });
+
         it('moves a run into an empty team_id slot for DM/GM channels', () => {
             const state = makeStateWithRun(testPlaybookRun);
             const movedToDM = {
