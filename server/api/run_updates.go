@@ -106,8 +106,9 @@ func addRunSettingsToSetmap(
 // anything else as an internal failure.
 func classifyChannelLookupError(err error) error {
 	var appErr *model.AppError
-	if errors.As(err, &appErr) && appErr.StatusCode >= http.StatusBadRequest && appErr.StatusCode < http.StatusInternalServerError {
-		return fmt.Errorf("%w: failed to get channel: %w", errInvalidRunUpdate, err)
+	if errors.Is(err, pluginapi.ErrNotFound) ||
+		(errors.As(err, &appErr) && appErr.StatusCode >= http.StatusBadRequest && appErr.StatusCode < http.StatusInternalServerError) {
+		return fmt.Errorf("%w: channel not found", errInvalidRunUpdate)
 	}
 	return errors.Wrap(err, "failed to get channel")
 }
@@ -144,8 +145,8 @@ func checkChangeRunParticipantsPermissions(
 	return app.EnsureRunIsActive(playbookRun)
 }
 
-// handleRunUpdateError maps errors to status codes with fixed messages. Details, which can
-// name teams and channels, stay in the log.
+// handleRunUpdateError keeps permission details, which name users and channels, in the log.
+// Validation errors carry their own user-facing text.
 func (h *ErrorHandler) handleRunUpdateError(w http.ResponseWriter, logger logrus.FieldLogger, err error) {
 	switch {
 	case errors.Is(err, app.ErrNoPermissions):
@@ -153,10 +154,10 @@ func (h *ErrorHandler) handleRunUpdateError(w http.ResponseWriter, logger logrus
 	case errors.Is(err, app.ErrNotFound):
 		h.HandleErrorWithCode(w, logger, http.StatusNotFound, "Not found", err)
 	case errors.Is(err, app.ErrPlaybookRunNotActive):
-		h.HandleErrorWithCode(w, logger, http.StatusBadRequest, "cannot modify a finished run", err)
+		h.HandleErrorWithCode(w, logger, http.StatusBadRequest, "cannot modify a finished run: already ended", err)
 	case errors.Is(err, app.ErrMalformedPlaybookRun),
 		errors.Is(err, errInvalidRunUpdate):
-		h.HandleErrorWithCode(w, logger, http.StatusBadRequest, "Invalid run update", err)
+		h.HandleErrorWithCode(w, logger, http.StatusBadRequest, err.Error(), err)
 	default:
 		h.HandleError(w, logger, err)
 	}

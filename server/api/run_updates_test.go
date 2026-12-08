@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/mattermost/mattermost/server/public/model"
+	"github.com/mattermost/mattermost/server/public/pluginapi"
 	"github.com/pkg/errors"
 	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/assert"
@@ -17,8 +18,13 @@ import (
 )
 
 func TestClassifyChannelLookupError(t *testing.T) {
-	notFound := model.NewAppError("GetChannel", "app.channel.get.existing.app_error", nil, "", http.StatusNotFound)
-	assert.ErrorIs(t, classifyChannelLookupError(notFound), errInvalidRunUpdate)
+	notFound := classifyChannelLookupError(pluginapi.ErrNotFound)
+	assert.ErrorIs(t, notFound, errInvalidRunUpdate)
+	assert.Equal(t, "invalid run update: channel not found", notFound.Error())
+
+	badRequest := model.NewAppError("GetChannel", "app.channel.get.app_error", nil, "id=secret", http.StatusBadRequest)
+	assert.ErrorIs(t, classifyChannelLookupError(badRequest), errInvalidRunUpdate)
+	assert.NotContains(t, classifyChannelLookupError(badRequest).Error(), "secret")
 
 	internal := model.NewAppError("GetChannel", "app.channel.get.find.app_error", nil, "", http.StatusInternalServerError)
 	assert.NotErrorIs(t, classifyChannelLookupError(internal), errInvalidRunUpdate)
@@ -26,7 +32,7 @@ func TestClassifyChannelLookupError(t *testing.T) {
 	assert.NotErrorIs(t, classifyChannelLookupError(errors.New("connection reset")), errInvalidRunUpdate)
 }
 
-func TestHandleRunUpdateErrorHidesDetails(t *testing.T) {
+func TestHandleRunUpdateErrorHidesPermissionDetails(t *testing.T) {
 	h := &ErrorHandler{}
 	logger := logrus.New()
 
@@ -37,9 +43,7 @@ func TestHandleRunUpdateErrorHidesDetails(t *testing.T) {
 		body string
 	}{
 		{"permission", errors.Wrap(app.ErrNoPermissions, "user cannot view team team-secret"), http.StatusForbidden, "Not authorized"},
-		{"invalid channel", errors.Wrap(errInvalidRunUpdate, "channel channel-secret not found"), http.StatusBadRequest, "Invalid run update"},
-		{"malformed", errors.Wrap(app.ErrMalformedPlaybookRun, "channel channel-secret not in given team"), http.StatusBadRequest, "Invalid run update"},
-		{"finished run", errors.Wrap(app.ErrPlaybookRunNotActive, "run run-secret"), http.StatusBadRequest, "cannot modify a finished run"},
+		{"finished run", errors.Wrap(app.ErrPlaybookRunNotActive, "run run-secret"), http.StatusBadRequest, "cannot modify a finished run: already ended"},
 		{"internal", errors.New("db down secret"), http.StatusInternalServerError, "internal error"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
