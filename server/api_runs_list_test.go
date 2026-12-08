@@ -112,6 +112,44 @@ func TestRunListREST(t *testing.T) {
 		assert.True(t, found)
 	})
 
+	t.Run("playbook titles are limited to playbooks the requester can view", func(t *testing.T) {
+		privateRun, err := e.PlaybooksClient.PlaybookRuns.Create(context.Background(), client.PlaybookRunCreateOptions{
+			Name:        "Private playbook run",
+			OwnerUserID: e.RegularUser.Id,
+			TeamID:      e.BasicTeam.Id,
+			PlaybookID:  e.BasicPrivatePlaybook.ID,
+		})
+		require.NoError(t, err)
+		_, err = e.PlaybooksClient.PlaybookRuns.AddParticipants(context.Background(), privateRun.ID, client.PlaybookRunParticipantsOptions{
+			UserIDs: []string{e.RegularUser2.Id},
+		})
+		require.NoError(t, err)
+
+		titles := func(c *client.Client) map[string]string {
+			result, err := c.PlaybookRuns.List(context.Background(), 0, 100, client.PlaybookRunListOptions{
+				TeamID:                  e.BasicTeam.Id,
+				ParticipantOrFollowerID: "me",
+				IncludePlaybookTitle:    true,
+				SkipExtras:              true,
+				SkipChecklists:          true,
+			})
+			require.NoError(t, err)
+			byRun := map[string]string{}
+			for _, item := range result.Items {
+				byRun[item.ID] = item.PlaybookTitle
+			}
+			return byRun
+		}
+
+		ownerTitles := titles(e.PlaybooksClient)
+		assert.Equal(t, e.BasicPrivatePlaybook.Title, ownerTitles[privateRun.ID])
+		assert.Equal(t, e.BasicPlaybook.Title, ownerTitles[e.BasicRun.ID])
+
+		participantTitles := titles(e.PlaybooksClient2)
+		require.Contains(t, participantTitles, privateRun.ID)
+		assert.Empty(t, participantTitles[privateRun.ID])
+	})
+
 	t.Run("playbooks with membership and favorite", func(t *testing.T) {
 		result, err := e.PlaybooksClient.Playbooks.List(context.Background(), e.BasicTeam.Id, 0, 100, client.PlaybookListOptions{
 			WithMembershipOnly: true,

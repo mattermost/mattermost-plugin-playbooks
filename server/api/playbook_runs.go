@@ -879,29 +879,31 @@ func (h *PlaybookRunHandler) enrichPlaybookRunList(results *app.GetPlaybookRunsR
 	}
 
 	if includePlaybookTitle {
-		// Mirror GraphQL's playbooksLoader: only expose titles the requester may view.
-		titles := map[string]string{}
-		for i := range results.Items {
-			playbookID := results.Items[i].PlaybookID
-			if playbookID == "" {
-				continue
+		// Mirror GraphQL's playbooksLoader: one batched read, then only titles the requester may view.
+		var playbookIDs []string
+		seen := map[string]bool{}
+		for _, run := range results.Items {
+			if run.PlaybookID != "" && !seen[run.PlaybookID] {
+				seen[run.PlaybookID] = true
+				playbookIDs = append(playbookIDs, run.PlaybookID)
 			}
-			title, ok := titles[playbookID]
-			if !ok {
-				pb, err := h.playbookService.Get(playbookID)
-				if err != nil {
-					// Missing playbook should not fail the whole list.
-					titles[playbookID] = ""
-					continue
-				}
-				if err := h.permissions.PlaybookViewWithPlaybook(userID, pb); err != nil {
-					titles[playbookID] = ""
-					continue
-				}
-				title = pb.Title
-				titles[playbookID] = title
+		}
+		if len(playbookIDs) > 0 {
+			playbooks, err := h.playbookService.GetPlaybooksForTeam(
+				app.RequesterInfo{UserID: userID},
+				"",
+				app.PlaybookFilterOptions{PlaybookIDs: playbookIDs, PerPage: len(playbookIDs)},
+			)
+			if err != nil {
+				return errors.Wrap(err, "failed to get playbooks for run titles")
 			}
-			results.Items[i].PlaybookTitle = title
+			titles := map[string]string{}
+			for _, pb := range h.permissions.FilterPlaybooksByViewPermission(userID, playbooks.Items) {
+				titles[pb.ID] = pb.Title
+			}
+			for i := range results.Items {
+				results.Items[i].PlaybookTitle = titles[results.Items[i].PlaybookID]
+			}
 		}
 	}
 
