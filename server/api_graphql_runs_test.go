@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/graph-gophers/graphql-go"
 	"github.com/stretchr/testify/assert"
@@ -388,6 +389,64 @@ func TestGraphQLRepeatedFieldsAreRejected(t *testing.T) {
 
 		require.Len(t, result.Errors, 1)
 		assert.Contains(t, result.Errors[0].Message, `requests the field "run" more than 3 times`)
+	})
+}
+
+func TestGraphQLMultipleOperationsAreRejected(t *testing.T) {
+	e := Setup(t)
+	e.CreateBasic()
+
+	type result struct {
+		Data   map[string]any
+		Errors []struct {
+			Message string
+		}
+	}
+
+	query := func(t *testing.T, body, operationName string, variables map[string]any) result {
+		t.Helper()
+
+		var res result
+		err := e.PlaybooksClient.DoGraphql(context.Background(), &client.GraphQLInput{
+			Query:         body,
+			OperationName: operationName,
+			Variables:     variables,
+		}, &res)
+		require.NoError(t, err)
+		return res
+	}
+
+	t.Run("a single operation is answered", func(t *testing.T) {
+		res := query(t, `query Probe($id: String!) { run(id: $id) { ...F } } fragment F on Run { id name }`,
+			"Probe", map[string]any{"id": e.BasicRun.ID})
+
+		require.Empty(t, res.Errors)
+		require.NotNil(t, res.Data["run"])
+	})
+
+	t.Run("two operations are refused", func(t *testing.T) {
+		res := query(t, `query Probe($id: String!) { run(id: $id) { id } } query Other($id: String!) { run(id: $id) { name } }`,
+			"Probe", map[string]any{"id": e.BasicRun.ID})
+
+		require.Len(t, res.Errors, 1)
+		assert.Contains(t, res.Errors[0].Message, "one operation")
+		assert.Empty(t, res.Data)
+	})
+
+	t.Run("many operations sharing a name and a fragment are refused quickly", func(t *testing.T) {
+		body := strings.Repeat("query Q($a:[ID]){...F}\n", 1300) + "fragment F on Query{__typename}"
+		ones := make([]any, 1000)
+		for i := range ones {
+			ones[i] = 1
+		}
+
+		start := time.Now()
+		res := query(t, body, "Q", map[string]any{"a": ones})
+		assert.Less(t, time.Since(start), 2*time.Second)
+
+		require.Len(t, res.Errors, 1)
+		assert.Contains(t, res.Errors[0].Message, "one operation")
+		assert.Empty(t, res.Data)
 	})
 }
 

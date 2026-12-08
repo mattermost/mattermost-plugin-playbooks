@@ -31,12 +31,66 @@ const (
 	// exponentially while the query text grows linearly.
 	maxQueryFieldSelections = 2000
 
+	// maxGraphQLOperations bounds the operations in a document. graphql-go validates variable uses
+	// once per operation that spreads a fragment or shares the requested name, so validation cost
+	// grows with the operation count. Webapp documents each hold one operation.
+	maxGraphQLOperations = 1
+
+	// maxVariableTypeListDepth bounds the list nesting of a variable type. graphql-go builds a path
+	// string per element of a variable value that grows with the nesting. Webapp variable types
+	// nest at most one list.
+	maxVariableTypeListDepth = 3
+
+	// maxVariableNameLength bounds a variable name. graphql-go formats a path that starts with the
+	// name for every list element and input object field of the supplied value. The longest
+	// webapp variable name is under 20 characters.
+	maxVariableNameLength = 32
+
+	// maxVariableObjects bounds the JSON objects across all supplied variables. graphql-go
+	// validates every field of an input object's type for each object supplied, whether the
+	// object sets it or not. The largest webapp payload, updatePlaybook's checklists, needs about
+	// 150 bytes per item, so the body limit admits a few thousand real items.
+	maxVariableObjects = 10_000
+
 	maxQuerySelectionDepth = 16
 )
 
+// checkGraphQLVariableLimits rejects supplied variables holding more JSON objects than
+// maxVariableObjects. It walks the values without recursion, so nesting depth cannot exhaust
+// the stack.
+func checkGraphQLVariableLimits(variables map[string]interface{}) error {
+	pending := make([]interface{}, 0, len(variables))
+	for _, value := range variables {
+		pending = append(pending, value)
+	}
+
+	objects := 0
+	for len(pending) > 0 {
+		value := pending[len(pending)-1]
+		pending = pending[:len(pending)-1]
+
+		switch t := value.(type) {
+		case map[string]interface{}:
+			objects++
+			if objects > maxVariableObjects {
+				return errors.Errorf("variables exceed the maximum of %d objects", maxVariableObjects)
+			}
+			for _, child := range t {
+				pending = append(pending, child)
+			}
+		case []interface{}:
+			pending = append(pending, t...)
+		}
+	}
+
+	return nil
+}
+
 // checkGraphQLQueryLimits rejects documents that would resolve the same field under several
-// response keys, which multiplies resolver and response cost without growing the request.
-// It runs before execution and fails closed: anything it cannot parse is rejected.
+// response keys, which multiplies resolver and response cost without growing the request,
+// documents with more than one operation, and variable definitions that make validating the
+// supplied variables costly. It runs before validation and execution and fails closed: anything
+// it cannot parse is rejected.
 func checkGraphQLQueryLimits(query string) error {
 	if len(query) > maxGraphQLQueryLength {
 		return errors.Errorf("query exceeds the maximum length of %d bytes", maxGraphQLQueryLength)
@@ -45,6 +99,9 @@ func checkGraphQLQueryLimits(query string) error {
 	doc, err := parseGraphQLDocument(query)
 	if err != nil {
 		return errors.Wrap(err, "unable to parse query")
+	}
+	if len(doc.operations) > maxGraphQLOperations {
+		return errors.New("query must contain exactly one operation")
 	}
 
 	expansion := &expansionCounter{fragments: doc.fragments, costs: map[string]int{}, expanding: map[string]bool{}}
@@ -234,9 +291,9 @@ type gqlDocument struct {
 	fragments  map[string][]gqlSelection
 }
 
-// parseGraphQLDocument reads only what the limit check needs: operations, fragment definitions and
-// their selection sets. Arguments, variable definitions and directives are skipped, since the
-// schema validates them during execution.
+// parseGraphQLDocument reads only what the limit check needs: operations, their variable
+// definitions, fragment definitions and their selection sets. Arguments, default values and
+// directives are skipped, since the schema validates them during execution.
 func parseGraphQLDocument(query string) (*gqlDocument, error) {
 	p := &gqlParser{lexer: gqlLexer{src: query}}
 	if err := p.advance(); err != nil {
@@ -263,7 +320,7 @@ func parseGraphQLDocument(query string) (*gqlDocument, error) {
 				}
 			}
 			if p.isPunct("(") {
-				if err := p.skipBalanced("(", ")"); err != nil {
+				if err := p.parseVariableDefinitions(); err != nil {
 					return nil, err
 				}
 			}
@@ -359,6 +416,97 @@ func (p *gqlParser) expectPunct(value string) error {
 		return p.unexpected()
 	}
 	return p.advance()
+}
+
+// parseVariableDefinitions reads `( $name: Type = Default @directives ... )`. graphql-go validates
+// a supplied value once per definition of its name, so each name may be defined only once, and
+// no longer than maxVariableNameLength.
+func (p *gqlParser) parseVariableDefinitions() error {
+	if err := p.expectPunct("("); err != nil {
+		return err
+	}
+
+	defined := map[string]bool{}
+	for !p.isPunct(")") {
+		if err := p.expectPunct("$"); err != nil {
+			return err
+		}
+		name, err := p.expectName()
+		if err != nil {
+			return err
+		}
+		if len(name) > maxVariableNameLength {
+			return errors.Errorf("variable name exceeds the maximum length of %d characters", maxVariableNameLength)
+		}
+		if defined[name] {
+			return errors.Errorf("variable %q is defined more than once", "$"+name)
+		}
+		defined[name] = true
+
+		if err = p.expectPunct(":"); err != nil {
+			return err
+		}
+		if err = p.parseVariableType(name); err != nil {
+			return err
+		}
+		if p.isPunct("=") {
+			if err = p.advance(); err != nil {
+				return err
+			}
+			if err = p.skipValue(); err != nil {
+				return err
+			}
+		}
+		if err = p.skipDirectives(); err != nil {
+			return err
+		}
+	}
+
+	return p.advance()
+}
+
+// parseVariableType reads a type, which is a name wrapped in lists, each level optionally non-null.
+func (p *gqlParser) parseVariableType(variable string) error {
+	depth := 0
+	for p.isPunct("[") {
+		depth++
+		if depth > maxVariableTypeListDepth {
+			return errors.Errorf("variable %q type nests lists more than %d levels", "$"+variable, maxVariableTypeListDepth)
+		}
+		if err := p.advance(); err != nil {
+			return err
+		}
+	}
+
+	if _, err := p.expectName(); err != nil {
+		return err
+	}
+	for range depth {
+		if p.isPunct("!") {
+			if err := p.advance(); err != nil {
+				return err
+			}
+		}
+		if err := p.expectPunct("]"); err != nil {
+			return err
+		}
+	}
+	if p.isPunct("!") {
+		return p.advance()
+	}
+	return nil
+}
+
+func (p *gqlParser) skipValue() error {
+	switch {
+	case p.isPunct("["):
+		return p.skipBalanced("[", "]")
+	case p.isPunct("{"):
+		return p.skipBalanced("{", "}")
+	case p.tok.kind == tokValue, p.tok.kind == tokName:
+		return p.advance()
+	}
+	return p.unexpected()
 }
 
 func (p *gqlParser) parseSelectionSet() ([]gqlSelection, error) {
