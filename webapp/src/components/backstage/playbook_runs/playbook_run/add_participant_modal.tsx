@@ -15,7 +15,7 @@ import {useAppDispatch, useAppSelector} from 'src/hooks/redux';
 
 import GenericModal from 'src/components/widgets/generic_modal';
 import {PlaybookRun} from 'src/types/playbook_run';
-import {useManageRunMembership} from 'src/graphql/hooks';
+import {useManageRunMembership} from 'src/hooks/playbooks';
 
 import CheckboxInput from 'src/components/backstage/runs_list/checkbox_input';
 
@@ -162,9 +162,7 @@ const AddParticipantsModal = ({playbookRun, id, title, show, hideModal}: Props) 
                 showDefaultOptions={isDMGM}
                 customSelectStyles={selectStyles}
                 setValues={setProfiles}
-                placeholder={isDMGM ?
-                    formatMessage({defaultMessage: 'Select channel members'}) :
-                    formatMessage({defaultMessage: 'Search for people'})
+                placeholder={isDMGM ? formatMessage({defaultMessage: 'Select channel members'}) : formatMessage({defaultMessage: 'Search for people'})
                 }
             />
         </GenericModal>

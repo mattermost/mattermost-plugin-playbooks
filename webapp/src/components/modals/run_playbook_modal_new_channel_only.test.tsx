@@ -48,7 +48,7 @@ jest.mock('react-redux', () => {
     };
 });
 
-jest.mock('src/graphql/hooks', () => ({
+jest.mock('src/hooks/playbooks', () => ({
     usePlaybook: jest.fn(),
 }));
 
@@ -176,14 +176,6 @@ jest.mock('src/components/backstage/styles', () => ({
             ))}
         </select>
     ),
-}));
-
-jest.mock('@apollo/client', () => ({
-    ApolloProvider: ({children}: {children: React.ReactNode}) => <>{children}</>,
-}));
-
-jest.mock('src/graphql_client', () => ({
-    getPlaybooksGraphQLClient: () => ({}),
 }));
 
 const makePlaybookWithNewChannelOnly = (newChannelOnly: boolean) => ({

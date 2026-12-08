@@ -1,15 +1,29 @@
 // Copyright (c) 2020-present Mattermost, Inc. All Rights Reserved.
 // See LICENSE.txt for license information.
 
-import {PlaybookRunType, RunStatus} from 'src/graphql/generated/graphql';
 import {PropertyField, PropertyValue} from 'src/types/properties';
 
 import {TimelineEvent} from 'src/types/rhs';
 import {Checklist, ChecklistItem} from 'src/types/playbook';
 import {TimingMetric} from 'src/types/timing_metrics';
 
-// Re-export for backward compatibility
-export {RunStatus as PlaybookRunStatus};
+/** Matches the server run type strings and the former GraphQL PlaybookRunType enum. */
+export const PlaybookRunType = {
+    ChannelChecklist: 'channelChecklist',
+    Playbook: 'playbook',
+} as const;
+export type PlaybookRunType = (typeof PlaybookRunType)[keyof typeof PlaybookRunType];
+
+/** Matches the server CurrentStatus strings and the former GraphQL RunStatus enum. */
+export const RunStatus = {
+    Finished: 'Finished',
+    InProgress: 'InProgress',
+} as const;
+export type RunStatus = (typeof RunStatus)[keyof typeof RunStatus];
+
+/** Alias kept for call sites that already use PlaybookRunStatus. */
+export const PlaybookRunStatus = RunStatus;
+export type PlaybookRunStatus = RunStatus;
 
 export interface PlaybookRun {
     id: string;
@@ -77,6 +91,15 @@ export interface PlaybookRun {
 
     /** Computed server-side; closed or skipped counts as completed. */
     task_completed?: number;
+
+    /** Populated on list responses when include_favorite is requested. */
+    is_favorite?: boolean;
+
+    /** Populated on list responses when include_followers is requested. */
+    followers?: string[];
+
+    /** Populated on list responses when include_playbook_title is requested. */
+    playbook_title?: string;
 }
 
 export interface PlaybookRunConnection extends Partial<PlaybookRun> {
@@ -136,10 +159,18 @@ export interface FetchPlaybookRunsParams {
     participant_or_follower_id?: string;
     search_term?: string;
     playbook_id?: string;
+    channel_id?: string;
     active_gte?: number;
     active_lt?: number;
     started_gte?: number;
     started_lt?: number;
+    include_favorites?: boolean;
+    skip_extras?: boolean;
+    skip_checklists?: boolean;
+    include_favorite?: boolean;
+    include_followers?: boolean;
+    include_playbook_title?: boolean;
+    omit_ended?: boolean;
 }
 
 export interface FetchPlaybookRunsParamsTime {

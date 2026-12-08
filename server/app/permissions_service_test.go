@@ -818,6 +818,9 @@ func (s *stubRunService) UnfollowMultiple(string, []string) error {
 func (s *stubRunService) GetFollowers(string) ([]string, error) {
 	panic("stubRunService: GetFollowers not implemented")
 }
+func (s *stubRunService) GetFollowersForRuns([]string) (map[string][]string, error) {
+	panic("stubRunService: GetFollowersForRuns not implemented")
+}
 func (s *stubRunService) RestorePlaybookRun(string, string) error {
 	panic("stubRunService: RestorePlaybookRun not implemented")
 }
@@ -836,7 +839,7 @@ func (s *stubRunService) AddParticipants(string, []string, string, bool, bool) (
 func (s *stubRunService) GetPlaybookRunIDsForUser(string) ([]string, error) {
 	panic("stubRunService: GetPlaybookRunIDsForUser not implemented")
 }
-func (s *stubRunService) GraphqlUpdate(string, map[string]interface{}) error {
+func (s *stubRunService) GraphqlUpdate(string, string, map[string]interface{}) error {
 	panic("stubRunService: GraphqlUpdate not implemented")
 }
 func (s *stubRunService) MessageHasBeenPosted(*model.Post) {
@@ -935,13 +938,16 @@ func (s *stubPlaybookService) ReorderPropertyFields(string, string, int) ([]Prop
 func (s *stubPlaybookService) IncrementRunNumber(string) (int64, error) {
 	panic("stubPlaybookService: IncrementRunNumber not implemented")
 }
-func (s *stubPlaybookService) GraphqlUpdate(string, map[string]interface{}) error {
+func (s *stubPlaybookService) GraphqlUpdate(string, map[string]interface{}, string) error {
 	panic("stubPlaybookService: GraphqlUpdate not implemented")
 }
-func (s *stubPlaybookService) AddPlaybookMember(string, string) error {
+func (s *stubPlaybookService) ValidateRunNumberPrefixUnique(string, string, string) error {
+	panic("stubPlaybookService: ValidateRunNumberPrefixUnique not implemented")
+}
+func (s *stubPlaybookService) AddPlaybookMember(string, string, string) error {
 	panic("stubPlaybookService: AddPlaybookMember not implemented")
 }
-func (s *stubPlaybookService) RemovePlaybookMember(string, string) error {
+func (s *stubPlaybookService) RemovePlaybookMember(string, string, string) error {
 	panic("stubPlaybookService: RemovePlaybookMember not implemented")
 }
 func (s *stubPlaybookService) AddMetric(string, PlaybookMetricConfig) error {

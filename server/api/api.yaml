@@ -124,6 +124,48 @@ paths:
           schema:
             type: boolean
             default: false
+        - name: include_favorites
+          in: query
+          description: When listing with participant_or_follower_id, also include runs the user has favorited.
+          required: false
+          schema:
+            type: boolean
+            default: false
+        - name: skip_extras
+          in: query
+          description: Omit timeline events, status posts, and metrics from each run in the response.
+          required: false
+          schema:
+            type: boolean
+            default: false
+        - name: skip_checklists
+          in: query
+          description: Omit checklist payloads after computing task_total and task_completed.
+          required: false
+          schema:
+            type: boolean
+            default: false
+        - name: include_favorite
+          in: query
+          description: Attach is_favorite for the current user on each returned run.
+          required: false
+          schema:
+            type: boolean
+            default: false
+        - name: include_followers
+          in: query
+          description: Attach followers on each returned run.
+          required: false
+          schema:
+            type: boolean
+            default: false
+        - name: include_playbook_title
+          in: query
+          description: Attach playbook_title on each returned run.
+          required: false
+          schema:
+            type: boolean
+            default: false
         - name: since
           in: query
           description: Return only PlaybookRuns created/modified since the given timestamp (in milliseconds).
@@ -577,6 +619,35 @@ paths:
                   type: string
                   description: The new summary of the playbook run. Can be empty to clear the summary.
                   example: "## Incident Summary\n\nResolved the server outage."
+                channel_id:
+                  type: string
+                  description: |
+                    Move the run to this channel. The user needs permission to manage the channel's properties,
+                    or read access for direct and group messages. Playbook runs can't move to direct or group
+                    messages, and team channels must belong to the run's team.
+                  example: 2xmsb3rcatd6igygkeqq74wwwy
+                create_channel_member_on_new_participant:
+                  type: boolean
+                  description: Add new participants to the run's channel.
+                remove_channel_member_on_removed_participant:
+                  type: boolean
+                  description: Remove participants from the run's channel when they leave the run.
+                status_update_broadcast_channels_enabled:
+                  type: boolean
+                  description: Broadcast status updates to the broadcast channels.
+                status_update_broadcast_webhooks_enabled:
+                  type: boolean
+                  description: Send status updates to the status update webhooks.
+                broadcast_channel_ids:
+                  type: array
+                  description: Channels that receive status updates. The user must be able to post in any channel being added.
+                  items:
+                    type: string
+                webhook_on_status_update_urls:
+                  type: array
+                  description: HTTP or HTTPS URLs that receive status updates. At most 64.
+                  items:
+                    type: string
       x-codeSamples:
         - lang: curl
           source: |
@@ -820,6 +891,177 @@ paths:
       responses:
         200:
           description: Owner successfully changed.
+        400:
+          $ref: "#/components/responses/400"
+        403:
+          $ref: "#/components/responses/403"
+        500:
+          $ref: "#/components/responses/500"
+
+  /plugins/playbooks/api/v0/runs/{id}/participants:
+    post:
+      summary: Add participants to a playbook run
+      description: |
+        Users who can view the run can add themselves. Adding anyone else requires permission to manage the run,
+        and the run must not be finished. Users who aren't on the run's team are skipped.
+      operationId: addPlaybookRunParticipants
+      security:
+        - BearerAuth: []
+      tags:
+        - PlaybookRuns
+      parameters:
+        - in: path
+          name: id
+          schema:
+            type: string
+          required: true
+          description: ID of the playbook run.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                user_ids:
+                  type: array
+                  minItems: 1
+                  items:
+                    type: string
+                  example: ["hx7fqtqxp7nn8129t7e505ls6s"]
+                force_add_to_channel:
+                  type: boolean
+                  description: Add the users to the run's channel even if the run doesn't add new participants to the channel.
+              required:
+                - user_ids
+      x-codeSamples:
+        - lang: curl
+          source: |
+            curl -X POST 'http://localhost:8065/plugins/playbooks/api/v0/runs/1igmynxs77ywmcbwbsujzktter/participants' \
+            -H 'Authorization: Bearer 9g64ig7q9pds8yjz8rsgd6e36e'\
+            -d '{"user_ids": ["hx7fqtqxp7nn8129t7e505ls6s"]}'
+      responses:
+        200:
+          description: Participants added. Returns the updated playbook run.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlaybookRun"
+        400:
+          $ref: "#/components/responses/400"
+        403:
+          $ref: "#/components/responses/403"
+        500:
+          $ref: "#/components/responses/500"
+    delete:
+      summary: Remove participants from a playbook run
+      description: |
+        Users who can view the run can remove themselves. Removing anyone else requires permission to manage the run,
+        and the run must not be finished. Removed users also stop following the run.
+      operationId: removePlaybookRunParticipants
+      security:
+        - BearerAuth: []
+      tags:
+        - PlaybookRuns
+      parameters:
+        - in: path
+          name: id
+          schema:
+            type: string
+          required: true
+          description: ID of the playbook run.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                user_ids:
+                  type: array
+                  minItems: 1
+                  items:
+                    type: string
+                  example: ["hx7fqtqxp7nn8129t7e505ls6s"]
+              required:
+                - user_ids
+      x-codeSamples:
+        - lang: curl
+          source: |
+            curl -X DELETE 'http://localhost:8065/plugins/playbooks/api/v0/runs/1igmynxs77ywmcbwbsujzktter/participants' \
+            -H 'Authorization: Bearer 9g64ig7q9pds8yjz8rsgd6e36e'\
+            -d '{"user_ids": ["hx7fqtqxp7nn8129t7e505ls6s"]}'
+      responses:
+        200:
+          description: Participants removed. Returns the updated playbook run.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlaybookRun"
+        400:
+          $ref: "#/components/responses/400"
+        403:
+          $ref: "#/components/responses/403"
+        500:
+          $ref: "#/components/responses/500"
+
+  /plugins/playbooks/api/v0/runs/{id}/favorite:
+    put:
+      summary: Favorite a playbook run
+      description: |
+        Marks the run as a favorite for the current user. Requires permission to view the run
+        (same as the GraphQL `setRunFavorite` mutation). Idempotent: succeeds if the run is already a favorite.
+      operationId: addPlaybookRunFavorite
+      security:
+        - BearerAuth: []
+      tags:
+        - PlaybookRuns
+      parameters:
+        - in: path
+          name: id
+          schema:
+            type: string
+          required: true
+          description: ID of the playbook run.
+      x-codeSamples:
+        - lang: curl
+          source: |
+            curl -X PUT 'http://localhost:8065/plugins/playbooks/api/v0/runs/1igmynxs77ywmcbwbsujzktter/favorite' \
+            -H 'Authorization: Bearer 9g64ig7q9pds8yjz8rsgd6e36e'
+      responses:
+        204:
+          description: Run successfully favorited.
+        400:
+          $ref: "#/components/responses/400"
+        403:
+          $ref: "#/components/responses/403"
+        500:
+          $ref: "#/components/responses/500"
+    delete:
+      summary: Unfavorite a playbook run
+      description: |
+        Removes the run from the current user's favorites. Requires permission to view the run
+        (same as the GraphQL `setRunFavorite` mutation). Idempotent: succeeds if the run is not a favorite.
+      operationId: removePlaybookRunFavorite
+      security:
+        - BearerAuth: []
+      tags:
+        - PlaybookRuns
+      parameters:
+        - in: path
+          name: id
+          schema:
+            type: string
+          required: true
+          description: ID of the playbook run.
+      x-codeSamples:
+        - lang: curl
+          source: |
+            curl -X DELETE 'http://localhost:8065/plugins/playbooks/api/v0/runs/1igmynxs77ywmcbwbsujzktter/favorite' \
+            -H 'Authorization: Bearer 9g64ig7q9pds8yjz8rsgd6e36e'
+      responses:
+        204:
+          description: Run successfully unfavorited.
         400:
           $ref: "#/components/responses/400"
         403:
@@ -1246,6 +1488,91 @@ paths:
         500:
           $ref: "#/components/responses/500"
 
+  /plugins/playbooks/api/v0/runs/{id}/checklists/{checklist}/item/{item}/task_actions:
+    put:
+      summary: Set task actions on a checklist item
+      description: |
+        Replaces the task actions on a checklist item. Requires permission to manage the run,
+        and the run must be active (same as the GraphQL `updateRunTaskActions` mutation).
+        At most 10 task actions are allowed; each trigger and action must be valid.
+      operationId: itemSetTaskActions
+      security:
+        - BearerAuth: []
+      tags:
+        - PlaybookRuns
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: ID of the playbook run.
+          example: 7l37isroz4e63giev62hs318bn
+          schema:
+            type: string
+        - name: checklist
+          in: path
+          required: true
+          description: Zero-based index of the checklist.
+          example: 0
+          schema:
+            type: integer
+        - name: item
+          in: path
+          required: true
+          description: Zero-based index of the checklist item.
+          example: 0
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - task_actions
+              properties:
+                task_actions:
+                  type: array
+                  maxItems: 10
+                  items:
+                    type: object
+                    required:
+                      - trigger
+                      - actions
+                    properties:
+                      trigger:
+                        type: object
+                        properties:
+                          type:
+                            type: string
+                          payload:
+                            type: string
+                      actions:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            type:
+                              type: string
+                            payload:
+                              type: string
+      x-codeSamples:
+        - lang: curl
+          source: |
+            curl -X PUT 'http://localhost:8065/plugins/playbooks/api/v0/runs/7l37isroz4e63giev62hs318bn/checklists/0/item/0/task_actions' \
+            -H 'Authorization: Bearer 9g64ig7q9pds8yjz8rsgd6e36e' \
+            -H 'Content-Type: application/json' \
+            -d '{"task_actions":[{"trigger":{"type":"keywords_by_users","payload":"{\"keywords\":[\"done\"],\"user_ids\":[]}"},"actions":[{"type":"mark_item_as_done","payload":"{\"enabled\":true}"}]}]}'
+      responses:
+        204:
+          description: Task actions successfully updated.
+        400:
+          $ref: "#/components/responses/400"
+        403:
+          $ref: "#/components/responses/403"
+        500:
+          $ref: "#/components/responses/500"
+
   /plugins/playbooks/api/v0/runs/{id}/checklists/{checklist}/item/{item}/run:
     post:
       summary: Run an item's slash command
@@ -1400,6 +1727,20 @@ paths:
           description: Includes archived playbooks in the result.
           required: false
           example: true
+          schema:
+            type: boolean
+            default: false
+        - name: with_membership_only
+          in: query
+          description: When true, return only playbooks the current user is a member of.
+          required: false
+          schema:
+            type: boolean
+            default: false
+        - name: include_favorite
+          in: query
+          description: Attach is_favorite for the current user on each returned playbook.
+          required: false
           schema:
             type: boolean
             default: false
@@ -1682,6 +2023,54 @@ paths:
           $ref: "#/components/responses/403"
         500:
           $ref: "#/components/responses/500"
+    patch:
+      summary: Partially update a playbook
+      description: |
+        Applies a partial update to a playbook. Only fields present in the request body are changed.
+        Requires permission to edit the playbook (same as the GraphQL `updatePlaybook` mutation),
+        including PlaybookMakePublic/PlaybookMakePrivate when visibility changes. Unknown fields
+        are rejected. All applied fields are written in a single store update.
+      operationId: patchPlaybook
+      security:
+        - BearerAuth: []
+      tags:
+        - Playbooks
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: ID of the playbook to update.
+          schema:
+            type: string
+            example: iz0g457ikesz55dhxcfa0fk9yy
+      requestBody:
+        description: Partial playbook update. Omit fields that should not change.
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlaybookUpdateOptions"
+      x-codeSamples:
+        - lang: curl
+          source: |
+            curl -X PATCH 'http://localhost:8065/plugins/playbooks/api/v0/playbooks/iz0g457ikesz55dhxcfa0fk9yy' \
+            -H 'Authorization: Bearer 9g64ig7q9pds8yjz8rsgd6e36e' \
+            -H 'Content-Type: application/json' \
+            -d '{"title": "Renamed playbook", "channel_name_template": "Incident {SEQ}"}'
+      responses:
+        200:
+          description: Updated playbook.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Playbook"
+        400:
+          $ref: "#/components/responses/400"
+        403:
+          $ref: "#/components/responses/403"
+        409:
+          $ref: "#/components/responses/409"
+        500:
+          $ref: "#/components/responses/500"
     delete:
       summary: Delete a playbook
       operationId: deletePlaybook
@@ -1705,6 +2094,156 @@ paths:
       responses:
         204:
           description: Playbook successfully deleted.
+        403:
+          $ref: "#/components/responses/403"
+        500:
+          $ref: "#/components/responses/500"
+
+  /plugins/playbooks/api/v0/playbooks/{id}/members/{userID}:
+    put:
+      summary: Add a member to a playbook
+      description: |
+        Adds the given user as a playbook member. Requires permission to manage playbook members
+        (same as the GraphQL `addPlaybookMember` mutation). Archived playbooks cannot be modified.
+        Idempotent: succeeds with 204 if the user is already a member.
+      operationId: addPlaybookMember
+      security:
+        - BearerAuth: []
+      tags:
+        - Playbooks
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: ID of the playbook.
+          schema:
+            type: string
+            example: iz0g457ikesz55dhxcfa0fk9yy
+        - name: userID
+          in: path
+          required: true
+          description: ID of the user to add as a member.
+          schema:
+            type: string
+            example: hx7fqtqxp7nn8129t7e505ls6s
+      x-codeSamples:
+        - lang: curl
+          source: |
+            curl -X PUT 'http://localhost:8065/plugins/playbooks/api/v0/playbooks/iz0g457ikesz55dhxcfa0fk9yy/members/hx7fqtqxp7nn8129t7e505ls6s' \
+            -H 'Authorization: Bearer 9g64ig7q9pds8yjz8rsgd6e36e'
+      responses:
+        204:
+          description: Member added, or already a member.
+        400:
+          $ref: "#/components/responses/400"
+        403:
+          $ref: "#/components/responses/403"
+        500:
+          $ref: "#/components/responses/500"
+    delete:
+      summary: Remove a member from a playbook
+      description: |
+        Removes the given user from the playbook. Removing yourself does not require manage-members
+        permission; removing anyone else does (same as the GraphQL `removePlaybookMember` mutation).
+        Archived playbooks cannot be modified.
+      operationId: removePlaybookMember
+      security:
+        - BearerAuth: []
+      tags:
+        - Playbooks
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: ID of the playbook.
+          schema:
+            type: string
+            example: iz0g457ikesz55dhxcfa0fk9yy
+        - name: userID
+          in: path
+          required: true
+          description: ID of the user to remove.
+          schema:
+            type: string
+            example: hx7fqtqxp7nn8129t7e505ls6s
+      x-codeSamples:
+        - lang: curl
+          source: |
+            curl -X DELETE 'http://localhost:8065/plugins/playbooks/api/v0/playbooks/iz0g457ikesz55dhxcfa0fk9yy/members/hx7fqtqxp7nn8129t7e505ls6s' \
+            -H 'Authorization: Bearer 9g64ig7q9pds8yjz8rsgd6e36e'
+      responses:
+        204:
+          description: Member successfully removed.
+        400:
+          $ref: "#/components/responses/400"
+        403:
+          $ref: "#/components/responses/403"
+        500:
+          $ref: "#/components/responses/500"
+
+  /plugins/playbooks/api/v0/playbooks/{id}/favorite:
+    put:
+      summary: Favorite a playbook
+      description: |
+        Marks the playbook as a favorite for the current user. Requires permission to view the playbook
+        (same as the GraphQL `updatePlaybookFavorite` mutation). Archived playbooks cannot be favorited.
+        Idempotent: succeeds if the playbook is already a favorite.
+      operationId: addPlaybookFavorite
+      security:
+        - BearerAuth: []
+      tags:
+        - Playbooks
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: ID of the playbook to favorite.
+          schema:
+            type: string
+            example: iz0g457ikesz55dhxcfa0fk9yy
+      x-codeSamples:
+        - lang: curl
+          source: |
+            curl -X PUT 'http://localhost:8065/plugins/playbooks/api/v0/playbooks/iz0g457ikesz55dhxcfa0fk9yy/favorite' \
+            -H 'Authorization: Bearer 9g64ig7q9pds8yjz8rsgd6e36e'
+      responses:
+        204:
+          description: Playbook successfully favorited.
+        400:
+          $ref: "#/components/responses/400"
+        403:
+          $ref: "#/components/responses/403"
+        500:
+          $ref: "#/components/responses/500"
+    delete:
+      summary: Unfavorite a playbook
+      description: |
+        Removes the playbook from the current user's favorites. Requires permission to view the playbook
+        (same as the GraphQL `updatePlaybookFavorite` mutation). Archived playbooks cannot be modified.
+        Idempotent: succeeds if the playbook is not a favorite.
+      operationId: removePlaybookFavorite
+      security:
+        - BearerAuth: []
+      tags:
+        - Playbooks
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: ID of the playbook to unfavorite.
+          schema:
+            type: string
+            example: iz0g457ikesz55dhxcfa0fk9yy
+      x-codeSamples:
+        - lang: curl
+          source: |
+            curl -X DELETE 'http://localhost:8065/plugins/playbooks/api/v0/playbooks/iz0g457ikesz55dhxcfa0fk9yy/favorite' \
+            -H 'Authorization: Bearer 9g64ig7q9pds8yjz8rsgd6e36e'
+      responses:
+        204:
+          description: Playbook successfully unfavorited.
+        400:
+          $ref: "#/components/responses/400"
         403:
           $ref: "#/components/responses/403"
         500:
@@ -2526,6 +3065,12 @@ components:
           schema:
             $ref: "#/components/schemas/Error"
       description: Resource requested not found.
+    409:
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+      description: The request conflicts with the current state of the resource.
     500:
       content:
         application/json:
@@ -2697,6 +3242,102 @@ components:
           type: string
           description: The slash command that was executed, after variable substitution. Equals the stored command when it had no variables.
           example: /echo INC-00001 prod
+    PlaybookUpdateOptions:
+      type: object
+      description: |
+        Partial playbook update for PATCH /playbooks/{id}. All properties are optional;
+        only fields present in the request are changed. Unknown fields are rejected.
+      properties:
+        title:
+          type: string
+        description:
+          type: string
+        public:
+          type: boolean
+        create_public_playbook_run:
+          type: boolean
+        reminder_message_template:
+          type: string
+        reminder_timer_default_seconds:
+          type: integer
+          format: int64
+        status_update_enabled:
+          type: boolean
+        invited_user_ids:
+          type: array
+          items:
+            type: string
+        invited_group_ids:
+          type: array
+          items:
+            type: string
+        invite_users_enabled:
+          type: boolean
+        default_owner_id:
+          type: string
+        default_owner_enabled:
+          type: boolean
+        broadcast_channel_ids:
+          type: array
+          items:
+            type: string
+        broadcast_enabled:
+          type: boolean
+        webhook_on_creation_urls:
+          type: array
+          items:
+            type: string
+        webhook_on_creation_enabled:
+          type: boolean
+        message_on_join:
+          type: string
+        message_on_join_enabled:
+          type: boolean
+        retrospective_reminder_interval_seconds:
+          type: integer
+          format: int64
+        retrospective_template:
+          type: string
+        retrospective_enabled:
+          type: boolean
+        webhook_on_status_update_urls:
+          type: array
+          items:
+            type: string
+        webhook_on_status_update_enabled:
+          type: boolean
+        signal_any_keywords:
+          type: array
+          items:
+            type: string
+        signal_any_keywords_enabled:
+          type: boolean
+        categorize_channel_enabled:
+          type: boolean
+        category_name:
+          type: string
+        run_summary_template_enabled:
+          type: boolean
+        run_summary_template:
+          type: string
+        channel_name_template:
+          type: string
+        channel_name_template_locked:
+          type: boolean
+        create_channel_member_on_new_participant:
+          type: boolean
+        remove_channel_member_on_removed_participant:
+          type: boolean
+        channel_id:
+          type: string
+        channel_mode:
+          type: string
+        run_number_prefix:
+          type: string
+        checklists:
+          type: array
+          items:
+            $ref: "#/components/schemas/Checklist"
     Playbook:
       type: object
       properties:

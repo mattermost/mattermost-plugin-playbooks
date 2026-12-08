@@ -436,6 +436,42 @@ func (s *playbookService) AutoFollow(playbookID, userID string) error {
 	return nil
 }
 
+// AddPlaybookMember adds a user as a member to a playbook. userID is the acting user.
+func (s *playbookService) AddPlaybookMember(playbookID, memberID, userID string) error {
+	auditRec := s.auditor.MakeAuditRecord("addPlaybookMember", model.AuditStatusFail)
+	defer s.auditor.LogAuditRec(auditRec)
+
+	model.AddEventParameterToAuditRec(auditRec, "userID", userID)
+	model.AddEventParameterToAuditRec(auditRec, "playbookID", playbookID)
+	model.AddEventParameterToAuditRec(auditRec, "memberID", memberID)
+
+	if err := s.store.AddPlaybookMember(playbookID, memberID); err != nil {
+		auditRec.AddErrorDesc(err.Error())
+		return errors.Wrap(err, "unable to add playbook member")
+	}
+
+	auditRec.Success()
+	return nil
+}
+
+// RemovePlaybookMember removes a user from a playbook. userID is the acting user.
+func (s *playbookService) RemovePlaybookMember(playbookID, memberID, userID string) error {
+	auditRec := s.auditor.MakeAuditRecord("removePlaybookMember", model.AuditStatusFail)
+	defer s.auditor.LogAuditRec(auditRec)
+
+	model.AddEventParameterToAuditRec(auditRec, "userID", userID)
+	model.AddEventParameterToAuditRec(auditRec, "playbookID", playbookID)
+	model.AddEventParameterToAuditRec(auditRec, "memberID", memberID)
+
+	if err := s.store.RemovePlaybookMember(playbookID, memberID); err != nil {
+		auditRec.AddErrorDesc(err.Error())
+		return errors.Wrap(err, "unable to remove playbook member")
+	}
+
+	auditRec.Success()
+	return nil
+}
+
 // AutoUnfollow method lets user to not auto-follow the newly created playbook runs
 func (s *playbookService) AutoUnfollow(playbookID, userID string) error {
 	if err := s.store.AutoUnfollow(playbookID, userID); err != nil {
@@ -680,6 +716,11 @@ func (s *playbookService) checkRunNumberPrefixUnique(teamID, prefix, excludeID s
 	return nil
 }
 
+// ValidateRunNumberPrefixUnique exposes checkRunNumberPrefixUnique for REST PATCH.
+func (s *playbookService) ValidateRunNumberPrefixUnique(teamID, prefix, excludeID string) error {
+	return s.checkRunNumberPrefixUnique(teamID, prefix, excludeID)
+}
+
 // maxImportPrefixSuffixAttempts caps the "-N" suffixes tried below.
 const maxImportPrefixSuffixAttempts = 50
 
@@ -920,6 +961,35 @@ func (s *playbookService) UpdateRunNumberPrefix(playbookID, prefix, userID strin
 	}
 
 	if err := s.store.UpdateRunNumberPrefix(playbookID, prefix); err != nil {
+		return err
+	}
+
+	auditRec.Success()
+	return nil
+}
+
+// GraphqlUpdate applies a partial field update using a setmap.
+// userID is the acting user and is recorded on the audit record.
+func (s *playbookService) GraphqlUpdate(id string, setmap map[string]interface{}, userID string) error {
+	if len(setmap) == 0 {
+		return nil
+	}
+
+	auditRec := s.auditor.MakeAuditRecord("graphqlUpdatePlaybook", model.AuditStatusFail)
+	defer s.auditor.LogAuditRec(auditRec)
+	model.AddEventParameterToAuditRec(auditRec, "userID", userID)
+	model.AddEventParameterToAuditRec(auditRec, "playbookID", id)
+
+	fieldNames := make([]string, 0, len(setmap))
+	for fieldName := range setmap {
+		fieldNames = append(fieldNames, fieldName)
+	}
+	model.AddEventParameterToAuditRec(auditRec, "fieldsUpdated", strings.Join(fieldNames, ","))
+
+	setmap["UpdateAt"] = model.GetMillis()
+
+	if err := s.store.GraphqlUpdate(id, setmap); err != nil {
+		auditRec.AddErrorDesc(err.Error())
 		return err
 	}
 

@@ -1,37 +1,23 @@
 // Copyright (c) 2020-present Mattermost, Inc. All Rights Reserved.
 // See LICENSE.txt for license information.
 
-import React from 'react';
-import {renderHook, waitFor} from '@testing-library/react';
-import {MockedProvider} from '@apollo/client/testing';
-import {GraphQLError} from 'graphql';
+import {act, renderHook, waitFor} from '@testing-library/react';
 
-import {PlaybookDocument, PlaybookPropertyDocument, PropertyFieldType} from 'src/graphql/generated/graphql';
+import {PropertyFieldType} from 'src/types/properties';
 
-import {usePlaybook, usePlaybookProperty} from './hooks';
+import {usePlaybook} from './playbooks';
 
-describe('GraphQL Hooks Integration Tests', () => {
+const mockClientFetchPlaybook = jest.fn();
+const mockIsFavoriteItem = jest.fn();
+jest.mock('src/client', () => ({
+    ...jest.requireActual('src/client'),
+    clientFetchPlaybook: (...args: unknown[]) => mockClientFetchPlaybook(...args),
+    isFavoriteItem: (...args: unknown[]) => mockIsFavoriteItem(...args),
+}));
+
+describe('Playbook hooks', () => {
     const mockPlaybookID = 'playbook-123';
     const mockPropertyID = 'property-456';
-
-    const mockPropertyField = {
-        id: mockPropertyID,
-        name: 'Test Property',
-        type: PropertyFieldType.Select,
-        group_id: 'group-789',
-        attrs: {
-            visibility: 'always',
-            sort_order: 1,
-            options: [
-                {id: 'option-1', name: 'High', color: 'red'},
-                {id: 'option-2', name: 'Low', color: 'green'},
-            ],
-            parent_id: null,
-        },
-        create_at: 1234567890,
-        update_at: 1234567890,
-        delete_at: 0,
-    };
 
     const mockPlaybookWithPropertyFields = {
         id: mockPlaybookID,
@@ -126,40 +112,17 @@ describe('GraphQL Hooks Integration Tests', () => {
         ],
     };
 
-    const createWrapper = (mocks: any[] = []) => {
-        return ({children}: {children: React.ReactNode}) => (
-            <MockedProvider
-                mocks={mocks}
-                addTypename={false}
-            >
-                {children}
-            </MockedProvider>
-        );
-    };
-
     describe('Playbook Query with PropertyFields', () => {
-        it('should fetch playbook with property fields successfully', async () => {
-            const mocks = [
-                {
-                    request: {
-                        query: PlaybookDocument,
-                        variables: {
-                            id: mockPlaybookID,
-                        },
-                    },
-                    result: {
-                        data: {
-                            playbook: mockPlaybookWithPropertyFields,
-                        },
-                    },
-                },
-            ];
+        beforeEach(() => {
+            mockClientFetchPlaybook.mockReset();
+            mockIsFavoriteItem.mockReset();
+        });
 
-            const wrapper = createWrapper(mocks);
-            const {result} = renderHook(
-                () => usePlaybook(mockPlaybookID),
-                {wrapper}
-            );
+        it('should fetch playbook with property fields successfully', async () => {
+            mockClientFetchPlaybook.mockResolvedValue(mockPlaybookWithPropertyFields);
+            mockIsFavoriteItem.mockResolvedValue(false);
+
+            const {result} = renderHook(() => usePlaybook(mockPlaybookID));
 
             // Initially loading
             expect(result.current[1].loading).toBe(true);
@@ -169,13 +132,11 @@ describe('GraphQL Hooks Integration Tests', () => {
                 expect(result.current[1].loading).toBe(false);
             });
 
-            // After loading completes
             expect(result.current[1].loading).toBe(false);
             expect(result.current[0]).toEqual(mockPlaybookWithPropertyFields);
             expect(result.current[1].error).toBeUndefined();
-
-            // Property fields are now fetched via REST API, not GraphQL
-            // This test will eventually be removed when we deprecate GraphQL usage in the webapp
+            expect(mockClientFetchPlaybook).toHaveBeenCalledWith(mockPlaybookID);
+            expect(mockIsFavoriteItem).toHaveBeenCalledWith('team-123', mockPlaybookID, 'p');
         });
 
         it('should handle playbook with empty property fields', async () => {
@@ -183,37 +144,17 @@ describe('GraphQL Hooks Integration Tests', () => {
                 ...mockPlaybookWithPropertyFields,
                 propertyFields: [],
             };
+            mockClientFetchPlaybook.mockResolvedValue(playbookWithoutFields);
+            mockIsFavoriteItem.mockResolvedValue(false);
 
-            const mocks = [
-                {
-                    request: {
-                        query: PlaybookDocument,
-                        variables: {
-                            id: mockPlaybookID,
-                        },
-                    },
-                    result: {
-                        data: {
-                            playbook: playbookWithoutFields,
-                        },
-                    },
-                },
-            ];
-
-            const wrapper = createWrapper(mocks);
-            const {result} = renderHook(
-                () => usePlaybook(mockPlaybookID),
-                {wrapper}
-            );
+            const {result} = renderHook(() => usePlaybook(mockPlaybookID));
 
             await waitFor(() => {
                 expect(result.current[1].loading).toBe(false);
             });
 
             expect(result.current[1].loading).toBe(false);
-
-            // Property fields are now fetched via REST API, not GraphQL
-            // This test will eventually be removed when we deprecate GraphQL usage in the webapp
+            expect(result.current[0]).toEqual(playbookWithoutFields);
             expect(result.current[1].error).toBeUndefined();
         });
 
@@ -319,224 +260,76 @@ describe('GraphQL Hooks Integration Tests', () => {
                 ],
             };
 
-            const mocks = [
-                {
-                    request: {
-                        query: PlaybookDocument,
-                        variables: {
-                            id: mockPlaybookID,
-                        },
-                    },
-                    result: {
-                        data: {
-                            playbook: playbookWithDifferentTypes,
-                        },
-                    },
-                },
-            ];
+            mockClientFetchPlaybook.mockResolvedValue(playbookWithDifferentTypes);
+            mockIsFavoriteItem.mockResolvedValue(false);
 
-            const wrapper = createWrapper(mocks);
-            const {result} = renderHook(
-                () => usePlaybook(mockPlaybookID),
-                {wrapper}
-            );
+            const {result} = renderHook(() => usePlaybook(mockPlaybookID));
 
             await waitFor(() => {
                 expect(result.current[1].loading).toBe(false);
             });
 
             expect(result.current[1].loading).toBe(false);
-
-            // Property fields are now fetched via REST API, not GraphQL
-            // This test will eventually be removed when we deprecate GraphQL usage in the webapp
-        });
-
-        it('should handle playbook query errors', async () => {
-            const mocks = [
-                {
-                    request: {
-                        query: PlaybookDocument,
-                        variables: {
-                            id: mockPlaybookID,
-                        },
-                    },
-                    error: new GraphQLError('Playbook not found'),
-                },
-            ];
-
-            const wrapper = createWrapper(mocks);
-            const {result} = renderHook(
-                () => usePlaybook(mockPlaybookID),
-                {wrapper}
-            );
-
-            await waitFor(() => {
-                expect(result.current[1].loading).toBe(false);
-            });
-
-            expect(result.current[1].loading).toBe(false);
-            expect(result.current[0]).toBeUndefined();
-            expect(result.current[1].error).toBeDefined();
-        });
-    });
-
-    describe('PlaybookProperty Query', () => {
-        it('should handle successful query', async () => {
-            const mocks = [
-                {
-                    request: {
-                        query: PlaybookPropertyDocument,
-                        variables: {
-                            playbookID: mockPlaybookID,
-                            propertyID: mockPropertyID,
-                        },
-                    },
-                    result: {
-                        data: {
-                            playbookProperty: mockPropertyField,
-                        },
-                    },
-                },
-            ];
-
-            const wrapper = createWrapper(mocks);
-            const {result} = renderHook(
-                () => usePlaybookProperty(mockPlaybookID, mockPropertyID),
-                {wrapper}
-            );
-
-            // Initially loading
-            expect(result.current[1].loading).toBe(true);
-            expect(result.current[0]).toBeUndefined();
-
-            await waitFor(() => {
-                expect(result.current[1].loading).toBe(false);
-            });
-
-            // After loading completes
-            expect(result.current[1].loading).toBe(false);
-            expect(result.current[0]).toEqual(mockPropertyField);
+            expect(result.current[0]?.propertyFields).toHaveLength(6);
             expect(result.current[1].error).toBeUndefined();
         });
 
-        it('should handle query errors', async () => {
-            const mocks = [
-                {
-                    request: {
-                        query: PlaybookPropertyDocument,
-                        variables: {
-                            playbookID: mockPlaybookID,
-                            propertyID: mockPropertyID,
-                        },
-                    },
-                    error: new GraphQLError('Property field not found'),
-                },
-            ];
+        it('should handle playbook query errors', async () => {
+            mockClientFetchPlaybook.mockRejectedValue(new Error('Playbook not found'));
 
-            const wrapper = createWrapper(mocks);
-            const {result} = renderHook(
-                () => usePlaybookProperty(mockPlaybookID, mockPropertyID),
-                {wrapper}
-            );
-
-            // Initially loading
-            expect(result.current[1].loading).toBe(true);
+            const {result} = renderHook(() => usePlaybook(mockPlaybookID));
 
             await waitFor(() => {
                 expect(result.current[1].loading).toBe(false);
             });
 
-            // After error occurs
             expect(result.current[1].loading).toBe(false);
             expect(result.current[0]).toBeUndefined();
             expect(result.current[1].error).toBeDefined();
         });
 
-        it('should handle network errors', async () => {
-            const mocks = [
-                {
-                    request: {
-                        query: PlaybookPropertyDocument,
-                        variables: {
-                            playbookID: mockPlaybookID,
-                            propertyID: mockPropertyID,
-                        },
-                    },
-                    error: new Error('Network error'),
-                },
-            ];
+        it('keeps previous playbook mounted while refetching', async () => {
+            mockClientFetchPlaybook.mockResolvedValue(mockPlaybookWithPropertyFields);
+            mockIsFavoriteItem.mockResolvedValue(false);
 
-            const wrapper = createWrapper(mocks);
-            const {result} = renderHook(
-                () => usePlaybookProperty(mockPlaybookID, mockPropertyID),
-                {wrapper}
-            );
-
-            // Initially loading
-            expect(result.current[1].loading).toBe(true);
+            const {result} = renderHook(() => usePlaybook(mockPlaybookID));
 
             await waitFor(() => {
                 expect(result.current[1].loading).toBe(false);
             });
 
-            // After network error occurs
+            const updatedPlaybook = {
+                ...mockPlaybookWithPropertyFields,
+                title: 'Updated Title',
+                invited_user_ids: ['user-2'],
+            };
+
+            let resolveFetch: (value: typeof updatedPlaybook) => void = () => undefined;
+            mockClientFetchPlaybook.mockImplementation(() => new Promise((resolve) => {
+                resolveFetch = resolve;
+            }));
+
+            act(() => {
+                result.current[1].refetch();
+            });
+
+            await waitFor(() => {
+                expect(mockClientFetchPlaybook).toHaveBeenCalledTimes(2);
+            });
+
+            // Prior data stays visible; loading must not flip true (editor stays mounted).
             expect(result.current[1].loading).toBe(false);
-            expect(result.current[0]).toBeUndefined();
-            expect(result.current[1].error).toBeDefined();
-        });
-    });
+            expect(result.current[0]).toEqual(mockPlaybookWithPropertyFields);
 
-    describe('Variable Validation', () => {
-        it('should validate required variables for PlaybookProperty query', () => {
-            const requiredVariables = ['playbookID', 'propertyID'];
+            await act(async () => {
+                resolveFetch(updatedPlaybook);
+            });
 
-            const mockRequest = {
-                query: PlaybookPropertyDocument,
-                variables: {
-                    playbookID: mockPlaybookID,
-                    propertyID: mockPropertyID,
-                },
-            };
-
-            expect(mockRequest.variables).toHaveProperty('playbookID');
-            expect(mockRequest.variables).toHaveProperty('propertyID');
-            expect(Object.keys(mockRequest.variables)).toEqual(requiredVariables);
-        });
-
-        it('should validate required variables for mutations', () => {
-            const addVariables = {
-                playbookID: mockPlaybookID,
-                propertyField: {
-                    name: 'Test Field',
-                    type: PropertyFieldType.Text,
-                },
-            };
-
-            const updateVariables = {
-                playbookID: mockPlaybookID,
-                propertyFieldID: mockPropertyID,
-                propertyField: {
-                    name: 'Updated Field',
-                    type: PropertyFieldType.Text,
-                },
-            };
-
-            const deleteVariables = {
-                playbookID: mockPlaybookID,
-                propertyFieldID: mockPropertyID,
-            };
-
-            expect(addVariables).toHaveProperty('playbookID');
-            expect(addVariables).toHaveProperty('propertyField');
-            expect(addVariables.propertyField).toHaveProperty('name');
-            expect(addVariables.propertyField).toHaveProperty('type');
-
-            expect(updateVariables).toHaveProperty('playbookID');
-            expect(updateVariables).toHaveProperty('propertyFieldID');
-            expect(updateVariables).toHaveProperty('propertyField');
-
-            expect(deleteVariables).toHaveProperty('playbookID');
-            expect(deleteVariables).toHaveProperty('propertyFieldID');
+            await waitFor(() => {
+                expect(result.current[0]?.title).toBe('Updated Title');
+            });
+            expect(result.current[1].loading).toBe(false);
+            expect(result.current[0]?.invited_user_ids).toEqual(['user-2']);
         });
     });
 
@@ -576,37 +369,17 @@ describe('GraphQL Hooks Integration Tests', () => {
 
     describe('PropertyFields Data Consistency', () => {
         it('should verify property field structure from usePlaybook query', async () => {
-            const mocks = [
-                {
-                    request: {
-                        query: PlaybookDocument,
-                        variables: {
-                            id: mockPlaybookID,
-                        },
-                    },
-                    result: {
-                        data: {
-                            playbook: mockPlaybookWithPropertyFields,
-                        },
-                    },
-                },
-            ];
+            mockClientFetchPlaybook.mockResolvedValue(mockPlaybookWithPropertyFields);
+            mockIsFavoriteItem.mockResolvedValue(false);
 
-            const wrapper = createWrapper(mocks);
-
-            const {result} = renderHook(
-                () => usePlaybook(mockPlaybookID),
-                {wrapper}
-            );
+            const {result} = renderHook(() => usePlaybook(mockPlaybookID));
 
             await waitFor(() => {
                 expect(result.current[1].loading).toBe(false);
             });
 
             expect(result.current[1].loading).toBe(false);
-
-            // Property fields are now fetched via REST API, not GraphQL
-            // This test will eventually be removed when we deprecate GraphQL usage in the webapp
+            expect(result.current[0]?.propertyFields?.[0]?.name).toBe('Priority');
         });
 
         it('should verify property field matches expected schema', () => {

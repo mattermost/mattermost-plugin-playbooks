@@ -33,6 +33,7 @@ type PlaybookRunHandler struct {
 	playbookRunService app.PlaybookRunService
 	playbookService    app.PlaybookService
 	propertyService    app.PropertyServiceReader
+	categoryService    app.CategoryService
 	permissions        *app.PermissionsService
 	licenseChecker     app.LicenseChecker
 	pluginAPI          *pluginapi.Client
@@ -45,6 +46,7 @@ func NewPlaybookRunHandler(
 	playbookRunService app.PlaybookRunService,
 	playbookService app.PlaybookService,
 	propertyService app.PropertyServiceReader,
+	categoryService app.CategoryService,
 	permissions *app.PermissionsService,
 	licenseChecker app.LicenseChecker,
 	api *pluginapi.Client,
@@ -56,6 +58,7 @@ func NewPlaybookRunHandler(
 		playbookRunService: playbookRunService,
 		playbookService:    playbookService,
 		propertyService:    propertyService,
+		categoryService:    categoryService,
 		pluginAPI:          api,
 		poster:             poster,
 		config:             configService,
@@ -91,6 +94,10 @@ func NewPlaybookRunHandler(
 	playbookRunRouter.HandleFunc("/restore", withContext(handler.restore)).Methods(http.MethodPut)
 
 	playbookRunRouter.HandleFunc("/finish-dialog", withContext(handler.finishDialog)).Methods(http.MethodPost)
+
+	// Favoriting only requires RunView (same as GraphQL setRunFavorite).
+	playbookRunRouter.HandleFunc("/favorite", withContext(handler.addRunFavorite)).Methods(http.MethodPut)
+	playbookRunRouter.HandleFunc("/favorite", withContext(handler.removeRunFavorite)).Methods(http.MethodDelete)
 
 	playbookRunRouterAuthorized := playbookRunRouter.PathPrefix("").Subrouter()
 	playbookRunRouterAuthorized.Use(handler.checkEditPermissions)
@@ -131,6 +138,7 @@ func NewPlaybookRunHandler(
 		checklistItem.HandleFunc("/assignee", withContext(handler.itemSetAssignee)).Methods(http.MethodPut)
 		checklistItem.HandleFunc("/assignee_only_complete", withContext(handler.itemSetAssigneeOnlyComplete)).Methods(http.MethodPut)
 		checklistItem.HandleFunc("/command", withContext(handler.itemSetCommand)).Methods(http.MethodPut)
+		checklistItem.HandleFunc("/task_actions", withContext(handler.itemSetTaskActions)).Methods(http.MethodPut)
 		checklistItem.HandleFunc("/run", withContext(handler.itemRun)).Methods(http.MethodPost)
 		checklistItem.HandleFunc("/duplicate", withContext(handler.itemDuplicate)).Methods(http.MethodPost)
 		checklistItem.HandleFunc("/duedate", withContext(handler.itemSetDueDate)).Methods(http.MethodPut)
@@ -140,9 +148,23 @@ func NewPlaybookRunHandler(
 	registerChecklistItemRoutes(checklistRouter.PathPrefix("/item/{item:[0-9]+}").Subrouter())
 	registerChecklistItemRoutes(checklistRouter.PathPrefix("/items/{item:[0-9]+}").Subrouter())
 
+	// [0-9]+ does not match a leading minus. Accept it here so itemSetTaskActions
+	// can return 400 for a negative index.
+	for _, itemSegment := range []string{"item", "items"} {
+		playbookRunRouterAuthorized.HandleFunc(
+			"/checklists/{checklist:-?[0-9]+}/"+itemSegment+"/{item:-?[0-9]+}/task_actions",
+			withContext(handler.itemSetTaskActions),
+		).Methods(http.MethodPut)
+	}
+
 	retrospectiveRouter := playbookRunRouterAuthorized.PathPrefix("/retrospective").Subrouter()
 	retrospectiveRouter.HandleFunc("", withContext(handler.updateRetrospective)).Methods(http.MethodPost)
 	retrospectiveRouter.HandleFunc("/publish", withContext(handler.publishRetrospective)).Methods(http.MethodPost)
+
+	// Participants routes check permissions per request: joining or leaving only needs RunView.
+	participantsRouter := playbookRunRouter.PathPrefix("/participants").Subrouter()
+	participantsRouter.HandleFunc("", withContext(handler.addParticipants)).Methods(http.MethodPost)
+	participantsRouter.HandleFunc("", withContext(handler.removeParticipants)).Methods(http.MethodDelete)
 
 	followersRouter := playbookRunRouter.PathPrefix("/followers").Subrouter()
 	followersRouter.HandleFunc("", withContext(handler.follow)).Methods(http.MethodPut)
@@ -295,8 +317,27 @@ func (h *PlaybookRunHandler) updatePlaybookRun(c *Context, w http.ResponseWriter
 		fieldsToUpdate["SummaryModifiedAt"] = model.GetMillis()
 	}
 
+	playbookRun, err := h.playbookRunService.GetPlaybookRun(playbookRunID)
+	if err != nil {
+		h.HandleError(w, c.logger, err)
+		return
+	}
+
+	if err := addRunSettingsToSetmap(h.pluginAPI, h.permissions, userID, playbookRun, runSettingsUpdate{
+		ChannelID:                               updates.ChannelID,
+		CreateChannelMemberOnNewParticipant:     updates.CreateChannelMemberOnNewParticipant,
+		RemoveChannelMemberOnRemovedParticipant: updates.RemoveChannelMemberOnRemovedParticipant,
+		StatusUpdateBroadcastChannelsEnabled:    updates.StatusUpdateBroadcastChannelsEnabled,
+		StatusUpdateBroadcastWebhooksEnabled:    updates.StatusUpdateBroadcastWebhooksEnabled,
+		BroadcastChannelIDs:                     updates.BroadcastChannelIDs,
+		WebhookOnStatusUpdateURLs:               updates.WebhookOnStatusUpdateURLs,
+	}, fieldsToUpdate); err != nil {
+		h.handleRunUpdateError(w, c.logger, err)
+		return
+	}
+
 	// Update using GraphqlUpdate
-	if err := h.playbookRunService.GraphqlUpdate(playbookRunID, fieldsToUpdate); err != nil {
+	if err := h.playbookRunService.GraphqlUpdate(playbookRunID, userID, fieldsToUpdate); err != nil {
 		h.HandleError(w, c.logger, err)
 		return
 	}
@@ -309,6 +350,82 @@ func (h *PlaybookRunHandler) updatePlaybookRun(c *Context, w http.ResponseWriter
 	}
 
 	ReturnJSON(w, updatedPlaybookRun, http.StatusOK)
+}
+
+// addParticipants handles POST /runs/{id}/participants.
+func (h *PlaybookRunHandler) addParticipants(c *Context, w http.ResponseWriter, r *http.Request) {
+	playbookRunID := mux.Vars(r)["id"]
+	userID := r.Header.Get("Mattermost-User-ID")
+
+	opts, ok := h.decodeParticipantsOptions(c, w, r)
+	if !ok {
+		return
+	}
+
+	if err := checkChangeRunParticipantsPermissions(h.permissions, h.playbookRunService, userID, playbookRunID, opts.UserIDs); err != nil {
+		h.handleRunUpdateError(w, c.logger, err)
+		return
+	}
+
+	if _, err := h.playbookRunService.AddParticipants(playbookRunID, opts.UserIDs, userID, opts.ForceAddToChannel, true); err != nil {
+		h.handleRunUpdateError(w, c.logger, errors.Wrap(err, "failed to add participants to run"))
+		return
+	}
+
+	h.returnPlaybookRun(c, w, playbookRunID)
+}
+
+// removeParticipants handles DELETE /runs/{id}/participants.
+func (h *PlaybookRunHandler) removeParticipants(c *Context, w http.ResponseWriter, r *http.Request) {
+	playbookRunID := mux.Vars(r)["id"]
+	userID := r.Header.Get("Mattermost-User-ID")
+
+	opts, ok := h.decodeParticipantsOptions(c, w, r)
+	if !ok {
+		return
+	}
+
+	if err := checkChangeRunParticipantsPermissions(h.permissions, h.playbookRunService, userID, playbookRunID, opts.UserIDs); err != nil {
+		h.handleRunUpdateError(w, c.logger, err)
+		return
+	}
+
+	if err := h.playbookRunService.RemoveParticipants(playbookRunID, opts.UserIDs, userID); err != nil {
+		h.handleRunUpdateError(w, c.logger, errors.Wrap(err, "failed to remove participants from run"))
+		return
+	}
+
+	for _, removedUserID := range opts.UserIDs {
+		if err := h.playbookRunService.Unfollow(playbookRunID, removedUserID); err != nil {
+			h.HandleError(w, c.logger, errors.Wrap(err, "failed to unfollow run for removed participant"))
+			return
+		}
+	}
+
+	h.returnPlaybookRun(c, w, playbookRunID)
+}
+
+func (h *PlaybookRunHandler) decodeParticipantsOptions(c *Context, w http.ResponseWriter, r *http.Request) (client.PlaybookRunParticipantsOptions, bool) {
+	var opts client.PlaybookRunParticipantsOptions
+	if err := json.NewDecoder(r.Body).Decode(&opts); err != nil {
+		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "unable to decode payload", err)
+		return opts, false
+	}
+	if len(opts.UserIDs) == 0 {
+		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "user_ids must not be empty", errors.New("user_ids is empty"))
+		return opts, false
+	}
+	return opts, true
+}
+
+func (h *PlaybookRunHandler) returnPlaybookRun(c *Context, w http.ResponseWriter, playbookRunID string) {
+	playbookRun, err := h.playbookRunService.GetPlaybookRun(playbookRunID)
+	if err != nil {
+		h.HandleError(w, c.logger, err)
+		return
+	}
+
+	ReturnJSON(w, playbookRun, http.StatusOK)
 }
 
 // createPlaybookRunFromDialog handles the interactive dialog submission when a user presses confirm on
@@ -695,7 +812,100 @@ func (h *PlaybookRunHandler) getPlaybookRuns(c *Context, w http.ResponseWriter, 
 		return
 	}
 
+	if err := h.enrichPlaybookRunList(results, userID, r.URL.Query()); err != nil {
+		h.HandleError(w, c.logger, err)
+		return
+	}
+
 	ReturnJSON(w, results, http.StatusOK)
+}
+
+// enrichPlaybookRunList optionally attaches favorite, follower, and playbook-title
+// fields used by LHS/RHS clients that previously relied on GraphQL loaders.
+func (h *PlaybookRunHandler) enrichPlaybookRunList(results *app.GetPlaybookRunsResults, userID string, query url.Values) error {
+	if results == nil || len(results.Items) == 0 {
+		return nil
+	}
+
+	includeFavorite := query.Get("include_favorite") == "true"
+	includeFollowers := query.Get("include_followers") == "true"
+	includePlaybookTitle := query.Get("include_playbook_title") == "true"
+	if !includeFavorite && !includeFollowers && !includePlaybookTitle {
+		return nil
+	}
+
+	runIDs := make([]string, len(results.Items))
+	for i := range results.Items {
+		runIDs[i] = results.Items[i].ID
+	}
+
+	if includeFavorite {
+		items := make([]app.CategoryItem, len(results.Items))
+		for i, run := range results.Items {
+			items[i] = app.CategoryItem{ItemID: run.ID, Type: app.RunItemType}
+		}
+		// Favorites are per-team; group by team to avoid cross-team category misses.
+		byTeam := map[string][]int{}
+		for i, run := range results.Items {
+			byTeam[run.TeamID] = append(byTeam[run.TeamID], i)
+		}
+		for teamID, indexes := range byTeam {
+			teamItems := make([]app.CategoryItem, len(indexes))
+			for j, idx := range indexes {
+				teamItems[j] = items[idx]
+			}
+			favorites, err := h.categoryService.AreItemsFavorites(teamItems, teamID, userID)
+			if err != nil {
+				return errors.Wrap(err, "failed to load run favorites")
+			}
+			for j, idx := range indexes {
+				results.Items[idx].IsFavorite = favorites[j]
+			}
+		}
+	}
+
+	if includeFollowers {
+		followersByRun, err := h.playbookRunService.GetFollowersForRuns(runIDs)
+		if err != nil {
+			return err
+		}
+		for i := range results.Items {
+			if followers, ok := followersByRun[results.Items[i].ID]; ok {
+				results.Items[i].Followers = followers
+			} else {
+				results.Items[i].Followers = []string{}
+			}
+		}
+	}
+
+	if includePlaybookTitle {
+		// Mirror GraphQL's playbooksLoader: only expose titles the requester may view.
+		titles := map[string]string{}
+		for i := range results.Items {
+			playbookID := results.Items[i].PlaybookID
+			if playbookID == "" {
+				continue
+			}
+			title, ok := titles[playbookID]
+			if !ok {
+				pb, err := h.playbookService.Get(playbookID)
+				if err != nil {
+					// Missing playbook should not fail the whole list.
+					titles[playbookID] = ""
+					continue
+				}
+				if err := h.permissions.PlaybookViewWithPlaybook(userID, pb); err != nil {
+					titles[playbookID] = ""
+					continue
+				}
+				title = pb.Title
+				titles[playbookID] = title
+			}
+			results.Items[i].PlaybookTitle = title
+		}
+	}
+
+	return nil
 }
 
 // getPlaybookRun handles the /runs/{id} endpoint.
@@ -1089,6 +1299,54 @@ func (h *PlaybookRunHandler) requestJoinChannel(c *Context, w http.ResponseWrite
 		h.HandleError(w, c.logger, err)
 		return
 	}
+}
+
+// addRunFavorite handles PUT /runs/{id}/favorite (mirrors GraphQL setRunFavorite with fav=true).
+func (h *PlaybookRunHandler) addRunFavorite(c *Context, w http.ResponseWriter, r *http.Request) {
+	h.setRunFavorite(c, w, r, true)
+}
+
+// removeRunFavorite handles DELETE /runs/{id}/favorite (mirrors GraphQL setRunFavorite with fav=false).
+func (h *PlaybookRunHandler) removeRunFavorite(c *Context, w http.ResponseWriter, r *http.Request) {
+	h.setRunFavorite(c, w, r, false)
+}
+
+func (h *PlaybookRunHandler) setRunFavorite(c *Context, w http.ResponseWriter, r *http.Request, favorite bool) {
+	playbookRunID := mux.Vars(r)["id"]
+	userID := r.Header.Get("Mattermost-User-ID")
+
+	if !h.PermissionsCheck(w, c.logger, h.permissions.RunView(userID, playbookRunID)) {
+		return
+	}
+
+	playbookRun, err := h.playbookRunService.GetPlaybookRun(playbookRunID)
+	if err != nil {
+		h.HandleError(w, c.logger, err)
+		return
+	}
+
+	item := app.CategoryItem{ItemID: playbookRun.ID, Type: app.RunItemType}
+
+	// REST favorite endpoints are idempotent: skip when already in the target state.
+	// (The shared category service errors in that case, which GraphQL relies on.)
+	isFavorite, err := h.categoryService.IsItemFavorite(item, playbookRun.TeamID, userID)
+	if err != nil {
+		h.HandleError(w, c.logger, err)
+		return
+	}
+	if isFavorite != favorite {
+		if favorite {
+			err = h.categoryService.AddFavorite(item, playbookRun.TeamID, userID)
+		} else {
+			err = h.categoryService.DeleteFavorite(item, playbookRun.TeamID, userID)
+		}
+		if err != nil {
+			h.HandleError(w, c.logger, err)
+			return
+		}
+	}
+
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // finishDialog handles the POST /runs/{id}/finish-dialog endpoint, called when a
@@ -1727,6 +1985,60 @@ func (h *PlaybookRunHandler) itemSetCommand(c *Context, w http.ResponseWriter, r
 	}
 
 	ReturnJSON(w, map[string]any{}, http.StatusOK)
+}
+
+// itemSetTaskActions handles PUT /runs/{id}/checklists/{checklist}/item/{item}/task_actions
+// (mirrors GraphQL updateRunTaskActions). RunManageProperties + active-run checks come from middleware.
+func (h *PlaybookRunHandler) itemSetTaskActions(c *Context, w http.ResponseWriter, r *http.Request) {
+	vars := mux.Vars(r)
+	id := vars["id"]
+	checklistNum, err := strconv.Atoi(vars["checklist"])
+	if err != nil {
+		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "failed to parse checklist", err)
+		return
+	}
+	if checklistNum < 0 {
+		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "invalid checklist number", errors.New("invalid checklist number"))
+		return
+	}
+	itemNum, err := strconv.Atoi(vars["item"])
+	if err != nil {
+		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "failed to parse item", err)
+		return
+	}
+	if itemNum < 0 {
+		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "invalid item number", errors.New("invalid item number"))
+		return
+	}
+	userID := r.Header.Get("Mattermost-User-ID")
+
+	var params struct {
+		TaskActions *[]app.TaskAction `json:"task_actions"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&params); err != nil {
+		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "failed to unmarshal", err)
+		return
+	}
+	if params.TaskActions == nil {
+		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "missing task_actions", nil)
+		return
+	}
+
+	if err := validateTaskActions(*params.TaskActions); err != nil {
+		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "invalid task actions", err)
+		return
+	}
+
+	if err := h.playbookRunService.SetTaskActionsToChecklistItem(id, userID, checklistNum, itemNum, *params.TaskActions); err != nil {
+		if errors.Is(err, app.ErrMalformedPlaybookRun) {
+			h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "invalid task actions", err)
+			return
+		}
+		h.HandleError(w, c.logger, err)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h *PlaybookRunHandler) itemRun(c *Context, w http.ResponseWriter, r *http.Request) {
@@ -2443,6 +2755,10 @@ func parsePlaybookRunsFilterOptions(u *url.URL, currentUserID string) (*app.Play
 	omitEndedParam := u.Query().Get("omit_ended")
 	omitEnded := omitEndedParam == "true" // Default to false if not specified or invalid
 
+	includeFavorites := u.Query().Get("include_favorites") == "true"
+	skipExtras := u.Query().Get("skip_extras") == "true"
+	skipChecklists := u.Query().Get("skip_checklists") == "true"
+
 	options := app.PlaybookRunFilterOptions{
 		TeamID:                  teamID,
 		Page:                    page,
@@ -2454,6 +2770,7 @@ func parsePlaybookRunsFilterOptions(u *url.URL, currentUserID string) (*app.Play
 		SearchTerm:              searchTerm,
 		ParticipantID:           participantID,
 		ParticipantOrFollowerID: participantOrFollowerID,
+		IncludeFavorites:        includeFavorites,
 		PlaybookID:              playbookID,
 		ChannelID:               channelID,
 		ActiveGTE:               activeGTE,
@@ -2462,6 +2779,8 @@ func parsePlaybookRunsFilterOptions(u *url.URL, currentUserID string) (*app.Play
 		StartedLT:               startedLT,
 		Types:                   types,
 		ActivitySince:           activitySince,
+		SkipExtras:              skipExtras,
+		SkipChecklists:          skipChecklists,
 		OmitEnded:               omitEnded,
 	}
 
