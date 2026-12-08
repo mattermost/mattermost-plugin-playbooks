@@ -143,6 +143,7 @@ export const usePlaybook = (id: string): [FullPlaybook, PlaybookFetchResult] => 
         const isInitialLoad = loadedIdRef.current !== id;
         if (isInitialLoad) {
             if (loadedIdRef.current !== undefined) {
+                loadedIdRef.current = undefined;
                 setPlaybook(undefined);
             }
             setLoading(true);

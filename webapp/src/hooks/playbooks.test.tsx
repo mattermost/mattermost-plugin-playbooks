@@ -382,6 +382,29 @@ describe('Playbook hooks', () => {
             expect(result.current[0]).toEqual(mockPlaybookWithPropertyFields);
             expect(result.current[1].error).toBeFalsy();
         });
+
+        it('reports an error when returning to a playbook whose reload fails', async () => {
+            const playbookA = {...mockPlaybookWithPropertyFields, id: 'playbook-a', title: 'A'};
+            mockIsFavoriteItem.mockResolvedValue(false);
+            mockClientFetchPlaybook.mockResolvedValue(playbookA);
+
+            const {result, rerender} = renderHook(({id}) => usePlaybook(id), {initialProps: {id: 'playbook-a'}});
+            await waitFor(() => {
+                expect(result.current[0]?.title).toBe('A');
+            });
+
+            mockClientFetchPlaybook.mockImplementationOnce(() => new Promise(() => undefined));
+            rerender({id: 'playbook-b'});
+            expect(result.current[0]).toBeUndefined();
+
+            mockClientFetchPlaybook.mockRejectedValueOnce(new Error('network'));
+            rerender({id: 'playbook-a'});
+            await waitFor(() => {
+                expect(result.current[1].error?.message).toBe('network');
+            });
+            expect(result.current[1].loading).toBe(false);
+            expect(result.current[0]).toBeUndefined();
+        });
     });
 
     describe('Type Consistency', () => {
