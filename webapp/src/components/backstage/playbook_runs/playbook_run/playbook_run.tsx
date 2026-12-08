@@ -13,12 +13,7 @@ import {getCurrentUser} from 'mattermost-redux/selectors/entities/users';
 import qs from 'qs';
 
 import {playbookRunUpdated} from 'src/actions';
-import {
-    fetchPlaybookRun,
-    moveToNextPhase,
-    setPhaseState,
-    setRunPhase,
-} from 'src/client';
+import {fetchPlaybookRun} from 'src/client';
 import {useIsSystemAdmin} from 'src/hooks/permissions';
 import {useAppDispatch, useAppSelector} from 'src/hooks/redux';
 
@@ -42,6 +37,7 @@ import {useFilter} from 'src/components/backstage/playbook_runs/playbook_run/tim
 
 import PhaseTimeline from './phase_timeline';
 import {canSetRunPhase} from './phase_permissions';
+import {useRunPhaseActions} from './phase_actions';
 import Summary from './summary';
 import {ParticipantStatusUpdate, ViewerStatusUpdate} from './status_update';
 import Checklists from './checklists';
@@ -116,6 +112,7 @@ const PlaybookRunDetails = () => {
 
     const isSystemAdmin = useIsSystemAdmin();
     const canSetPhase = playbookRun ? canSetRunPhase(playbookRun, playbook, myUser.id, isSystemAdmin) : false;
+    const phaseActions = useRunPhaseActions(playbookRunId);
 
     const RHS = useRHS(playbookRun);
 
@@ -290,15 +287,9 @@ const PlaybookRunDetails = () => {
                                 phases={playbookRun.phases ?? []}
                                 override={playbookRun.phase_override}
                                 custom={!playbookRun.use_checklists_as_phases}
-                                onSetPhase={canSetPhase ? (checklistId) => {
-                                    setRunPhase(playbookRun.id, checklistId);
-                                } : undefined}
-                                onMove={canSetPhase ? (closeCurrent) => {
-                                    moveToNextPhase(playbookRun.id, closeCurrent);
-                                } : undefined}
-                                onPhaseState={canSetPhase ? (phaseId, state) => {
-                                    setPhaseState(playbookRun.id, phaseId, state);
-                                } : undefined}
+                                onSetPhase={canSetPhase ? phaseActions.setPhase : undefined}
+                                onMove={canSetPhase ? phaseActions.moveToNext : undefined}
+                                onPhaseState={canSetPhase ? phaseActions.setPhaseState : undefined}
                             />
                         )}
                         <Summary

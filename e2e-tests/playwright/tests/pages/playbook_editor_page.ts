@@ -13,6 +13,7 @@ export class CustomPhasesEditor {
     readonly names: Locator;
     readonly empty: Locator;
     readonly duplicateAlert: Locator;
+    readonly renameDuplicateAlert: Locator;
 
     constructor(page: Page) {
         this.page = page;
@@ -23,6 +24,7 @@ export class CustomPhasesEditor {
         this.names = page.getByTestId('custom-phase-name');
         this.empty = page.getByTestId('custom-phases-empty');
         this.duplicateAlert = this.root.getByRole('alert');
+        this.renameDuplicateAlert = page.getByTestId('custom-phase-name-duplicate');
     }
 
     // The name of every phase in the list, in order.

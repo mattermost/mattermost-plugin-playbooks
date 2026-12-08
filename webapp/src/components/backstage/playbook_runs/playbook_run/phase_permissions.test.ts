@@ -2,11 +2,14 @@
 // See LICENSE.txt for license information.
 
 import {PlaybookRole} from 'src/types/permissions';
+import {PlaybookRun} from 'src/types/playbook_run';
+import {RunStatus} from 'src/graphql/generated/graphql';
 
 import {canSetRunPhase} from './phase_permissions';
 
 describe('canSetRunPhase', () => {
-    const run = {owner_user_id: 'owner'};
+    const run = {owner_user_id: 'owner', current_status: RunStatus.InProgress} as PlaybookRun;
+    const finished = {...run, current_status: RunStatus.Finished} as PlaybookRun;
     const playbook = {
         members: [
             {user_id: 'pbadmin', roles: [], scheme_roles: [PlaybookRole.Member, PlaybookRole.Admin]},
@@ -33,5 +36,11 @@ describe('canSetRunPhase', () => {
     it('refuses anyone else, also while the playbook is not loaded', () => {
         expect(canSetRunPhase(run, playbook, 'outsider', false)).toBe(false);
         expect(canSetRunPhase(run, undefined, 'outsider', false)).toBe(false);
+    });
+
+    it('refuses everyone once the run is finished', () => {
+        expect(canSetRunPhase(finished, playbook, 'owner', false)).toBe(false);
+        expect(canSetRunPhase(finished, playbook, 'pbadmin', false)).toBe(false);
+        expect(canSetRunPhase(finished, playbook, 'sysadmin', true)).toBe(false);
     });
 });

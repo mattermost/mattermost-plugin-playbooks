@@ -60,6 +60,11 @@ const Outline = ({playbook, refetch, canEdit = true, adminOnlyEdit, showAdminSet
     const [autoArchiveOverride, setAutoArchiveOverride] = useState<boolean | undefined>(undefined);
     const effectiveAutoArchive = autoArchiveOverride ?? restPlaybook?.auto_archive_channel ?? false;
     const [phasesOverride, setPhasesOverride] = useState<PhasesChange>({});
+
+    // The phase settings the server confirmed since the page loaded: restPlaybook is not fetched again
+    // after a save, so a failed save goes back to these rather than to what the page loaded with.
+    const confirmedPhases = useRef<PhasesChange>({});
+    const latestPhasesSave = useRef(0);
     const effectivePhases = {
         enabled: phasesOverride.phases_enabled ?? restPlaybook?.phases_enabled ?? false,
         useTaskLists: phasesOverride.use_checklists_as_phases ?? restPlaybook?.use_checklists_as_phases ?? false,
@@ -135,10 +140,18 @@ const Outline = ({playbook, refetch, canEdit = true, adminOnlyEdit, showAdminSet
         const applied: PhasesChange = turnsOn && !effectivePhases.useTaskLists && effectivePhases.custom.length === 0 && change.use_checklists_as_phases === undefined ? {...change, use_checklists_as_phases: true} : change;
 
         setPhasesOverride((current) => ({...current, ...applied}));
+        latestPhasesSave.current += 1;
+        const saveID = latestPhasesSave.current;
         saveWithLatest(restPlaybook.id, (latest) => ({...latest, ...applied}))
-            .then(() => refetch())
+            .then(() => {
+                confirmedPhases.current = {...confirmedPhases.current, ...applied};
+                if (saveID === latestPhasesSave.current) {
+                    setPhasesOverride(confirmedPhases.current);
+                }
+                refetch();
+            })
             .catch(() => {
-                setPhasesOverride({});
+                setPhasesOverride(confirmedPhases.current);
                 refetch();
                 toaster.add({
                     content: formatMessage({defaultMessage: 'Failed to save setting. Please try again.'}),

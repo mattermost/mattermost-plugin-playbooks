@@ -104,7 +104,14 @@ const SectionRetrospective = ({playbook, refetch, canEdit = true}: Props) => {
                         // start from the REST playbook or saving would reset them. If it cannot be
                         // fetched, save as before rather than failing the edit.
                         const latest = await clientFetchPlaybook(playbook.id).catch(() => undefined);
-                        await savePlaybook({...latest, ...playbook, ...updated}); // TODO replace with graphql / useUpdatePlaybook
+
+                        // Metrics do not touch the phase settings. Leaving them out keeps the server's
+                        // own, so this save cannot write back stale ones over a phase save.
+                        const toSave = {...latest, ...playbook, ...updated};
+                        delete toSave.phases_enabled;
+                        delete toSave.use_checklists_as_phases;
+                        delete toSave.custom_phases;
+                        await savePlaybook(toSave); // TODO replace with graphql / useUpdatePlaybook
                         refetch();
                     }}
                     curEditingMetric={curEditingMetric}

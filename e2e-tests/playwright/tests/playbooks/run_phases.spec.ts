@@ -809,6 +809,37 @@ test.describe('run phases', () => {
         }
 
         /**
+         * @objective A finished run shows its phases without a way to move them, and the move comes
+         * back once it is restored.
+         */
+        test('hides the phase move on a finished run and shows it again once it is restored', {tag: '@playbooks'}, async ({page}) => {
+            const runPage = new PlaybookRunPage(page);
+
+            // # Open, as its owner, a run whose second phase is running
+            const {run} = await startRunWithPhaseRunning(page);
+            await runPage.goto(seededData.teamName, run.id);
+
+            // * The owner is offered the move
+            await expect(runPage.phases.nextButton).toHaveText('Move to Recovery');
+
+            // # Finish the run and open it again
+            await finishRun(page, run.id);
+            await runPage.goto(seededData.teamName, run.id);
+
+            // * The timeline is still shown, without the move
+            await expect.poll(() => runPage.phases.labels()).toHaveLength(3);
+            await expect(runPage.phases.currentChip).toHaveText('Containment');
+            await expect(runPage.phases.nextButton).toHaveCount(0);
+
+            // # Restore the run and open it again
+            await restoreRun(page, run.id);
+            await runPage.goto(seededData.teamName, run.id);
+
+            // * The move is offered again
+            await expect(runPage.phases.nextButton).toHaveText('Move to Recovery');
+        });
+
+        /**
          * @objective Finishing a run stops the clocks of running phases without marking them done.
          */
         test('stops the running phases when the run is finished without marking them done', {tag: '@playbooks'}, async ({page}) => {

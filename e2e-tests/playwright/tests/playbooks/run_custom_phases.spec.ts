@@ -312,10 +312,11 @@ test.describe('run custom phases', () => {
         });
 
         /**
-         * @objective Renaming a phase in place saves with Enter and when leaving the field, Escape
-         * and an invalid name put the old name back, and the phase keeps its id.
+         * @objective Renaming a phase in place saves with Enter and when leaving the field, Escape puts
+         * the old name back, a duplicate name stays in the field with a hint and is not saved, and the
+         * phase keeps its id.
          */
-        test('renames a phase with Enter or by leaving the field, and reverts with Escape or a duplicate', {tag: '@playbooks'}, async ({page}) => {
+        test('renames a phase with Enter or by leaving the field, reverts with Escape, and keeps a duplicate in the field with a hint', {tag: '@playbooks'}, async ({page}) => {
             const editor = new PlaybookEditorPage(page);
 
             // # Open the custom list of a playbook that has phases
@@ -333,8 +334,26 @@ test.describe('run custom phases', () => {
             // # Type a name another phase has and press Enter
             await editor.customPhases.renameAt(0, 'review', 'Enter');
 
-            // * The old name is back and nothing was saved
+            // * The typed name stays in the field with a hint, and nothing was saved
+            await expect(editor.customPhases.renameDuplicateAlert).toHaveText('There is already a phase with this name.');
+            await expect(editor.customPhases.names.nth(0)).toHaveValue('review');
+            await expect(editor.customPhases.names.nth(0)).toHaveAttribute('aria-invalid', 'true');
+            expect((await getCustomPhases(page, playbook.id))).toEqual(before);
+
+            // # Leave the field with the duplicate still in it
+            await editor.customPhases.names.nth(0).press('Tab');
+
+            // * It is still kept, with its hint, and not saved
+            await expect(editor.customPhases.names.nth(0)).toHaveValue('review');
+            await expect(editor.customPhases.renameDuplicateAlert).toBeVisible();
+            expect((await getCustomPhases(page, playbook.id))).toEqual(before);
+
+            // # Press Escape in the field
+            await editor.customPhases.names.nth(0).press('Escape');
+
+            // * The old name is back, the hint is gone and nothing was saved
             await expect.poll(() => editor.customPhases.titles()).toEqual(articlePhases);
+            await expect(editor.customPhases.renameDuplicateAlert).toHaveCount(0);
             expect((await getCustomPhases(page, playbook.id))).toEqual(before);
 
             // # Rename the first phase with Enter, with spaces around the name
@@ -1596,6 +1615,43 @@ test.describe('run custom phases', () => {
             expect(phaseEvents(restored)).toEqual(phaseEvents(before));
             expect((await setRunPhaseState(page, run.id, phaseOf(run, 'Publish').checklist_id, 'done')).status()).toBe(200);
             expect(phaseOf(await getRun(page, run.id), 'Publish').status).toBe('done');
+        });
+
+        /**
+         * @objective A finished run shows its phases without any way to change them, and the controls
+         * come back once it is restored.
+         */
+        test('hides the phase controls on a finished run and shows them again once it is restored', {tag: '@playbooks'}, async ({page}) => {
+            const runPage = new PlaybookRunPage(page);
+
+            // # Open, as its owner, a run whose first two phases are running
+            const {run} = await startRun(page);
+            expect((await moveRunToNextPhase(page, run.id, {close_current: false})).status()).toBe(200);
+            await runPage.goto(seededData.teamName, run.id);
+
+            // * The owner has the controls
+            await expect(runPage.phases.nextButton).toHaveText('Move to Publish');
+            await expect(runPage.phases.marker('Draft')).toBeVisible();
+
+            // # Finish the run and open it again
+            await finishRun(page, run.id);
+            await runPage.goto(seededData.teamName, run.id);
+
+            // * The timeline is still shown, without any control
+            await expect.poll(() => runPage.phases.labels()).toHaveLength(3);
+            await expect(runPage.phases.currentChip).toHaveText('Review');
+            await expect(runPage.phases.nextButton).toHaveCount(0);
+            await expect(runPage.phases.nextMenuButton).toHaveCount(0);
+            await expect(runPage.phases.finishButton).toHaveCount(0);
+            await expect(runPage.phases.markers).toHaveCount(0);
+
+            // # Restore the run and open it again
+            await restoreRun(page, run.id);
+            await runPage.goto(seededData.teamName, run.id);
+
+            // * The controls are back
+            await expect(runPage.phases.nextButton).toHaveText('Move to Publish');
+            await expect(runPage.phases.marker('Draft')).toBeVisible();
         });
 
         /**

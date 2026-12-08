@@ -3,16 +3,19 @@
 
 import {PlaybookRole} from 'src/types/permissions';
 import {Playbook} from 'src/types/playbook';
-import {PlaybookRun} from 'src/types/playbook_run';
+import {PlaybookRun, playbookRunIsActive} from 'src/types/playbook_run';
 
 // Mirrors the server check (PermissionsService.RunSetPhase): the run owner, a playbook admin or a
-// system admin may change the phases.
+// system admin may change the phases. Nobody can once the run is finished.
 export const canSetRunPhase = (
-    run: Pick<PlaybookRun, 'owner_user_id'>,
+    run: PlaybookRun,
     playbook: Pick<Playbook, 'members'> | null | undefined,
     userId: string,
     isSystemAdmin: boolean,
 ): boolean => {
+    if (!playbookRunIsActive(run)) {
+        return false;
+    }
     if (run.owner_user_id === userId || isSystemAdmin) {
         return true;
     }

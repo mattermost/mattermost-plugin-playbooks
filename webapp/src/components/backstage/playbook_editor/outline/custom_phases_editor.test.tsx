@@ -158,16 +158,47 @@ describe('CustomPhasesEditor', () => {
             expect(nameInput(0).value).toBe('Triage');
         });
 
-        it('ignores a name that is empty, unchanged, or taken by another phase', () => {
+        it('ignores a name that is empty or unchanged, and puts the old one back', () => {
             const {onChange} = setup();
 
-            for (const value of ['   ', 'Triage', 'recovery']) {
+            for (const value of ['   ', 'Triage']) {
                 fireEvent.change(nameInput(0), {target: {value}});
                 fireEvent.keyDown(nameInput(0), {key: 'Enter'});
             }
 
             expect(onChange).not.toHaveBeenCalled();
             expect(nameInput(0).value).toBe('Triage');
+        });
+
+        it('keeps a name taken by another phase in the field, says why, and does not save it', () => {
+            const {onChange} = setup();
+
+            fireEvent.change(nameInput(0), {target: {value: 'recovery'}});
+            expect(screen.getByTestId('custom-phase-name-duplicate').textContent).toBe('There is already a phase with this name.');
+            expect(nameInput(0).getAttribute('aria-invalid')).toBe('true');
+
+            fireEvent.keyDown(nameInput(0), {key: 'Enter'});
+            fireEvent.blur(nameInput(0));
+
+            expect(onChange).not.toHaveBeenCalled();
+            expect(nameInput(0).value).toBe('recovery');
+            expect(screen.getByTestId('custom-phase-name-duplicate')).toBeTruthy();
+        });
+
+        it('saves the name once it no longer clashes, and Escape puts the old one back', () => {
+            const {onChange} = setup();
+
+            fireEvent.change(nameInput(0), {target: {value: 'Recovery'}});
+            fireEvent.change(nameInput(0), {target: {value: 'Recovery prep'}});
+            expect(screen.queryByTestId('custom-phase-name-duplicate')).toBeNull();
+            fireEvent.keyDown(nameInput(0), {key: 'Enter'});
+            expect(onChange).toHaveBeenCalledWith([{id: phases[0].id, title: 'Recovery prep'}, phases[1], phases[2]]);
+
+            fireEvent.change(nameInput(1), {target: {value: 'triage'}});
+            fireEvent.keyDown(nameInput(1), {key: 'Escape'});
+            expect(nameInput(1).value).toBe('Containment');
+            expect(screen.queryByTestId('custom-phase-name-duplicate')).toBeNull();
+            expect(onChange).toHaveBeenCalledTimes(1);
         });
     });
 

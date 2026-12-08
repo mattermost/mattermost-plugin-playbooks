@@ -56,13 +56,14 @@ const CustomPhasesEditor = ({phases, disabled = false, onChange}: Props) => {
         onChange(reordered);
     };
 
+    const takenByAnother = (phase: CustomPhase, title: string) => title.trim() !== '' && phases.some((other) => other.id !== phase.id && sameTitle(other.title, title));
+
     const rename = (phase: CustomPhase, title: string) => {
         const next = title.trim();
-        if (next === '' || next === phase.title || phases.some((other) => other.id !== phase.id && sameTitle(other.title, next))) {
-            return false;
+        if (next === '' || next === phase.title || takenByAnother(phase, next)) {
+            return;
         }
         onChange(phases.map((other) => (other.id === phase.id ? {...other, title: next} : other)));
-        return true;
     };
 
     return (
@@ -142,6 +143,7 @@ const CustomPhasesEditor = ({phases, disabled = false, onChange}: Props) => {
                                                 <PhaseName
                                                     phase={phase}
                                                     disabled={disabled}
+                                                    isTaken={(title) => takenByAnother(phase, title)}
                                                     onRename={(title) => rename(phase, title)}
                                                 />
                                                 <RemoveButton
@@ -166,37 +168,50 @@ const CustomPhasesEditor = ({phases, disabled = false, onChange}: Props) => {
     );
 };
 
-// A phase's name, edited in place: Enter or leaving the field saves it, Escape or an invalid name puts
-// the old one back.
-const PhaseName = ({phase, disabled, onRename}: {phase: CustomPhase, disabled: boolean, onRename: (title: string) => boolean}) => {
+// A phase's name, edited in place: Enter or leaving the field saves it, Escape or an empty name puts
+// the old one back. A name another phase has is kept in the field, with a hint, until it is changed.
+const PhaseName = ({phase, disabled, isTaken, onRename}: {phase: CustomPhase, disabled: boolean, isTaken: (title: string) => boolean, onRename: (title: string) => void}) => {
     const {formatMessage} = useIntl();
     const [draft, setDraft] = useState<string | null>(null);
+    const duplicate = draft !== null && isTaken(draft);
 
     const commit = () => {
-        if (draft !== null) {
-            onRename(draft);
+        if (draft === null || duplicate) {
+            return;
         }
+        onRename(draft);
         setDraft(null);
     };
 
     return (
-        <NameInput
-            data-testid='custom-phase-name'
-            value={draft ?? phase.title}
-            disabled={disabled}
-            maxLength={MAX_CUSTOM_PHASE_TITLE_LENGTH}
-            aria-label={formatMessage({defaultMessage: 'Phase name'})}
-            onChange={(e) => setDraft(e.target.value)}
-            onBlur={commit}
-            onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                    e.preventDefault();
-                    commit();
-                } else if (e.key === 'Escape') {
-                    setDraft(null);
-                }
-            }}
-        />
+        <NameField>
+            <NameInput
+                data-testid='custom-phase-name'
+                value={draft ?? phase.title}
+                disabled={disabled}
+                maxLength={MAX_CUSTOM_PHASE_TITLE_LENGTH}
+                aria-label={formatMessage({defaultMessage: 'Phase name'})}
+                aria-invalid={duplicate}
+                onChange={(e) => setDraft(e.target.value)}
+                onBlur={commit}
+                onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                        e.preventDefault();
+                        commit();
+                    } else if (e.key === 'Escape') {
+                        setDraft(null);
+                    }
+                }}
+            />
+            {duplicate && (
+                <Hint
+                    role='alert'
+                    data-testid='custom-phase-name-duplicate'
+                >
+                    {formatMessage({defaultMessage: 'There is already a phase with this name.'})}
+                </Hint>
+            )}
+        </NameField>
     );
 };
 
@@ -308,8 +323,15 @@ const Position = styled.span`
     text-align: right;
 `;
 
-const NameInput = styled.input`
+const NameField = styled.div`
+    display: flex;
     flex: 1;
+    flex-direction: column;
+    padding: 2px 0;
+    gap: 2px;
+`;
+
+const NameInput = styled.input`
     height: 32px;
     box-sizing: border-box;
     padding: 0 8px;
@@ -327,6 +349,10 @@ const NameInput = styled.input`
         border-color: var(--button-bg);
         background: var(--center-channel-bg);
         outline: none;
+    }
+
+    &[aria-invalid='true'] {
+        border-color: var(--error-text);
     }
 `;
 
