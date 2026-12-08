@@ -748,14 +748,15 @@ func (s *playbookService) UpdateChecklistsIfUnchanged(playbookID string, oldChec
 const checklistRewriteAttempts = 3
 
 // RenamePropertyField updates a property field and, when its name changes, rewrites checklist slash commands.
-func (s *playbookService) RenamePropertyField(playbookID, oldName string, propertyField PropertyField) (*PropertyField, error) {
+// The bool reports whether the rewrite was stored.
+func (s *playbookService) RenamePropertyField(playbookID, oldName string, propertyField PropertyField) (*PropertyField, bool, error) {
 	rewritten := false
 	var oldJSON, newJSON []byte
 	if oldName != propertyField.Name {
 		var err error
 		rewritten, oldJSON, newJSON, err = s.compareAndSetChecklistCommands(playbookID, oldName, propertyField.Name)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 	}
 
@@ -770,9 +771,9 @@ func (s *playbookService) RenamePropertyField(playbookID, oldName string, proper
 				}).Warn("failed to revert checklist commands after failed field rename")
 			}
 		}
-		return nil, err
+		return nil, false, err
 	}
-	return updatedField, nil
+	return updatedField, rewritten, nil
 }
 
 // compareAndSetChecklistCommands rewrites {oldName} and stores it if the checklist JSON is unchanged.

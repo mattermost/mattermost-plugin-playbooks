@@ -2,9 +2,10 @@
 // See LICENSE.txt for license information.
 
 import React from 'react';
-import renderer from 'react-test-renderer';
+import renderer, {act} from 'react-test-renderer';
 
 import {emptyChecklistItem} from 'src/types/playbook';
+import {publishPropertyFieldRename} from 'src/property_field_rename';
 
 import ChecklistList from './checklist_list';
 
@@ -144,16 +145,22 @@ const makePlaybook = (overrides = {}) => ({
     ...overrides,
 } as any);
 
-const renderList = (props: any = {}) =>
-    renderer.create(
-        <ChecklistList
-            isReadOnly={false}
-            checklistsCollapseState={{}}
-            onChecklistCollapsedStateChange={jest.fn()}
-            onEveryChecklistCollapsedStateChange={jest.fn()}
-            {...props}
-        />,
-    );
+let tree: renderer.ReactTestRenderer | null = null;
+const renderList = (props: any = {}) => {
+    tree?.unmount();
+    act(() => {
+        tree = renderer.create(
+            <ChecklistList
+                isReadOnly={false}
+                checklistsCollapseState={{}}
+                onChecklistCollapsedStateChange={jest.fn()}
+                onEveryChecklistCollapsedStateChange={jest.fn()}
+                {...props}
+            />,
+        );
+    });
+    return tree!;
+};
 
 // --- Tests ---
 
@@ -161,6 +168,11 @@ describe('ChecklistList propertyFields resolution', () => {
     beforeEach(() => {
         capturedProps = null;
         jest.clearAllMocks();
+    });
+
+    afterEach(() => {
+        tree?.unmount();
+        tree = null;
     });
 
     it('run mode with no run property_fields: passes empty array to GenericChecklist (never substitutes playbook fields)', () => {
@@ -191,7 +203,7 @@ describe('ChecklistList propertyFields resolution', () => {
         expect(capturedProps?.propertyFields).toEqual([userField]);
     });
 
-    it('rewrites a renamed field in local checklist commands, including $ in the new name', () => {
+    it('does not save checklist commands when only the property name changes', () => {
         const zone = {...userField, id: 'field-zone', name: 'Zone'};
         const playbook = makePlaybook({
             checklists: [{
@@ -200,20 +212,88 @@ describe('ChecklistList propertyFields resolution', () => {
             }],
         });
         mockUsePlaybookAttributes.mockReturnValue([zone]);
-        const tree = renderList({playbook});
+        renderList({playbook});
 
-        mockUsePlaybookAttributes.mockReturnValue([{...zone, name: 'Cost $& x'}]);
-        tree.update(
-            <ChecklistList
-                playbook={playbook}
-                isReadOnly={false}
-                checklistsCollapseState={{}}
-                onChecklistCollapsedStateChange={jest.fn()}
-                onEveryChecklistCollapsedStateChange={jest.fn()}
-            />,
-        );
+        mockUsePlaybookAttributes.mockReturnValue([{...zone, name: 'Severity'}]);
+        act(() => {
+            tree?.update(
+                <ChecklistList
+                    playbook={playbook}
+                    isReadOnly={false}
+                    checklistsCollapseState={{}}
+                    onChecklistCollapsedStateChange={jest.fn()}
+                    onEveryChecklistCollapsedStateChange={jest.fn()}
+                />,
+            );
+        });
+
+        expect(mockSetPlaybook).not.toHaveBeenCalled();
+    });
+
+    it('saves a local command rewrite when the server did not, including $ in the new name', () => {
+        const playbook = makePlaybook({
+            checklists: [{
+                title: 'Stage 1',
+                items: [{...emptyChecklistItem(), command: '/echo {Zone}'}],
+            }],
+        });
+        renderList({playbook});
+
+        act(() => {
+            publishPropertyFieldRename({
+                playbookId: 'pb-1',
+                fieldId: 'field-zone',
+                oldName: 'Zone',
+                newName: 'Cost $& x',
+                commandsRewritten: false,
+            });
+        });
 
         expect(mockSetPlaybook).toHaveBeenCalledTimes(1);
         expect(mockSetPlaybook.mock.calls[0][0].checklists[0].items[0].command).toBe('/echo {Cost $& x}');
+    });
+
+    it('does not save when the server already rewrote the commands', () => {
+        const playbook = makePlaybook({
+            checklists: [{
+                title: 'Stage 1',
+                items: [{...emptyChecklistItem(), command: '/echo {Zone}'}],
+            }],
+        });
+        renderList({playbook});
+
+        act(() => {
+            publishPropertyFieldRename({
+                playbookId: 'pb-1',
+                fieldId: 'field-zone',
+                oldName: 'Zone',
+                newName: 'Severity',
+                commandsRewritten: true,
+            });
+        });
+
+        expect(mockSetPlaybook).not.toHaveBeenCalled();
+    });
+
+    it('does not save a rename for a different playbook', () => {
+        const playbook = makePlaybook({
+            checklists: [{
+                title: 'Stage 1',
+                items: [{...emptyChecklistItem(), command: '/echo {Zone}'}],
+            }],
+        });
+        renderList({playbook});
+
+        act(() => {
+            publishPropertyFieldRename({
+                playbookId: 'other-playbook',
+                fieldId: 'field-zone',
+                oldName: 'Zone',
+                newName: 'Severity',
+                commandsRewritten: false,
+            });
+        });
+
+        expect(mockSetPlaybook).not.toHaveBeenCalled();
     });
 });

@@ -560,9 +560,10 @@ type PlaybookService interface {
 	UpdateChecklistsIfUnchanged(playbookID string, oldChecklistsJSON, newChecklistsJSON []byte) (bool, error)
 
 	// RenamePropertyField updates a property field. When the name changes, {oldName} in checklist
-	// slash commands is rewritten with a compare-and-set. A lost compare-and-set skips the rewrite
-	// and the rename still proceeds. A failed rename reverts a rewrite that landed.
-	RenamePropertyField(playbookID, oldName string, propertyField PropertyField) (*PropertyField, error)
+	// slash commands is rewritten with a compare-and-set. The bool is true only when that rewrite
+	// was stored. A lost compare-and-set or a checklist over the size limit returns false and the
+	// rename still proceeds. A failed rename reverts a rewrite that landed.
+	RenamePropertyField(playbookID, oldName string, propertyField PropertyField) (*PropertyField, bool, error)
 
 	// UpdateRunNumberPrefix updates only the run number prefix for a playbook.
 	UpdateRunNumberPrefix(playbookID, prefix, userID string) error

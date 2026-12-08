@@ -1125,9 +1125,13 @@ export async function createPlaybookPropertyField(playbookId: string, propertyFi
     return data;
 }
 
-export async function updatePlaybookPropertyField(playbookId: string, fieldId: string, propertyField: PropertyFieldInput): Promise<PropertyField> {
+export type PropertyFieldUpdate = PropertyField & {
+    commands_rewritten: boolean;
+};
+
+export async function updatePlaybookPropertyField(playbookId: string, fieldId: string, propertyField: PropertyFieldInput): Promise<PropertyFieldUpdate> {
     const url = `${apiUrl}/playbooks/${playbookId}/property_fields/${fieldId}`;
-    const data = await doPut<PropertyField>(url, JSON.stringify(propertyField));
+    const data = await doPut<PropertyFieldUpdate>(url, JSON.stringify(propertyField));
     if (!data) {
         throw new Error('Failed to update playbook property field');
     }

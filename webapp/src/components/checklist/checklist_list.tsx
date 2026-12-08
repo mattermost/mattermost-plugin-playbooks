@@ -36,6 +36,7 @@ import {
     playbookRunUpdated,
 } from 'src/actions';
 import {Checklist, ChecklistItem} from 'src/types/playbook';
+import {subscribePropertyFieldRenames} from 'src/property_field_rename';
 import {replaceFieldInTemplate} from 'src/utils/template_utils';
 import {
     clientAddChecklist,
@@ -196,44 +197,41 @@ const ChecklistList = ({
         });
     }, [updatePlaybook, addToast, formatMessage]), 0);
     setPlaybookRef.current = setPlaybook;
+    const playbookRef = useRef(playbook);
+    playbookRef.current = playbook;
 
-    const previousFieldNames = useRef<Map<string, string>>(new Map());
+    const playbookID = inPlaybook?.id;
     useEffect(() => {
-        const next = new Map((propertyFields ?? []).map((field) => [field.id, field.name]));
-        const previous = previousFieldNames.current;
-        previousFieldNames.current = next;
-        if (playbookRun || previous.size === 0) {
-            return;
+        if (playbookRun || !playbookID) {
+            return undefined;
         }
-        const renames: Array<[string, string]> = [];
-        previous.forEach((name, id) => {
-            const renamed = next.get(id);
-            if (renamed && renamed !== name) {
-                renames.push([name, renamed]);
+        return subscribePropertyFieldRenames((result) => {
+            // The server already stored the rewrite. Saving this tab's copy would
+            // overwrite checklist edits made elsewhere since the playbook was loaded.
+            if (result.playbookId !== playbookID || result.commandsRewritten) {
+                return;
             }
-        });
-        if (renames.length === 0 || !playbook?.checklists) {
-            return;
-        }
-        let changed = false;
-        const checklists = playbook.checklists.map((checklist) => ({
-            ...checklist,
-            items: checklist.items.map((item) => {
-                let command = item.command || '';
-                renames.forEach(([oldName, newName]) => {
-                    command = replaceFieldInTemplate(command, oldName, newName);
-                });
-                if (command !== (item.command || '')) {
+            const current = playbookRef.current;
+            if (!current?.checklists) {
+                return;
+            }
+            let changed = false;
+            const checklists = current.checklists.map((checklist) => ({
+                ...checklist,
+                items: checklist.items.map((item) => {
+                    const command = replaceFieldInTemplate(item.command || '', result.oldName, result.newName);
+                    if (command === (item.command || '')) {
+                        return item;
+                    }
                     changed = true;
                     return {...item, command};
-                }
-                return item;
-            }),
-        }));
-        if (changed) {
-            setPlaybook({...playbook, checklists});
-        }
-    }, [playbook, playbookRun, propertyFields, setPlaybook]);
+                }),
+            }));
+            if (changed) {
+                setPlaybookRef.current?.({...current, checklists});
+            }
+        });
+    }, [playbookRun, playbookID]);
     const checklists = playbookRun?.checklists || playbook?.checklists || [];
     const finished = (playbookRun !== undefined) && (playbookRun.current_status === PlaybookRunStatus.Finished);
     const archived = playbook != null && playbook.delete_at !== 0 && !playbookRun;

@@ -972,7 +972,7 @@ func (s *stubPlaybookService) GetChecklistsJSON(string) ([]byte, error) {
 func (s *stubPlaybookService) UpdateChecklistsIfUnchanged(string, []byte, []byte) (bool, error) {
 	panic("stubPlaybookService: UpdateChecklistsIfUnchanged not implemented")
 }
-func (s *stubPlaybookService) RenamePropertyField(string, string, PropertyField) (*PropertyField, error) {
+func (s *stubPlaybookService) RenamePropertyField(string, string, PropertyField) (*PropertyField, bool, error) {
 	panic("stubPlaybookService: RenamePropertyField not implemented")
 }
 func (s *stubPlaybookService) UpdateRunNumberPrefix(string, string, string) error {

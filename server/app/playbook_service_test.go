@@ -233,8 +233,9 @@ func TestPlaybookService_RenamePropertyField(t *testing.T) {
 		mockPropertyService.EXPECT().UpdatePropertyField(playbookID, same).Return(&same, nil)
 		mockStore.EXPECT().BumpPlaybookUpdatedAt(playbookID).Return(nil)
 
-		got, err := service.RenamePropertyField(playbookID, same.Name, same)
+		got, rewritten, err := service.RenamePropertyField(playbookID, same.Name, same)
 		require.NoError(t, err)
+		assert.False(t, rewritten)
 		assert.Equal(t, "Severity", got.Name)
 	})
 
@@ -253,8 +254,9 @@ func TestPlaybookService_RenamePropertyField(t *testing.T) {
 		mockPropertyService.EXPECT().UpdatePropertyField(playbookID, renamed).Return(&renamed, nil)
 		mockStore.EXPECT().BumpPlaybookUpdatedAt(playbookID).Return(nil)
 
-		got, err := service.RenamePropertyField(playbookID, "Zone", renamed)
+		got, rewritten, err := service.RenamePropertyField(playbookID, "Zone", renamed)
 		require.NoError(t, err)
+		assert.True(t, rewritten)
 		assert.Equal(t, &renamed, got)
 	})
 
@@ -266,8 +268,9 @@ func TestPlaybookService_RenamePropertyField(t *testing.T) {
 		mockPropertyService.EXPECT().UpdatePropertyField(playbookID, renamed).Return(&renamed, nil)
 		mockStore.EXPECT().BumpPlaybookUpdatedAt(playbookID).Return(nil)
 
-		got, err := service.RenamePropertyField(playbookID, "Zone", renamed)
+		got, rewritten, err := service.RenamePropertyField(playbookID, "Zone", renamed)
 		require.NoError(t, err)
+		assert.False(t, rewritten)
 		assert.Equal(t, "Severity", got.Name)
 	})
 
@@ -290,8 +293,9 @@ func TestPlaybookService_RenamePropertyField(t *testing.T) {
 		mockPropertyService.EXPECT().UpdatePropertyField(playbookID, renamed).Return(&renamed, nil)
 		mockStore.EXPECT().BumpPlaybookUpdatedAt(playbookID).Return(nil)
 
-		got, err := service.RenamePropertyField(playbookID, "Zone", renamed)
+		got, rewritten, err := service.RenamePropertyField(playbookID, "Zone", renamed)
 		require.NoError(t, err)
+		assert.True(t, rewritten)
 		assert.Equal(t, "Severity", got.Name)
 	})
 
@@ -318,8 +322,9 @@ func TestPlaybookService_RenamePropertyField(t *testing.T) {
 			),
 		)
 
-		got, err := service.RenamePropertyField(playbookID, "Zone", renamed)
+		got, rewritten, err := service.RenamePropertyField(playbookID, "Zone", renamed)
 		require.ErrorIs(t, err, updateErr)
+		assert.False(t, rewritten)
 		assert.Nil(t, got)
 	})
 
@@ -340,8 +345,9 @@ func TestPlaybookService_RenamePropertyField(t *testing.T) {
 			logrus.StandardLogger().ReplaceHooks(oldHooks)
 		})
 
-		got, err := service.RenamePropertyField(playbookID, "Zone", renamed)
+		got, rewritten, err := service.RenamePropertyField(playbookID, "Zone", renamed)
 		require.ErrorIs(t, err, updateErr)
+		assert.False(t, rewritten)
 		assert.Nil(t, got)
 		require.NotNil(t, hook.LastEntry())
 		assert.Contains(t, hook.LastEntry().Message, "failed to revert checklist commands")
@@ -355,8 +361,9 @@ func TestPlaybookService_RenamePropertyField(t *testing.T) {
 		mockPropertyService.EXPECT().UpdatePropertyField(playbookID, renamed).Return(&renamed, nil)
 		mockStore.EXPECT().BumpPlaybookUpdatedAt(playbookID).Return(nil)
 
-		_, err := service.RenamePropertyField(playbookID, "Zone", renamed)
+		_, rewritten, err := service.RenamePropertyField(playbookID, "Zone", renamed)
 		require.NoError(t, err)
+		assert.False(t, rewritten)
 	})
 
 	t.Run("rewrites a field name that JSON encoding escapes", func(t *testing.T) {
@@ -384,8 +391,9 @@ func TestPlaybookService_RenamePropertyField(t *testing.T) {
 		mockPropertyService.EXPECT().UpdatePropertyField(playbookID, research).Return(&research, nil)
 		mockStore.EXPECT().BumpPlaybookUpdatedAt(playbookID).Return(nil)
 
-		got, err := service.RenamePropertyField(playbookID, "R&D", research)
+		got, rewritten, err := service.RenamePropertyField(playbookID, "R&D", research)
 		require.NoError(t, err)
+		assert.True(t, rewritten)
 		assert.Equal(t, "Research", got.Name)
 	})
 
@@ -413,8 +421,9 @@ func TestPlaybookService_RenamePropertyField(t *testing.T) {
 		mockPropertyService.EXPECT().UpdatePropertyField(playbookID, length).Return(&length, nil)
 		mockStore.EXPECT().BumpPlaybookUpdatedAt(playbookID).Return(nil)
 
-		_, err = service.RenamePropertyField(playbookID, "Size", length)
+		_, rewritten, err := service.RenamePropertyField(playbookID, "Size", length)
 		require.NoError(t, err)
+		assert.True(t, rewritten)
 	})
 
 	t.Run("matches the old name ignoring case", func(t *testing.T) {
@@ -433,8 +442,9 @@ func TestPlaybookService_RenamePropertyField(t *testing.T) {
 		mockPropertyService.EXPECT().UpdatePropertyField(playbookID, renamed).Return(&renamed, nil)
 		mockStore.EXPECT().BumpPlaybookUpdatedAt(playbookID).Return(nil)
 
-		_, err := service.RenamePropertyField(playbookID, "Zone", renamed)
+		_, rewritten, err := service.RenamePropertyField(playbookID, "Zone", renamed)
 		require.NoError(t, err)
+		assert.True(t, rewritten)
 	})
 
 	t.Run("unparseable checklist json does not block the rename", func(t *testing.T) {
@@ -445,8 +455,9 @@ func TestPlaybookService_RenamePropertyField(t *testing.T) {
 		mockPropertyService.EXPECT().UpdatePropertyField(playbookID, renamed).Return(&renamed, nil)
 		mockStore.EXPECT().BumpPlaybookUpdatedAt(playbookID).Return(nil)
 
-		got, err := service.RenamePropertyField(playbookID, "Zone", renamed)
+		got, rewritten, err := service.RenamePropertyField(playbookID, "Zone", renamed)
 		require.NoError(t, err)
+		assert.False(t, rewritten)
 		assert.Equal(t, "Severity", got.Name)
 	})
 
@@ -458,8 +469,9 @@ func TestPlaybookService_RenamePropertyField(t *testing.T) {
 		mockPropertyService.EXPECT().UpdatePropertyField(playbookID, renamed).Return(&renamed, nil)
 		mockStore.EXPECT().BumpPlaybookUpdatedAt(playbookID).Return(nil)
 
-		got, err := service.RenamePropertyField(playbookID, "Zone", renamed)
+		got, rewritten, err := service.RenamePropertyField(playbookID, "Zone", renamed)
 		require.NoError(t, err)
+		assert.False(t, rewritten)
 		assert.Equal(t, "Severity", got.Name)
 	})
 
@@ -473,8 +485,9 @@ func TestPlaybookService_RenamePropertyField(t *testing.T) {
 		mockPropertyService.EXPECT().UpdatePropertyField(playbookID, tooLong).Return(&tooLong, nil)
 		mockStore.EXPECT().BumpPlaybookUpdatedAt(playbookID).Return(nil)
 
-		got, err := service.RenamePropertyField(playbookID, "Zone", tooLong)
+		got, rewritten, err := service.RenamePropertyField(playbookID, "Zone", tooLong)
 		require.NoError(t, err)
+		assert.False(t, rewritten)
 		assert.Equal(t, longName, got.Name)
 	})
 
@@ -486,8 +499,9 @@ func TestPlaybookService_RenamePropertyField(t *testing.T) {
 		mockPropertyService.EXPECT().UpdatePropertyField(playbookID, renamed).Return(&renamed, nil)
 		mockStore.EXPECT().BumpPlaybookUpdatedAt(playbookID).Return(nil)
 
-		got, err := service.RenamePropertyField(playbookID, "Zone", renamed)
+		got, rewritten, err := service.RenamePropertyField(playbookID, "Zone", renamed)
 		require.NoError(t, err)
+		assert.False(t, rewritten)
 		assert.Equal(t, "Severity", got.Name)
 	})
 }

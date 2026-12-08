@@ -1289,7 +1289,7 @@ func (h *PlaybookHandler) updatePlaybookPropertyField(c *Context, w http.Respons
 		}
 	}
 
-	updatedField, err := h.playbookService.RenamePropertyField(playbookID, existingField.Name, *propertyField)
+	updatedField, commandsRewritten, err := h.playbookService.RenamePropertyField(playbookID, existingField.Name, *propertyField)
 	if err != nil {
 		// Best-effort revert: if the template was updated but the field rename failed, try to
 		// roll the template back so we don't leave ChannelNameTemplate referencing a field name
@@ -1311,7 +1311,13 @@ func (h *PlaybookHandler) updatePlaybookPropertyField(c *Context, w http.Respons
 		return
 	}
 
-	ReturnJSON(w, updatedField, http.StatusOK)
+	ReturnJSON(w, struct {
+		app.PropertyField
+		CommandsRewritten bool `json:"commands_rewritten"`
+	}{
+		PropertyField:     *updatedField,
+		CommandsRewritten: commandsRewritten,
+	}, http.StatusOK)
 }
 
 func (h *PlaybookHandler) deletePlaybookPropertyField(c *Context, w http.ResponseWriter, r *http.Request) {
