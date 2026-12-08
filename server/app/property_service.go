@@ -863,6 +863,52 @@ func (s *propertyService) GetRunsPropertyValues(runIDs []string) (map[string][]P
 	return s.getRunsPropertyValues(runIDs, PropertyBulkSearchPerPage, 0)
 }
 
+const propertyDeltaSearchPerPage = 200
+
+// GetRunIDsWithValuesUpdatedSince returns the distinct IDs of runs having a property value
+// changed since the given timestamp, in the order the changes were first seen.
+func (s *propertyService) GetRunIDsWithValuesUpdatedSince(since int64, maxValues int) ([]string, error) {
+	opts := model.PropertyValueSearchOpts{
+		GroupID:       s.groupID,
+		TargetType:    PropertyTargetTypeRun,
+		SinceUpdateAt: since,
+		PerPage:       propertyDeltaSearchPerPage,
+	}
+
+	runIDs := []string{}
+	seen := map[string]struct{}{}
+	read := 0
+	for read < maxValues {
+		values, err := s.api.Property.SearchPropertyValues(s.groupID, opts)
+		if err != nil {
+			return nil, errors.Wrap(err, "failed to search property values")
+		}
+
+		for _, v := range values {
+			if _, ok := seen[v.TargetID]; ok {
+				continue
+			}
+			seen[v.TargetID] = struct{}{}
+			runIDs = append(runIDs, v.TargetID)
+		}
+		read += len(values)
+
+		if len(values) < propertyDeltaSearchPerPage {
+			break
+		}
+
+		last := values[len(values)-1]
+		opts.Cursor.PropertyValueID = last.ID
+		if since > 0 {
+			opts.Cursor.UpdateAt = last.UpdateAt
+		} else {
+			opts.Cursor.CreateAt = last.CreateAt
+		}
+	}
+
+	return runIDs, nil
+}
+
 // getRunsPropertyFields handles property field retrieval in a paginated way
 func (s *propertyService) getRunsPropertyFields(runIDs []string, pageSize int, updatedSince int64) (map[string][]PropertyField, error) {
 	if len(runIDs) == 0 {

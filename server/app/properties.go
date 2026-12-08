@@ -225,4 +225,8 @@ type PropertyService interface {
 	// Bulk methods for retrieving properties for multiple runs
 	GetRunsPropertyFields(runIDs []string) (map[string][]PropertyField, error)
 	GetRunsPropertyValues(runIDs []string) (map[string][]PropertyValue, error)
+
+	// GetRunIDsWithValuesUpdatedSince returns the distinct IDs of runs having a property value
+	// created, updated or deleted after since. Reads at most maxValues values.
+	GetRunIDsWithValuesUpdatedSince(since int64, maxValues int) ([]string, error)
 }

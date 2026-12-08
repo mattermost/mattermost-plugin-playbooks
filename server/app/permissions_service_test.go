@@ -2056,3 +2056,109 @@ func TestPlaybookEditMembers(t *testing.T) {
 		assert.ErrorIs(t, f.svc.PlaybookEditMembers(memberID, makePlaybook(true), adminID), ErrNoPermissions)
 	})
 }
+
+func TestRunManagePropertiesWithRun(t *testing.T) {
+	const teamID = "team-1"
+
+	newRun := func(ownerID string, participantIDs ...string) *PlaybookRun {
+		return &PlaybookRun{
+			ID:             model.NewId(),
+			TeamID:         teamID,
+			OwnerUserID:    ownerID,
+			ParticipantIDs: participantIDs,
+		}
+	}
+
+	t.Run("owner allowed", func(t *testing.T) {
+		f := newPermissionsFixture(t)
+		f.allowTeamView("owner", teamID)
+
+		require.NoError(t, f.svc.RunManagePropertiesWithRun("owner", newRun("owner")))
+	})
+
+	t.Run("participant allowed", func(t *testing.T) {
+		f := newPermissionsFixture(t)
+		f.allowTeamView("participant", teamID)
+
+		require.NoError(t, f.svc.RunManagePropertiesWithRun("participant", newRun("owner", "participant")))
+	})
+
+	t.Run("stranger denied", func(t *testing.T) {
+		f := newPermissionsFixture(t)
+		f.allowTeamView("stranger", teamID)
+		f.denySysadmin("stranger")
+
+		require.ErrorIs(t, f.svc.RunManagePropertiesWithRun("stranger", newRun("owner", "participant")), ErrNoPermissions)
+	})
+
+	t.Run("user without team view denied", func(t *testing.T) {
+		f := newPermissionsFixture(t)
+		f.denyTeamView("owner", teamID)
+
+		require.ErrorIs(t, f.svc.RunManagePropertiesWithRun("owner", newRun("owner")), ErrNoPermissions)
+	})
+}
+
+func TestRunViewWithRun(t *testing.T) {
+	const teamID = "team-1"
+
+	newRun := func(ownerID string, participantIDs ...string) *PlaybookRun {
+		return &PlaybookRun{
+			ID:             model.NewId(),
+			TeamID:         teamID,
+			PlaybookID:     "pb-1",
+			OwnerUserID:    ownerID,
+			ParticipantIDs: participantIDs,
+		}
+	}
+
+	t.Run("owner and participant allowed without reading the playbook", func(t *testing.T) {
+		f := newPermissionsFixture(t)
+		f.allowTeamView("owner", teamID)
+		f.allowTeamView("participant", teamID)
+		run := newRun("owner", "participant")
+
+		require.NoError(t, f.svc.RunViewWithRun("owner", run))
+		require.NoError(t, f.svc.RunViewWithRun("participant", run))
+		require.Zero(t, f.playbooks.getCalls)
+	})
+
+	t.Run("stranger falls through to playbook view and is allowed", func(t *testing.T) {
+		f := newPermissionsFixture(t)
+		f.allowTeamView("stranger", teamID)
+		f.playbooks.playbook = Playbook{
+			ID:      "pb-1",
+			TeamID:  teamID,
+			Members: []PlaybookMember{{UserID: "stranger", SchemeRoles: []string{PlaybookRoleMember}}},
+		}
+		f.api.On("RolesGrantPermission", []string{PlaybookRoleMember}, model.PermissionPrivatePlaybookView.Id).Return(true)
+
+		require.NoError(t, f.svc.RunViewWithRun("stranger", newRun("owner")))
+		require.Equal(t, 1, f.playbooks.getCalls)
+	})
+
+	t.Run("stranger without playbook access denied", func(t *testing.T) {
+		f := newPermissionsFixture(t)
+		f.allowTeamView("stranger", teamID)
+		f.playbooks.playbook = Playbook{ID: "pb-1", TeamID: teamID}
+		f.api.On("RolesGrantPermission", []string{}, model.PermissionPrivatePlaybookView.Id).Return(false)
+
+		require.ErrorIs(t, f.svc.RunViewWithRun("stranger", newRun("owner")), ErrNoPermissions)
+		require.Equal(t, 1, f.playbooks.getCalls)
+	})
+
+	t.Run("playbook read failure is returned", func(t *testing.T) {
+		f := newPermissionsFixture(t)
+		f.allowTeamView("stranger", teamID)
+		f.playbooks.err = errors.New("boom")
+
+		require.Error(t, f.svc.RunViewWithRun("stranger", newRun("owner")))
+	})
+
+	t.Run("user without team view denied", func(t *testing.T) {
+		f := newPermissionsFixture(t)
+		f.denyTeamView("owner", teamID)
+
+		require.ErrorIs(t, f.svc.RunViewWithRun("owner", newRun("owner")), ErrNoPermissions)
+	})
+}

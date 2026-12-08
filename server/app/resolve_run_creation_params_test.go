@@ -91,6 +91,9 @@ func (s *stubUpsertPropertyService) GetRunsPropertyFields(_ []string) (map[strin
 func (s *stubUpsertPropertyService) GetRunsPropertyValues(_ []string) (map[string][]PropertyValue, error) {
 	panic("not called")
 }
+func (s *stubUpsertPropertyService) GetRunIDsWithValuesUpdatedSince(_ int64, _ int) ([]string, error) {
+	panic("not called")
+}
 
 // stubUpsertPropertyServiceCapture is like stubUpsertPropertyService but also records the last value passed to UpsertRunPropertyValueWithField.
 type stubUpsertPropertyServiceCapture struct {

@@ -155,6 +155,21 @@ func (mr *MockPropertyServiceMockRecorder) GetPropertyFieldsSince(arg0, arg1 int
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetPropertyFieldsSince", reflect.TypeOf((*MockPropertyService)(nil).GetPropertyFieldsSince), arg0, arg1)
 }
 
+// GetRunIDsWithValuesUpdatedSince mocks base method.
+func (m *MockPropertyService) GetRunIDsWithValuesUpdatedSince(arg0 int64, arg1 int) ([]string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetRunIDsWithValuesUpdatedSince", arg0, arg1)
+	ret0, _ := ret[0].([]string)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetRunIDsWithValuesUpdatedSince indicates an expected call of GetRunIDsWithValuesUpdatedSince.
+func (mr *MockPropertyServiceMockRecorder) GetRunIDsWithValuesUpdatedSince(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetRunIDsWithValuesUpdatedSince", reflect.TypeOf((*MockPropertyService)(nil).GetRunIDsWithValuesUpdatedSince), arg0, arg1)
+}
+
 // GetRunPropertyFields mocks base method.
 func (m *MockPropertyService) GetRunPropertyFields(arg0 string) ([]app.PropertyField, error) {
 	m.ctrl.T.Helper()
