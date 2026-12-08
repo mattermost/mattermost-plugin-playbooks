@@ -937,6 +937,16 @@ func (h *PlaybookRunHandler) setPhase(c *Context, w http.ResponseWriter, r *http
 	ReturnJSON(w, map[string]interface{}{}, http.StatusOK)
 }
 
+// handleTaskWriteError answers a failed task or checklist write: a run that finished while the
+// request was in flight is the caller's mistake, anything else is a server error.
+func (h *PlaybookRunHandler) handleTaskWriteError(c *Context, w http.ResponseWriter, err error) {
+	if errors.Is(err, app.ErrPlaybookRunNotActive) {
+		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "cannot modify a finished run", err)
+		return
+	}
+	h.HandleError(w, c.logger, err)
+}
+
 // handlePhaseError answers the errors a phase change can end in.
 func (h *PlaybookRunHandler) handlePhaseError(c *Context, w http.ResponseWriter, err error) {
 	switch {
@@ -1629,7 +1639,7 @@ func (h *PlaybookRunHandler) itemSetState(c *Context, w http.ResponseWriter, r *
 			h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "unable to modify checklist item state", err)
 			return
 		}
-		h.HandleError(w, c.logger, err)
+		h.handleTaskWriteError(c, w, err)
 		return
 	}
 
@@ -2133,7 +2143,7 @@ func (h *PlaybookRunHandler) fillRequirementsDialog(c *Context, w http.ResponseW
 			h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "unable to complete task requirements", err)
 			return
 		}
-		h.HandleError(w, c.logger, err)
+		h.handleTaskWriteError(c, w, err)
 		return
 	}
 
@@ -2174,7 +2184,7 @@ func (h *PlaybookRunHandler) checklistSkip(c *Context, w http.ResponseWriter, r 
 	userID := r.Header.Get("Mattermost-User-ID")
 
 	if err := h.playbookRunService.SkipChecklist(id, userID, checklistNum); err != nil {
-		h.HandleError(w, c.logger, err)
+		h.handleTaskWriteError(c, w, err)
 		return
 	}
 
@@ -2192,7 +2202,7 @@ func (h *PlaybookRunHandler) checklistRestore(c *Context, w http.ResponseWriter,
 	userID := r.Header.Get("Mattermost-User-ID")
 
 	if err := h.playbookRunService.RestoreChecklist(id, userID, checklistNum); err != nil {
-		h.HandleError(w, c.logger, err)
+		h.handleTaskWriteError(c, w, err)
 		return
 	}
 
@@ -2215,7 +2225,7 @@ func (h *PlaybookRunHandler) itemSkip(c *Context, w http.ResponseWriter, r *http
 	userID := r.Header.Get("Mattermost-User-ID")
 
 	if err := h.playbookRunService.SkipChecklistItem(id, userID, checklistNum, itemNum); err != nil {
-		h.HandleError(w, c.logger, err)
+		h.handleTaskWriteError(c, w, err)
 		return
 	}
 
@@ -2238,7 +2248,7 @@ func (h *PlaybookRunHandler) itemRestore(c *Context, w http.ResponseWriter, r *h
 	userID := r.Header.Get("Mattermost-User-ID")
 
 	if err := h.playbookRunService.RestoreChecklistItem(id, userID, checklistNum, itemNum); err != nil {
-		h.HandleError(w, c.logger, err)
+		h.handleTaskWriteError(c, w, err)
 		return
 	}
 

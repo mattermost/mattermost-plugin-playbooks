@@ -79,6 +79,14 @@ func (s *phaseRunStore) CommitPhaseChange(change app.PhaseChange) ([]app.Timelin
 	return created, nil
 }
 
+// UpdatePlaybookRunWithStateChanges refuses a run that finished after it was loaded, as the SQL store does.
+func (s *phaseRunStore) UpdatePlaybookRunWithStateChanges(run *app.PlaybookRun, _ []app.ChecklistItemStateChange) (*app.PlaybookRun, error) {
+	if s.finished {
+		return nil, app.ErrPlaybookRunNotActive
+	}
+	return run, nil
+}
+
 // events lists the events committed, in order.
 func (s *phaseRunStore) events() []app.TimelineEvent {
 	var events []app.TimelineEvent
@@ -499,4 +507,14 @@ func TestGetPlaybookRunPhases(t *testing.T) {
 		assert.Equal(t, http.StatusForbidden, code)
 		assert.Empty(t, store.commits)
 	})
+}
+
+func TestTaskWriteOnARunThatFinishedMeanwhile(t *testing.T) {
+	handler, store := newPhaseRunHandler(t, taskListPhasesRun())
+	store.finished = true
+
+	rec := callHandler(t, handler.checklistSkip, http.MethodPut, "/runs/"+phaseRunID+"/checklists/0/skip", phaseOwner, "", map[string]string{"id": phaseRunID, "checklist": "0"})
+
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+	assert.Contains(t, rec.Body.String(), "cannot modify a finished run")
 }
