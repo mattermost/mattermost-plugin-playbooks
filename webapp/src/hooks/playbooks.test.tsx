@@ -331,6 +331,57 @@ describe('Playbook hooks', () => {
             expect(result.current[1].loading).toBe(false);
             expect(result.current[0]?.invited_user_ids).toEqual(['user-2']);
         });
+
+        it('ignores a refetch that finishes after switching to another playbook', async () => {
+            const playbookA = {...mockPlaybookWithPropertyFields, id: 'playbook-a', title: 'A'};
+            const playbookB = {...mockPlaybookWithPropertyFields, id: 'playbook-b', title: 'B'};
+            mockIsFavoriteItem.mockResolvedValue(false);
+            mockClientFetchPlaybook.mockResolvedValue(playbookA);
+
+            const {result, rerender} = renderHook(({id}) => usePlaybook(id), {initialProps: {id: 'playbook-a'}});
+            await waitFor(() => {
+                expect(result.current[0]?.title).toBe('A');
+            });
+
+            let resolveRefetchA: (value: typeof playbookA) => void = () => undefined;
+            mockClientFetchPlaybook.mockImplementationOnce(() => new Promise((resolve) => {
+                resolveRefetchA = resolve;
+            }));
+            let refetchA: Promise<void> = Promise.resolve();
+            act(() => {
+                refetchA = result.current[1].refetch();
+            });
+
+            mockClientFetchPlaybook.mockResolvedValue(playbookB);
+            rerender({id: 'playbook-b'});
+            await waitFor(() => {
+                expect(result.current[0]?.title).toBe('B');
+            });
+
+            await act(async () => {
+                resolveRefetchA({...playbookA, title: 'A refreshed'});
+                await refetchA;
+            });
+            expect(result.current[0]?.title).toBe('B');
+        });
+
+        it('keeps the loaded playbook when a refresh fails', async () => {
+            mockClientFetchPlaybook.mockResolvedValue(mockPlaybookWithPropertyFields);
+            mockIsFavoriteItem.mockResolvedValue(false);
+
+            const {result} = renderHook(() => usePlaybook(mockPlaybookID));
+            await waitFor(() => {
+                expect(result.current[0]).toEqual(mockPlaybookWithPropertyFields);
+            });
+
+            mockClientFetchPlaybook.mockRejectedValueOnce(new Error('network'));
+            await act(async () => {
+                await expect(result.current[1].refetch()).rejects.toThrow('network');
+            });
+
+            expect(result.current[0]).toEqual(mockPlaybookWithPropertyFields);
+            expect(result.current[1].error).toBeFalsy();
+        });
     });
 
     describe('Type Consistency', () => {

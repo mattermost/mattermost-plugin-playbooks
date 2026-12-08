@@ -89,6 +89,8 @@ export const usePlaybook = (id: string): [FullPlaybook, PlaybookFetchResult] => 
     // mounted (Apollo useQuery parity). Flipping loading on every refresh was
     // unmounting the editor and wiping optimistic toggle state.
     const loadedIdRef = useRef<string | undefined>(undefined);
+    const currentIdRef = useRef(id);
+    currentIdRef.current = id;
 
     useEffect(() => {
         if (!id) {
@@ -106,15 +108,24 @@ export const usePlaybook = (id: string): [FullPlaybook, PlaybookFetchResult] => 
         // chain on completion rather than racing a fire-and-forget refreshKey bump.
         try {
             const result = await fetchFullPlaybook(id);
+            if (currentIdRef.current !== id) {
+                return;
+            }
             loadedIdRef.current = id;
             setPlaybook(result);
             setLoading(false);
             setError(undefined);
         } catch (err) {
-            loadedIdRef.current = undefined;
-            setPlaybook(undefined);
-            setError(err instanceof Error ? err : new Error(String(err)));
-            setLoading(false);
+            if (currentIdRef.current !== id) {
+                return;
+            }
+
+            // A failed refresh keeps the playbook that is already shown.
+            if (loadedIdRef.current !== id) {
+                setPlaybook(undefined);
+                setError(err instanceof Error ? err : new Error(String(err)));
+                setLoading(false);
+            }
             throw err;
         }
     }, [id]);
@@ -146,8 +157,7 @@ export const usePlaybook = (id: string): [FullPlaybook, PlaybookFetchResult] => 
                 }
             })
             .catch((err: Error) => {
-                if (!cancelled) {
-                    loadedIdRef.current = undefined;
+                if (!cancelled && loadedIdRef.current !== id) {
                     setPlaybook(undefined);
                     setError(err);
                     setLoading(false);
