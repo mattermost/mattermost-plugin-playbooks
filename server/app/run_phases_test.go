@@ -296,7 +296,7 @@ func TestAddPhasesToChanges(t *testing.T) {
 		store := &phasesStore{}
 		changes := map[string]interface{}{"checklists": []ChecklistUpdate{{ID: "c1"}}}
 
-		(&PlaybookRunServiceImpl{store: store}).addPhasesToChanges(phasesRun(true, item), changes)
+		(&PlaybookRunServiceImpl{store: store}).addPhasesToChanges(phasesRun(true, item), changes, nil)
 
 		phases, ok := changes["phases"].([]RunPhase)
 		require.True(t, ok)
@@ -308,7 +308,7 @@ func TestAddPhasesToChanges(t *testing.T) {
 		changes := map[string]interface{}{"_checklist_deletes": []string{"c1"}}
 
 		run := &PlaybookRun{ID: "run1", UseChecklistsAsPhases: true}
-		(&PlaybookRunServiceImpl{store: &phasesStore{}}).addPhasesToChanges(run, changes)
+		(&PlaybookRunServiceImpl{store: &phasesStore{}}).addPhasesToChanges(run, changes, nil)
 
 		phases, ok := changes["phases"].([]RunPhase)
 		require.True(t, ok)
@@ -321,7 +321,7 @@ func TestAddPhasesToChanges(t *testing.T) {
 			run := phasesRun(true, item)
 			run.EndAt = 500
 
-			(&PlaybookRunServiceImpl{store: &phasesStore{}}).addPhasesToChanges(run, changes)
+			(&PlaybookRunServiceImpl{store: &phasesStore{}}).addPhasesToChanges(run, changes, nil)
 
 			phases, ok := changes["phases"].([]RunPhase)
 			require.True(t, ok, field)
@@ -333,7 +333,7 @@ func TestAddPhasesToChanges(t *testing.T) {
 		store := &phasesStore{}
 		changes := map[string]interface{}{"summary": "new"}
 
-		(&PlaybookRunServiceImpl{store: store}).addPhasesToChanges(phasesRun(true, item), changes)
+		(&PlaybookRunServiceImpl{store: store}).addPhasesToChanges(phasesRun(true, item), changes, nil)
 
 		assert.NotContains(t, changes, "phases")
 		assert.Zero(t, store.reads)
@@ -343,7 +343,7 @@ func TestAddPhasesToChanges(t *testing.T) {
 		store := &phasesStore{}
 		changes := map[string]interface{}{"checklists": []ChecklistUpdate{{ID: "c1"}}}
 
-		(&PlaybookRunServiceImpl{store: store}).addPhasesToChanges(phasesRun(false, item), changes)
+		(&PlaybookRunServiceImpl{store: store}).addPhasesToChanges(phasesRun(false, item), changes, nil)
 
 		assert.NotContains(t, changes, "phases")
 		assert.Zero(t, store.reads)
@@ -553,8 +553,12 @@ func TestRecordPhaseEvents(t *testing.T) {
 	}
 	changes := []ChecklistItemStateChange{phaseChange("a", ChecklistItemStateClosed, 1100), phaseChange("b", ChecklistItemStateClosed, 1500)}
 
+	// record reports whether recording wrote anything.
 	record := func(store *phasesStore, r *PlaybookRun) bool {
-		return (&PlaybookRunServiceImpl{store: store}).recordPhaseEvents(r)
+		before := len(store.commits)
+		_, err := (&PlaybookRunServiceImpl{store: store}).recordPhaseEvents(r)
+		require.NoError(t, err)
+		return len(store.commits) > before
 	}
 	summary := func(events []TimelineEvent) []string {
 		out := make([]string, len(events))
@@ -1076,7 +1080,8 @@ func TestEmptyTaskListsAreGonePast(t *testing.T) {
 		store := &phasesStore{}
 		run := phasesRunOf(list("empty"), list("one", phaseItem("a", ChecklistItemStateOpen, 0)))
 
-		require.True(t, (&PlaybookRunServiceImpl{store: store}).recordPhaseEvents(run))
+		_, err := (&PlaybookRunServiceImpl{store: store}).recordPhaseEvents(run)
+		require.NoError(t, err)
 
 		require.Len(t, store.events, 1)
 		assert.JSONEq(t, `{"checklist_id":"one","title":"one","source":"automatic"}`, store.events[0].Details)

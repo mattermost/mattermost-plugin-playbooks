@@ -18,11 +18,13 @@ type stubPhaseStore struct {
 	fakePhaseLedger
 
 	changes []ChecklistItemStateChange
+	reads   int
 	stored  *TimelineEvent
 	updated []*TimelineEvent
 }
 
 func (s *stubPhaseStore) GetChecklistItemStateChanges(string) ([]ChecklistItemStateChange, error) {
+	s.reads++
 	return s.changes, nil
 }
 
@@ -263,5 +265,52 @@ func TestRemoveChecklistKeepsThePinnedPhase(t *testing.T) {
 		require.NoError(t, svc.RemoveChecklist("run1", "user1", 2))
 
 		assert.Equal(t, 1, store.updateCalls)
+	})
+}
+
+func TestPhasesReadTheStateChangesOnce(t *testing.T) {
+	// The first phase was done and then reopened, which the timeline does not know yet.
+	newRun := func() *PlaybookRun {
+		run := phasesServiceRun()
+		run.Checklists[0].Items[0] = phaseItem("a", ChecklistItemStateOpen, 1300)
+		run.TimelineEvents = []TimelineEvent{
+			phaseEvent(PhaseStarted, "c1", phaseSourceAutomatic, 1000),
+			phaseEvent(PhaseDone, "c1", phaseSourceAutomatic, 1100),
+			phaseEvent(PhaseStarted, "c2", phaseSourceAutomatic, 1100),
+		}
+		return run
+	}
+	changes := []ChecklistItemStateChange{phaseChange("a", ChecklistItemStateClosed, 1100), phaseChange("a", ChecklistItemStateOpen, 1300)}
+
+	t.Run("populating the phases of a run whose timeline is behind", func(t *testing.T) {
+		svc, store := newPhaseServiceHarness(t, newRun())
+		store.changes = changes
+		run := newRun()
+
+		svc.PopulatePhases(run)
+
+		assert.Equal(t, 1, store.reads)
+		require.Equal(t, []timelineEventType{PhaseReopened}, eventTypes(store.events))
+
+		// * The phases are the ones a later read of the run, with the events, gives
+		reread := run.Clone()
+		reread.Phases = nil
+		svc.PopulatePhases(reread)
+		assert.Equal(t, reread.Phases, run.Phases)
+		assert.Equal(t, int64(1000), run.Phases[0].StartedAt, "the reopened phase keeps its first start")
+		assert.Zero(t, run.Phases[0].EndedAt)
+	})
+
+	t.Run("a websocket update of a run whose timeline is behind", func(t *testing.T) {
+		svc, store := newPhaseServiceHarness(t, newRun())
+		svc.configService = &stubConfigService{incrementalUpdates: true}
+		store.changes = changes
+		previous := newRun()
+		previous.Checklists[0].Items[0] = phaseItem("a", ChecklistItemStateClosed, 1100)
+
+		svc.sendPlaybookRunObjectUpdatedWS("run1", previous, newRun())
+
+		assert.Equal(t, 1, store.reads)
+		assert.Equal(t, []timelineEventType{PhaseReopened}, eventTypes(store.events))
 	})
 }

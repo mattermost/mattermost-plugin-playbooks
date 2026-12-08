@@ -236,26 +236,29 @@ type PhaseChange struct {
 	Events   []TimelineEvent
 }
 
-// recordPhaseEvents writes the phase events the run's timeline is missing, and reports whether it
-// wrote any. It is the one place phase events are produced, so the timeline cannot disagree with
-// the tasks: every change of a phase is written once, stamped when it happened, however late it is
-// noticed. Runs that began before phase events existed are filled in the first time they are read.
-// The events are also added to run.TimelineEvents.
-func (s *PlaybookRunServiceImpl) recordPhaseEvents(run *PlaybookRun) bool {
-	if run == nil || !run.UsesPhases() || run.EndAt > 0 {
-		return false
+// recordPhaseEvents writes the phase events the run's timeline is missing, and returns the run's
+// phases as they stand once it did. It is the one place phase events are produced, so the timeline
+// cannot disagree with the tasks: every change of a phase is written once, stamped when it happened,
+// however late it is noticed. Runs that began before phase events existed are filled in the first
+// time they are read. The events are also added to run.TimelineEvents.
+//
+// The task state changes are read once. When they cannot be, the phases are still returned, without
+// exact times, with the error, and nothing is recorded. Nothing is recorded for a finished run either.
+func (s *PlaybookRunServiceImpl) recordPhaseEvents(run *PlaybookRun) ([]RunPhase, error) {
+	if run == nil || !run.UsesPhases() {
+		return nil, nil
 	}
 
-	logger := logrus.WithField("playbook_run_id", run.ID)
-	phases, ledger, err := s.computeRunPhases(run)
-	if err != nil {
-		logger.WithError(err).Warn("failed to read state changes to record phases")
-		return false
+	changes, readErr := s.readStateChanges(run)
+	phases, ledger := runPhasesFrom(run, changes)
+	if readErr != nil || run.EndAt > 0 {
+		return phases, readErr
 	}
+
 	now := model.GetMillis()
 	planned := planPhaseEvents(phases, ledger, now)
 	if len(planned) == 0 {
-		return false
+		return phases, nil
 	}
 
 	events := make([]TimelineEvent, 0, len(planned))
@@ -268,11 +271,14 @@ func (s *PlaybookRunServiceImpl) recordPhaseEvents(run *PlaybookRun) bool {
 	// Of several writers that saw the same gap, only one writes it.
 	if err := s.commitPhaseChange(run, nil, events); err != nil {
 		if !errors.Is(err, ErrPlaybookRunChanged) && !errors.Is(err, ErrPlaybookRunNotActive) {
-			logger.WithError(err).Warn("failed to record the run's phases")
+			logrus.WithError(err).WithField("playbook_run_id", run.ID).Warn("failed to record the run's phases")
 		}
-		return false
+		return phases, nil
 	}
-	return true
+
+	// The times are now read from the events just written.
+	phases, _ = runPhasesFrom(run, changes)
+	return phases, nil
 }
 
 // commitPhaseChange claims the run's phase ledger and writes the change with it, all or nothing, so
@@ -339,12 +345,11 @@ func (s *PlaybookRunServiceImpl) SetRunPhase(playbookRunID, userID, checklistID 
 	}
 
 	// What the tasks did so far is recorded first, so it comes before this move in the timeline.
-	s.recordPhaseEvents(run)
-
-	phases, ledger, err := s.computeRunPhases(run)
+	phases, err := s.recordPhaseEvents(run)
 	if err != nil {
 		return errors.Wrap(err, "failed to read state changes")
 	}
+	ledger := ledgerFromEvents(run.TimelineEvents)
 	from := currentPhaseOf(phases)
 	var to RunPhase
 	for _, phase := range phases {
@@ -373,8 +378,15 @@ func (s *PlaybookRunServiceImpl) SetRunPhase(playbookRunID, userID, checklistID 
 	return nil
 }
 
-// reconcilePhases records any phase changes of run, so a websocket update carries them.
-func (s *PlaybookRunServiceImpl) reconcilePhases(run *PlaybookRun) *PlaybookRun {
-	s.recordPhaseEvents(run)
-	return run
+// reconcilePhases records any phase changes of run, so a websocket update carries them, and returns
+// the run's phases. It returns nil for a finished run, whose phases no longer change on their own.
+func (s *PlaybookRunServiceImpl) reconcilePhases(run *PlaybookRun) []RunPhase {
+	if run == nil || run.EndAt > 0 {
+		return nil
+	}
+	phases, err := s.recordPhaseEvents(run)
+	if err != nil {
+		logrus.WithError(err).WithField("playbook_run_id", run.ID).Warn("failed to read state changes to record phases")
+	}
+	return phases
 }

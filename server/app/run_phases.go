@@ -295,19 +295,26 @@ func earliest(current, candidate int64) int64 {
 	return current
 }
 
-// computeRunPhases computes a run's phases and reads the ledger they are timed from. When the state
-// changes of a task list run cannot be read, the phases are still computed, without exact times, and
-// the error is returned too.
-func (s *PlaybookRunServiceImpl) computeRunPhases(run *PlaybookRun) ([]RunPhase, phaseLedger, error) {
+// runPhasesFrom computes a run's phases from its task state changes and the ledger its timeline
+// carries, which it also returns.
+func runPhasesFrom(run *PlaybookRun, changes []ChecklistItemStateChange) ([]RunPhase, phaseLedger) {
 	ledger := ledgerFromEvents(run.TimelineEvents)
 	if !run.UseChecklistsAsPhases {
-		return ComputeCustomPhases(run.CustomPhases, ledger, run.CreateAt), ledger, nil
+		return ComputeCustomPhases(run.CustomPhases, ledger, run.CreateAt), ledger
 	}
 
-	changes, err := s.store.GetChecklistItemStateChanges(run.ID)
 	phases := ComputePhasesWithOverride(run.Checklists, changes, run.PhaseOverrideChecklistID, phaseMoves(run, ledger))
 	applyLedger(phases, ledger)
-	return phases, ledger, err
+	return phases, ledger
+}
+
+// readStateChanges reads the task state changes a run's phases are computed from. Only task list
+// phases need them.
+func (s *PlaybookRunServiceImpl) readStateChanges(run *PlaybookRun) ([]ChecklistItemStateChange, error) {
+	if !run.UseChecklistsAsPhases {
+		return nil, nil
+	}
+	return s.store.GetChecklistItemStateChanges(run.ID)
 }
 
 // PopulatePhases fills in run.Phases when the run uses phases, and clears them otherwise. It first
@@ -323,12 +330,16 @@ func (s *PlaybookRunServiceImpl) PopulatePhases(run *PlaybookRun) {
 		return
 	}
 
-	s.recordPhaseEvents(run)
-
-	phases, _, err := s.computeRunPhases(run)
+	phases, err := s.recordPhaseEvents(run)
 	if err != nil {
 		logrus.WithError(err).WithField("playbook_run_id", run.ID).Warn("failed to read state changes for run phases")
 	}
+	setRunPhases(run, phases)
+}
+
+// setRunPhases fills in run.Phases with phases, stopped at the end of the run, and who took over the
+// current phase.
+func setRunPhases(run *PlaybookRun, phases []RunPhase) {
 	run.Phases = capPhasesAtRunEnd(phases, run.EndAt)
 
 	run.PhaseOverride = nil
@@ -376,8 +387,9 @@ func ComputeCustomPhases(custom []CustomPhase, ledger phaseLedger, runCreatedAt 
 var phaseDependentChanges = []string{"checklists", "_checklist_deletes", "end_at", "current_status", "timeline_events"}
 
 // addPhasesToChanges resends the run's phases in an incremental update when something they derive
-// from changed. The state change log is only read then.
-func (s *PlaybookRunServiceImpl) addPhasesToChanges(run *PlaybookRun, changes map[string]interface{}) {
+// from changed. phases are the run's phases if they were already computed, nil otherwise, in which
+// case the state change log is only read then.
+func (s *PlaybookRunServiceImpl) addPhasesToChanges(run *PlaybookRun, changes map[string]interface{}, phases []RunPhase) {
 	if run == nil || !run.UsesPhases() {
 		return
 	}
@@ -385,7 +397,11 @@ func (s *PlaybookRunServiceImpl) addPhasesToChanges(run *PlaybookRun, changes ma
 		return
 	}
 
-	s.PopulatePhases(run)
+	if phases == nil {
+		s.PopulatePhases(run)
+	} else {
+		setRunPhases(run, phases)
+	}
 	changes["phases"] = run.Phases
 }
 

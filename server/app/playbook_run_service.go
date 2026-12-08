@@ -128,7 +128,7 @@ func (s *PlaybookRunServiceImpl) sendPlaybookRunObjectUpdatedWS(playbookRunID st
 			return
 		}
 	}
-	currentRun = s.reconcilePhases(currentRun)
+	phases := s.reconcilePhases(currentRun)
 	currentRun.ComputeTaskProgress()
 
 	if previousRun != nil {
@@ -142,7 +142,7 @@ func (s *PlaybookRunServiceImpl) sendPlaybookRunObjectUpdatedWS(playbookRunID st
 		return
 	}
 
-	s.addPhasesToChanges(currentRun, changedFields)
+	s.addPhasesToChanges(currentRun, changedFields, phases)
 
 	// Extract checklist deletes from changed fields
 	var checklistDeletes []string
@@ -770,7 +770,9 @@ func (s *PlaybookRunServiceImpl) CreatePlaybookRun(playbookRun *PlaybookRun, pb 
 	playbookRun.TimelineEvents = append(playbookRun.TimelineEvents, *event)
 
 	// The run starts in its first phase.
-	s.recordPhaseEvents(playbookRun)
+	if _, recordErr := s.recordPhaseEvents(playbookRun); recordErr != nil {
+		logger.WithError(recordErr).Warn("failed to read state changes to record phases")
+	}
 
 	//auto-follow playbook run
 	if pb != nil {

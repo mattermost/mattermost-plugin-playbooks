@@ -137,9 +137,12 @@ func TestPopulatePhasesOfARunWithCustomPhases(t *testing.T) {
 		run.TimelineEvents = nil
 
 		service := &PlaybookRunServiceImpl{store: store}
-		require.True(t, service.recordPhaseEvents(run))
-		assert.False(t, service.recordPhaseEvents(run))
+		_, err := service.recordPhaseEvents(run)
+		require.NoError(t, err)
+		_, err = service.recordPhaseEvents(run)
+		require.NoError(t, err)
 
+		require.Len(t, store.commits, 1)
 		require.Len(t, store.events, 1)
 		assert.Equal(t, PhaseStarted, store.events[0].EventType)
 		assert.Equal(t, int64(1000), store.events[0].EventAt)

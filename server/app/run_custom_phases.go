@@ -29,8 +29,7 @@ func (s *PlaybookRunServiceImpl) customPhasesRun(playbookRunID string) (*Playboo
 		return nil, nil, err
 	}
 
-	s.recordPhaseEvents(run)
-	phases, _, err := s.computeRunPhases(run)
+	phases, err := s.recordPhaseEvents(run)
 	if err != nil {
 		return nil, nil, err
 	}
