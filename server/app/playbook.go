@@ -262,6 +262,10 @@ type ChecklistCommon interface {
 	GetItems() []ChecklistItemCommon
 }
 
+// MaxChecklistJSONLength is the maximum checklist JSON stored for a playbook.
+// sqlstore.maxJSONLength must stay equal to this value.
+const MaxChecklistJSONLength = 256 * 1024
+
 // Checklist represents a checklist in a playbook.
 type Checklist struct {
 	// ID is the identifier of the checklist.
@@ -548,6 +552,19 @@ type PlaybookService interface {
 	// Returns true if the row was updated, false if a concurrent edit changed the value first.
 	UpdateChannelNameTemplateIfUnchanged(playbookID, oldTemplate, newTemplate string) (bool, error)
 
+	// GetChecklistsJSON returns the playbook's ChecklistsJSON text exactly as stored.
+	GetChecklistsJSON(playbookID string) ([]byte, error)
+
+	// UpdateChecklistsIfUnchanged updates checklist JSON only when the stored text still equals oldChecklistsJSON.
+	// Returns false when a concurrent edit won or the playbook is gone. oldChecklistsJSON must be the bytes from GetChecklistsJSON.
+	UpdateChecklistsIfUnchanged(playbookID string, oldChecklistsJSON, newChecklistsJSON []byte) (bool, error)
+
+	// RenamePropertyField updates a property field. When the name changes, {oldName} in checklist
+	// slash commands is rewritten with a compare-and-set. The bool is true only when that rewrite
+	// was stored. A lost compare-and-set or a checklist over the size limit returns false and the
+	// rename still proceeds. A failed rename reverts a rewrite that landed.
+	RenamePropertyField(playbookID, oldName string, propertyField PropertyField) (*PropertyField, bool, error)
+
 	// UpdateRunNumberPrefix updates only the run number prefix for a playbook.
 	UpdateRunNumberPrefix(playbookID, prefix, userID string) error
 
@@ -649,6 +666,12 @@ type PlaybookStore interface {
 	// UpdateChannelNameTemplateIfUnchanged updates the channel name template only if it still equals oldTemplate.
 	// Returns true if the row was updated, false if a concurrent edit changed the value first.
 	UpdateChannelNameTemplateIfUnchanged(playbookID, oldTemplate, newTemplate string) (bool, error)
+
+	// GetChecklistsJSON returns ChecklistsJSON::text for the playbook, unmodified.
+	GetChecklistsJSON(playbookID string) ([]byte, error)
+
+	// UpdateChecklistsIfUnchanged sets ChecklistsJSON when its stored text still equals oldChecklistsJSON.
+	UpdateChecklistsIfUnchanged(playbookID string, oldChecklistsJSON, newChecklistsJSON []byte) (bool, error)
 
 	// UpdateRunNumberPrefix updates only the RunNumberPrefix column for the given playbook.
 	UpdateRunNumberPrefix(id, prefix string) error

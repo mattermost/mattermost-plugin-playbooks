@@ -12,6 +12,7 @@ import {
     useEnsureProfile,
     useEnsureProfiles,
     useProfilesInTeam,
+    useProxyState,
     useThing,
 } from './general';
 
@@ -421,5 +422,59 @@ describe('useThing', () => {
 
         expect(result.current[0]).toBe('newer');
         jest.restoreAllMocks();
+    });
+});
+
+describe('useProxyState', () => {
+    afterEach(() => {
+        jest.useRealTimers();
+    });
+
+    it('updates the local value without saving and still accepts the next prop', () => {
+        jest.useFakeTimers();
+        const onChange = jest.fn();
+        const {result, rerender} = renderHook(
+            ({prop}) => useProxyState(prop, onChange, 0),
+            {initialProps: {prop: {command: '{Zone}'}}},
+        );
+
+        act(() => {
+            result.current[2]({command: '{Severity}'});
+        });
+
+        expect(result.current[0]).toEqual({command: '{Severity}'});
+        act(() => {
+            jest.runOnlyPendingTimers();
+        });
+        expect(onChange).not.toHaveBeenCalled();
+
+        rerender({prop: {command: '{FromServer}'}});
+        expect(result.current[0]).toEqual({command: '{FromServer}'});
+    });
+
+    it('rewrites a pending draft without letting the queued save keep the old value', () => {
+        jest.useFakeTimers();
+        const onChange = jest.fn();
+        const {result, rerender} = renderHook(
+            ({prop}) => useProxyState(prop, onChange, 0),
+            {initialProps: {prop: {command: '{Zone}', title: 'old'}}},
+        );
+
+        act(() => {
+            result.current[1]({command: '{Zone}', title: 'draft'});
+        });
+        act(() => {
+            result.current[2]((current: {command: string; title: string}) => ({...current, command: '{Severity}'}));
+        });
+
+        expect(result.current[0]).toEqual({command: '{Severity}', title: 'draft'});
+        rerender({prop: {command: '{Severity}', title: 'server'}});
+        expect(result.current[0]).toEqual({command: '{Severity}', title: 'draft'});
+
+        act(() => {
+            jest.runOnlyPendingTimers();
+        });
+        expect(onChange).toHaveBeenCalledTimes(1);
+        expect(onChange).toHaveBeenCalledWith({command: '{Severity}', title: 'draft'});
     });
 });

@@ -33,6 +33,7 @@ import (
 const checklistItemDescriptionCharLimit = 4000
 const propertyValueMaxDisplayLength = 50
 const MaxRunNameLength = 1024
+const maxAuditCommandRunes = 1024
 
 const (
 	// PlaybookRunCreatedWSEvent is for playbook run creation.
@@ -3014,6 +3015,9 @@ func (s *PlaybookRunServiceImpl) SetCommandToChecklistItem(playbookRunID, userID
 	if !IsValidChecklistItemIndex(playbookRunToModify.Checklists, checklistNumber, itemNumber) {
 		return errors.New("invalid checklist item indices")
 	}
+	if err := s.validateRunCommand(playbookRunToModify, newCommand); err != nil {
+		return err
+	}
 
 	var originalRun *PlaybookRun
 	if s.configService.IsIncrementalUpdatesEnabled() {
@@ -3118,40 +3122,53 @@ func (s *PlaybookRunServiceImpl) SetDueDate(playbookRunID, userID string, duedat
 	return nil
 }
 
+func capAuditCommand(command string) string {
+	if utf8.RuneCountInString(command) <= maxAuditCommandRunes {
+		return command
+	}
+	return string([]rune(command)[:maxAuditCommandRunes])
+}
+
 // RunChecklistItemSlashCommand executes the slash command associated with the specified checklist
 // item.
-func (s *PlaybookRunServiceImpl) RunChecklistItemSlashCommand(playbookRunID, userID string, checklistNumber, itemNumber int) (string, error) {
+func (s *PlaybookRunServiceImpl) RunChecklistItemSlashCommand(playbookRunID, userID string, checklistNumber, itemNumber int) (result RunSlashCommandResult, retErr error) {
+	auditRec := plugin.MakeAuditRecord("runChecklistItemSlashCommand", model.AuditStatusFail)
+	defer func() {
+		if retErr != nil {
+			auditRec.AddErrorDesc(retErr.Error())
+		}
+		s.api.LogAuditRec(auditRec)
+	}()
+	model.AddEventParameterToAuditRec(auditRec, "userID", userID)
+	model.AddEventParameterToAuditRec(auditRec, "playbookRunID", playbookRunID)
+	model.AddEventParameterToAuditRec(auditRec, "checklistNumber", checklistNumber)
+	model.AddEventParameterToAuditRec(auditRec, "itemNumber", itemNumber)
+
 	playbookRun, err := s.checklistItemParamsVerify(playbookRunID, userID, checklistNumber, itemNumber)
 	if err != nil {
-		return "", err
+		return RunSlashCommandResult{}, err
 	}
 
 	if !CanPostToChannel(userID, playbookRun.ChannelID, s.pluginAPI) {
-		return "", errors.Wrapf(ErrNoPermissions, "user `%s` does not have permission to post in run channel `%s`", userID, playbookRun.ChannelID)
+		return RunSlashCommandResult{}, errors.Wrapf(ErrNoPermissions, "user `%s` does not have permission to post in run channel `%s`", userID, playbookRun.ChannelID)
 	}
 
 	if !IsValidChecklistItemIndex(playbookRun.Checklists, checklistNumber, itemNumber) {
-		return "", errors.New("invalid checklist item indices")
+		return RunSlashCommandResult{}, errors.New("invalid checklist item indices")
 	}
 
 	itemToRun := playbookRun.Checklists[checklistNumber].Items[itemNumber]
 	if strings.TrimSpace(itemToRun.Command) == "" {
-		return "", errors.New("no slash command associated with this checklist item")
+		return RunSlashCommandResult{}, errors.New("no slash command associated with this checklist item")
 	}
+	model.AddEventParameterToAuditRec(auditRec, "commandTemplate", capAuditCommand(itemToRun.Command))
 
-	// parse playbook summary for variables and values
-	varsAndVals := parseVariablesAndValues(playbookRun.Summary)
-
-	// parse slash command for variables
-	varsInCmd := parseVariables(itemToRun.Command)
-
-	command := itemToRun.Command
-	for _, v := range varsInCmd {
-		if val, ok := varsAndVals[v]; !ok || val == "" {
-			s.poster.EphemeralPost(userID, playbookRun.ChannelID, &model.Post{Message: fmt.Sprintf("Found undefined or empty variable in slash command: %s", v)})
-			return "", errors.Errorf("Found undefined or empty variable in slash command: %s", v)
+	command, err := s.resolveSlashCommandForRun(itemToRun.Command, playbookRun)
+	if err != nil {
+		if errors.Is(err, ErrSlashCommandVariable) {
+			s.poster.EphemeralPost(userID, playbookRun.ChannelID, &model.Post{Message: err.Error()})
 		}
-		command = strings.ReplaceAll(command, v, varsAndVals[v])
+		return RunSlashCommandResult{}, err
 	}
 
 	cmdResponse, err := s.pluginAPI.SlashCommand.Execute(&model.CommandArgs{
@@ -3164,18 +3181,20 @@ func (s *PlaybookRunServiceImpl) RunChecklistItemSlashCommand(playbookRunID, use
 		trigger := strings.Fields(command)[0]
 		s.poster.EphemeralPost(userID, playbookRun.ChannelID, &model.Post{Message: fmt.Sprintf("Failed to find slash command **%s**", trigger)})
 
-		return "", errors.Wrap(err, "failed to find slash command")
+		return RunSlashCommandResult{}, errors.Wrap(err, "failed to find slash command")
 	} else if err != nil {
 		s.poster.EphemeralPost(userID, playbookRun.ChannelID, &model.Post{Message: fmt.Sprintf("Failed to execute slash command **%s**", command)})
 
-		return "", errors.Wrap(err, "failed to run slash command")
+		return RunSlashCommandResult{}, errors.Wrap(err, "failed to run slash command")
 	}
+	auditRec.Success()
+	model.AddEventParameterToAuditRec(auditRec, "resolvedCommand", capAuditCommand(command))
 
 	// Fetch the playbook run again, in case the slash command actually changed the run
 	// (e.g. `/playbook owner`).
 	playbookRun, err = s.GetPlaybookRun(playbookRunID)
 	if err != nil {
-		return "", errors.Wrapf(err, "failed to retrieve playbook run after running slash command")
+		return RunSlashCommandResult{}, errors.Wrapf(err, "failed to retrieve playbook run after running slash command")
 	}
 
 	var originalRun *PlaybookRun
@@ -3191,7 +3210,7 @@ func (s *PlaybookRunServiceImpl) RunChecklistItemSlashCommand(playbookRunID, use
 	var updatedRun *PlaybookRun
 	updatedRun, err = s.store.UpdatePlaybookRun(playbookRun)
 	if err != nil {
-		return "", errors.Wrapf(err, "failed to update playbook run recording run of slash command")
+		return RunSlashCommandResult{}, errors.Wrapf(err, "failed to update playbook run recording run of slash command")
 	}
 
 	eventTime := model.GetMillis()
@@ -3205,11 +3224,11 @@ func (s *PlaybookRunServiceImpl) RunChecklistItemSlashCommand(playbookRunID, use
 	}
 
 	if _, err = s.store.CreateTimelineEvent(event); err != nil {
-		return "", errors.Wrap(err, "failed to create timeline event")
+		return RunSlashCommandResult{}, errors.Wrap(err, "failed to create timeline event")
 	}
 	s.sendPlaybookRunObjectUpdatedWS(playbookRunID, originalRun, updatedRun)
 
-	return cmdResponse.TriggerId, nil
+	return RunSlashCommandResult{TriggerID: cmdResponse.TriggerId, Command: command}, nil
 }
 
 func (s *PlaybookRunServiceImpl) DuplicateChecklistItem(playbookRunID, userID string, checklistNumber, itemNumber int) error {
@@ -3275,6 +3294,10 @@ func (s *PlaybookRunServiceImpl) AddChecklist(playbookRunID, userID string, chec
 		}
 		if err := ValidateRequirementsExclusiveOfTaskActions(item.Requirements, item.TaskActions); err != nil {
 			err := errors.Wrap(ErrMalformedPlaybookRun, err.Error())
+			auditRec.AddErrorDesc(err.Error())
+			return err
+		}
+		if err := s.validateRunCommand(playbookRunToModify, item.Command); err != nil {
 			auditRec.AddErrorDesc(err.Error())
 			return err
 		}
@@ -3474,6 +3497,10 @@ func (s *PlaybookRunServiceImpl) AddChecklistItem(playbookRunID, userID string, 
 	}
 	if err := ValidateRequirementsExclusiveOfTaskActions(checklistItem.Requirements, checklistItem.TaskActions); err != nil {
 		err := errors.Wrap(ErrMalformedPlaybookRun, err.Error())
+		auditRec.AddErrorDesc(err.Error())
+		return err
+	}
+	if err := s.validateRunCommand(playbookRunToModify, checklistItem.Command); err != nil {
 		auditRec.AddErrorDesc(err.Error())
 		return err
 	}
@@ -3815,6 +3842,9 @@ func (s *PlaybookRunServiceImpl) EditChecklistItem(playbookRunID, userID string,
 	item := playbookRunToModify.Checklists[checklistNumber].Items[itemNumber]
 	model.AddEventParameterToAuditRec(auditRec, "currentTitle", item.Title)
 	model.AddEventParameterToAuditRec(auditRec, "currentCommand", item.Command)
+	if err := s.validateRunCommand(playbookRunToModify, newCommand); err != nil {
+		return err
+	}
 
 	var originalRun *PlaybookRun
 	if s.configService.IsIncrementalUpdatesEnabled() {

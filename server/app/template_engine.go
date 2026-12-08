@@ -40,7 +40,8 @@ func fieldRegex(fieldName string) *regexp.Regexp {
 	if v, ok := fieldRegexCache.Load(fieldName); ok {
 		return v.(*regexp.Regexp)
 	}
-	re := regexp.MustCompile(`(?i)\{\s*` + regexp.QuoteMeta(fieldName) + `\s*\}`)
+	// [\s\p{Z}] matches the same padding the resolver trims, including a non-breaking space.
+	re := regexp.MustCompile(`(?i)\{[\s\p{Z}]*` + regexp.QuoteMeta(fieldName) + `[\s\p{Z}]*\}`)
 	fieldRegexCache.Store(fieldName, re)
 	return re
 }

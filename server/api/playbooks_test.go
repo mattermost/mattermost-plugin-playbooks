@@ -188,3 +188,25 @@ func TestConvertRequestToPropertyField(t *testing.T) {
 func stringPtr(s string) *string {
 	return &s
 }
+
+func TestPlaybookUpdateNeedsPropertyFields(t *testing.T) {
+	old := app.Playbook{Checklists: []app.Checklist{{Items: []app.ChecklistItem{{Command: "/echo hi"}}}}}
+
+	assert.False(t, playbookUpdateNeedsPropertyFields(old, old))
+
+	withTemplate := old
+	withTemplate.ChannelNameTemplate = "{Zone}"
+	assert.True(t, playbookUpdateNeedsPropertyFields(withTemplate, old))
+
+	changedBrace := app.Playbook{Checklists: []app.Checklist{{Items: []app.ChecklistItem{{Command: "/echo {Zone}"}}}}}
+	assert.True(t, playbookUpdateNeedsPropertyFields(changedBrace, old))
+
+	unchangedBrace := app.Playbook{Checklists: []app.Checklist{{Items: []app.ChecklistItem{{Command: "/echo {Zone}"}}}}}
+	assert.False(t, playbookUpdateNeedsPropertyFields(unchangedBrace, unchangedBrace))
+
+	changedPlain := app.Playbook{Checklists: []app.Checklist{{Items: []app.ChecklistItem{{Command: "/echo there"}}}}}
+	assert.False(t, playbookUpdateNeedsPropertyFields(changedPlain, old))
+
+	systemToken := app.Playbook{Checklists: []app.Checklist{{Items: []app.ChecklistItem{{Command: "/echo {SEQ}"}}}}}
+	assert.True(t, playbookUpdateNeedsPropertyFields(systemToken, old))
+}

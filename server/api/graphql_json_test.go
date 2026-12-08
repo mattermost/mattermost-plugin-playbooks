@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	graphql "github.com/graph-gophers/graphql-go"
+	"github.com/mattermost/mattermost-plugin-playbooks/server/app"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -142,4 +143,13 @@ func TestJSONScalarIntegration(t *testing.T) {
 		require.NotEmpty(t, result.Errors)
 		assert.Contains(t, result.Errors[0].Error(), "syntax error")
 	})
+}
+
+func TestChecklistCommandRejectionIsVisibleToGraphQLClients(t *testing.T) {
+	err := app.ValidateChecklistItemCommand("/{SEQ} hello", nil, []string{"SEQ"})
+	require.Error(t, err)
+
+	visible := newGraphQLError(err)
+	require.True(t, isGraphQLErrorable(visible))
+	require.Equal(t, "variables are not allowed in the command name: {SEQ}", visible.Error())
 }

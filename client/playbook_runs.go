@@ -412,15 +412,34 @@ func (s *PlaybookRunService) SetItemCommand(ctx context.Context, playbookRunID s
 	return err
 }
 
-func (s *PlaybookRunService) RunItemCommand(ctx context.Context, playbookRunID string, checklistIdx int, itemIdx int) error {
+// RunItemCommandResult is the trigger id and the command text that was executed.
+type RunItemCommandResult struct {
+	TriggerID string `json:"trigger_id"`
+	Command   string `json:"command"`
+}
+
+// RunItemCommandWithResult runs a checklist item's slash command and returns the resolved command.
+func (s *PlaybookRunService) RunItemCommandWithResult(ctx context.Context, playbookRunID string, checklistIdx int, itemIdx int) (*RunItemCommandResult, error) {
 	createURL := fmt.Sprintf("runs/%s/checklists/%d/item/%d/run", playbookRunID, checklistIdx, itemIdx)
 
 	req, err := s.client.newAPIRequest(http.MethodPost, createURL, nil)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
-	_, err = s.client.do(ctx, req, nil)
+	result := new(RunItemCommandResult)
+	resp, err := s.client.do(ctx, req, result)
+	if resp != nil && resp.Body != nil {
+		resp.Body.Close()
+	}
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+func (s *PlaybookRunService) RunItemCommand(ctx context.Context, playbookRunID string, checklistIdx int, itemIdx int) error {
+	_, err := s.RunItemCommandWithResult(ctx, playbookRunID, checklistIdx, itemIdx)
 	return err
 }
 

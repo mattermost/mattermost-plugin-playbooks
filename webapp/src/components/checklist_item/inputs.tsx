@@ -111,7 +111,7 @@ const ChecklistItemDescription = styled.div<{height: string}>`
     }
 `;
 
-export const CancelSaveButtons = (props: {onCancel: () => void, onSave: () => void}) => {
+export const CancelSaveButtons = (props: {onCancel: () => void, onSave: () => void, saveDisabled?: boolean}) => {
     const {formatMessage} = useIntl();
 
     return (
@@ -123,6 +123,7 @@ export const CancelSaveButtons = (props: {onCancel: () => void, onSave: () => vo
             </CancelButton>
             <SaveButton
                 onClick={props.onSave}
+                disabled={props.saveDisabled}
                 data-testid='checklist-item-save-button'
             >
                 {formatMessage({defaultMessage: 'Save'})}
