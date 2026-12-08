@@ -59,6 +59,13 @@ type PropertyFieldRequest struct {
 	Attrs *PropertyFieldAttrsInput `json:"attrs,omitempty"`
 }
 
+// PropertyFieldResponse is the body of a property field update.
+// CommandsRewritten is true only when a rename stored a slash-command rewrite.
+type PropertyFieldResponse struct {
+	app.PropertyField
+	CommandsRewritten bool `json:"commands_rewritten"`
+}
+
 // NewPlaybookHandler returns a new playbook api handler
 func NewPlaybookHandler(router *mux.Router, playbookService app.PlaybookService, propertyService app.PropertyServiceReader, api *pluginapi.Client, configService config.Service, permissions *app.PermissionsService, licenseChecker app.LicenseChecker) *PlaybookHandler {
 	handler := &PlaybookHandler{
@@ -1311,10 +1318,7 @@ func (h *PlaybookHandler) updatePlaybookPropertyField(c *Context, w http.Respons
 		return
 	}
 
-	ReturnJSON(w, struct {
-		app.PropertyField
-		CommandsRewritten bool `json:"commands_rewritten"`
-	}{
+	ReturnJSON(w, PropertyFieldResponse{
 		PropertyField:     *updatedField,
 		CommandsRewritten: commandsRewritten,
 	}, http.StatusOK)

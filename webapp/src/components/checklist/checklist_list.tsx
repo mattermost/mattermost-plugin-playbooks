@@ -152,7 +152,7 @@ const ChecklistList = ({
         () => (playbookRun ? (playbookRun.property_fields ?? []) : playbookPropertyFields),
         [playbookRun, playbookPropertyFields],
     );
-    const [playbook, setPlaybook] = useProxyState(inPlaybook, useCallback((updatedPlaybook) => {
+    const [playbook, setPlaybook, setPlaybookLocal] = useProxyState(inPlaybook, useCallback((updatedPlaybook) => {
         const updatedChecklists = updatedPlaybook?.checklists.map((cl) => ({
             title: cl.title,
             items: cl.items.map(mapChecklistItemToInput),
@@ -197,6 +197,8 @@ const ChecklistList = ({
         });
     }, [updatePlaybook, addToast, formatMessage]), 0);
     setPlaybookRef.current = setPlaybook;
+    const setPlaybookLocalRef = useRef(setPlaybookLocal);
+    setPlaybookLocalRef.current = setPlaybookLocal;
     const playbookRef = useRef(playbook);
     playbookRef.current = playbook;
 
@@ -206,9 +208,7 @@ const ChecklistList = ({
             return undefined;
         }
         return subscribePropertyFieldRenames((result) => {
-            // The server already stored the rewrite. Saving this tab's copy would
-            // overwrite checklist edits made elsewhere since the playbook was loaded.
-            if (result.playbookId !== playbookID || result.commandsRewritten) {
+            if (result.playbookId !== playbookID) {
                 return;
             }
             const current = playbookRef.current;
@@ -227,9 +227,17 @@ const ChecklistList = ({
                     return {...item, command};
                 }),
             }));
-            if (changed) {
-                setPlaybookRef.current?.({...current, checklists});
+            if (!changed) {
+                return;
             }
+            const updated = {...current, checklists};
+            if (result.commandsRewritten) {
+                // The server stored the rewrite. Keep this tab's draft in step so a
+                // later save cannot write the old token back, without saving now.
+                setPlaybookLocalRef.current(updated);
+                return;
+            }
+            setPlaybookRef.current?.(updated);
         });
     }, [playbookRun, playbookID]);
     const checklists = playbookRun?.checklists || playbook?.checklists || [];

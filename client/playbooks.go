@@ -314,14 +314,14 @@ func (s *PlaybooksService) CreatePropertyField(ctx context.Context, playbookID s
 }
 
 // UpdatePropertyField updates an existing property field for a playbook.
-func (s *PlaybooksService) UpdatePropertyField(ctx context.Context, playbookID, fieldID string, field PropertyFieldRequest) (*PropertyField, error) {
+func (s *PlaybooksService) UpdatePropertyField(ctx context.Context, playbookID, fieldID string, field PropertyFieldRequest) (*PropertyFieldResponse, error) {
 	propertyFieldURL := fmt.Sprintf("playbooks/%s/property_fields/%s", playbookID, fieldID)
 	req, err := s.client.newAPIRequest(http.MethodPut, propertyFieldURL, field)
 	if err != nil {
 		return nil, err
 	}
 
-	propertyField := new(PropertyField)
+	propertyField := new(PropertyFieldResponse)
 	resp, err := s.client.do(ctx, req, propertyField)
 	if err != nil {
 		return nil, err

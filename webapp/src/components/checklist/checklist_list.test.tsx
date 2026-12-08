@@ -44,9 +44,10 @@ jest.mock('src/components/backstage/toast_banner', () => ({
 
 const mockUsePlaybookAttributes = jest.fn();
 const mockSetPlaybook = jest.fn();
+const mockSetPlaybookLocal = jest.fn();
 jest.mock('src/hooks', () => ({
     usePlaybookAttributes: (...args: any[]) => mockUsePlaybookAttributes(...args),
-    useProxyState: (val: any) => [val, mockSetPlaybook],
+    useProxyState: (val: any) => [val, mockSetPlaybook, mockSetPlaybookLocal],
 }));
 
 jest.mock('src/hooks/bulk_actions', () => ({
@@ -253,7 +254,7 @@ describe('ChecklistList propertyFields resolution', () => {
         expect(mockSetPlaybook.mock.calls[0][0].checklists[0].items[0].command).toBe('/echo {Cost $& x}');
     });
 
-    it('does not save when the server already rewrote the commands', () => {
+    it('rewrites the local draft without saving when the server already rewrote the commands', () => {
         const playbook = makePlaybook({
             checklists: [{
                 title: 'Stage 1',
@@ -273,6 +274,31 @@ describe('ChecklistList propertyFields resolution', () => {
         });
 
         expect(mockSetPlaybook).not.toHaveBeenCalled();
+        expect(mockSetPlaybookLocal).toHaveBeenCalledTimes(1);
+        expect(mockSetPlaybookLocal.mock.calls[0][0].checklists[0].items[0].command).toBe('/echo {Severity}');
+    });
+
+    it('does not touch the draft when the rewritten commands already match', () => {
+        const playbook = makePlaybook({
+            checklists: [{
+                title: 'Stage 1',
+                items: [{...emptyChecklistItem(), command: '/echo hi'}],
+            }],
+        });
+        renderList({playbook});
+
+        act(() => {
+            publishPropertyFieldRename({
+                playbookId: 'pb-1',
+                fieldId: 'field-zone',
+                oldName: 'Zone',
+                newName: 'Severity',
+                commandsRewritten: true,
+            });
+        });
+
+        expect(mockSetPlaybook).not.toHaveBeenCalled();
+        expect(mockSetPlaybookLocal).not.toHaveBeenCalled();
     });
 
     it('does not save a rename for a different playbook', () => {

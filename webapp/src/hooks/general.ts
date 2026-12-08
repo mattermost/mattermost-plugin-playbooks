@@ -657,8 +657,9 @@ export const useProxyState = <T>(
     prop: T,
     onChange: (val: T) => void,
     wait = 500,
-): [T, React.Dispatch<React.SetStateAction<T>>] => {
+): [T, React.Dispatch<React.SetStateAction<T>>, React.Dispatch<React.SetStateAction<T>>] => {
     const check = useRef(prop);
+    const savePending = useRef(false);
     const [value, setValue] = useState(prop);
 
     useUpdateEffect(() => {
@@ -670,20 +671,41 @@ export const useProxyState = <T>(
         setValue(prop);
     }, [prop]);
 
-    const onChangeDebounced = useMemo(() => debounce((v) => {
+    const onChangeDebounced = useMemo(() => debounce((v: T) => {
+        savePending.current = false;
         check.current = v; // send check
         onChange(v);
     }, wait), [wait, onChange]);
 
-    useEffect(() => onChangeDebounced.cancel, [onChangeDebounced]);
+    useEffect(() => () => {
+        savePending.current = false;
+        onChangeDebounced.cancel();
+    }, [onChangeDebounced]);
 
-    return [value, useCallback((update) => {
+    const setValueAndSave = useCallback((update: React.SetStateAction<T>) => {
         setValue((v) => {
             const newValue = resolve(update, v);
+            savePending.current = true;
             onChangeDebounced(newValue);
             return newValue;
         });
-    }, [setValue, onChangeDebounced])];
+    }, [onChangeDebounced]);
+
+    // Updates the local value without starting a save. A save that is already
+    // queued keeps its place in line, with this value as its payload.
+    const setValueLocal = useCallback((update: React.SetStateAction<T>) => {
+        setValue((current) => {
+            const next = resolve(update, current);
+            if (isEqual(current, check.current)) {
+                check.current = next;
+            } else if (savePending.current) {
+                onChangeDebounced(next);
+            }
+            return next;
+        });
+    }, [onChangeDebounced]);
+
+    return [value, setValueAndSave, setValueLocal];
 };
 
 export const useExportLogAvailable = () => {

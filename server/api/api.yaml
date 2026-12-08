@@ -1838,7 +1838,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/PropertyField"
+                $ref: "#/components/schemas/PropertyFieldResponse"
         400:
           $ref: "#/components/responses/400"
         403:
@@ -3105,6 +3105,18 @@ components:
               - id: "opt1"
                 name: "High"
                 color: "#ff0000"
+    PropertyFieldResponse:
+      description: A property field update. commands_rewritten reports whether the rename stored a rewrite of the previous name in checklist slash commands.
+      allOf:
+        - $ref: "#/components/schemas/PropertyField"
+        - type: object
+          required:
+            - commands_rewritten
+          properties:
+            commands_rewritten:
+              type: boolean
+              description: True when a rename stored the slash-command rewrite. False when the name was unchanged, no command matched, the compare-and-set did not land, or the checklist JSON could not be rewritten.
+              example: true
     PropertyValue:
       type: object
       properties:
