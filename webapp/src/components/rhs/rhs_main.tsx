@@ -67,6 +67,7 @@ function mapRun(run: PlaybookRun): RunListItem {
 
 type StatusState = {
     runs: RunListItem[]
+    channelID?: string
     total: number
     page: number
     hasMore: boolean
@@ -81,13 +82,14 @@ const emptyStatusState = (): StatusState => ({
     loaded: false,
 });
 
-const useFilteredSortedRuns = (channelID: string, listOptions: RunListOptions) => {
+export const useFilteredSortedRuns = (channelID: string, listOptions: RunListOptions) => {
     const [inProgress, setInProgress] = useState<StatusState>(emptyStatusState);
     const [finished, setFinished] = useState<StatusState>(emptyStatusState);
     const [error, setError] = useState<Error | undefined>();
     const [refreshKey, setRefreshKey] = useState(0);
     const latestRequest = useRef(0);
     const inFlightMore = useRef({inProgress: false, finished: false});
+    const replacingFirstPage = useRef(false);
 
     const fetchStatus = useCallback(async (status: RunStatus, page: number, append: boolean) => {
         if (!channelID) {
@@ -108,13 +110,19 @@ const useFilteredSortedRuns = (channelID: string, listOptions: RunListOptions) =
             return;
         }
         const mapped = (result.items ?? []).map(mapRun);
-        const apply = (prev: StatusState): StatusState => ({
-            runs: append ? [...prev.runs, ...mapped] : mapped,
-            total: result.total_count,
-            page,
-            hasMore: result.has_more,
-            loaded: true,
-        });
+        const apply = (prev: StatusState): StatusState => {
+            if (append && (prev.channelID !== channelID || page !== prev.page + 1)) {
+                return prev;
+            }
+            return {
+                runs: append ? [...prev.runs, ...mapped] : mapped,
+                channelID,
+                total: result.total_count,
+                page,
+                hasMore: result.has_more,
+                loaded: true,
+            };
+        };
 
         if (status === RunStatus.InProgress) {
             setInProgress(apply);
@@ -131,7 +139,8 @@ const useFilteredSortedRuns = (channelID: string, listOptions: RunListOptions) =
     }, [channelID]);
 
     useEffect(() => {
-        latestRequest.current += 1;
+        const requestID = ++latestRequest.current;
+        replacingFirstPage.current = true;
         setError(undefined);
 
         (async () => {
@@ -142,6 +151,10 @@ const useFilteredSortedRuns = (channelID: string, listOptions: RunListOptions) =
                 ]);
             } catch (err) {
                 setError(err instanceof Error ? err : new Error(String(err)));
+            } finally {
+                if (requestID === latestRequest.current) {
+                    replacingFirstPage.current = false;
+                }
             }
         })();
     }, [channelID, fetchStatus, refreshKey]);
@@ -149,7 +162,7 @@ const useFilteredSortedRuns = (channelID: string, listOptions: RunListOptions) =
     useEffect(() => subscribeRHSRefresh(() => setRefreshKey((key) => key + 1)), []);
 
     const getMoreInProgress = () => {
-        if (!inProgress.hasMore || inFlightMore.current.inProgress) {
+        if (!inProgress.hasMore || inFlightMore.current.inProgress || replacingFirstPage.current) {
             return Promise.resolve();
         }
         inFlightMore.current.inProgress = true;
@@ -159,7 +172,7 @@ const useFilteredSortedRuns = (channelID: string, listOptions: RunListOptions) =
     };
 
     const getMoreFinished = () => {
-        if (!finished.hasMore || inFlightMore.current.finished) {
+        if (!finished.hasMore || inFlightMore.current.finished || replacingFirstPage.current) {
             return Promise.resolve();
         }
         inFlightMore.current.finished = true;
@@ -172,6 +185,7 @@ const useFilteredSortedRuns = (channelID: string, listOptions: RunListOptions) =
 
     return {
         runsInProgress: inProgress.loaded ? inProgress.runs : undefined,
+        runsInProgressChannelID: inProgress.channelID,
         numRunsInProgress: inProgress.total,
         runsFinished: finished.loaded ? finished.runs : undefined,
         numRunsFinished: finished.total,
@@ -236,23 +250,22 @@ const RightHandSidebar = () => {
                     return undefined; // clear immediately - wait until runsInProgress is loaded
                 }
 
-                // Ignore stale lists from the previous channel that can still be
-                // visible for one render before the channel-change reset commits.
-                const runsForChannel = fetchedRuns.runsInProgress.filter((run) => run.channelID === currentChannelId);
-                if (runsForChannel.length !== fetchedRuns.runsInProgress.length) {
+                // The previous channel's list can still be visible for one render
+                // before the channel-change reset commits, even when it is empty.
+                if (fetchedRuns.runsInProgressChannelID !== currentChannelId) {
                     return undefined;
                 }
 
                 autoSelectCheckedForChannel.current = currentChannelId; // mark that we've checked this channel
 
-                if (runsForChannel.length === 1) {
-                    return runsForChannel[0].id; // auto-select the single in-progress run
+                if (fetchedRuns.runsInProgress.length === 1) {
+                    return fetchedRuns.runsInProgress[0].id; // auto-select the single in-progress run
                 }
 
                 return undefined; // no auto-select
             });
         }
-    }, [currentChannelId, fetchedRuns.runsInProgress]);
+    }, [currentChannelId, fetchedRuns.runsInProgress, fetchedRuns.runsInProgressChannelID]);
 
     if (!fetchedRuns.runsInProgress || !fetchedRuns.runsFinished) {
         return <RHSLoading/>;
