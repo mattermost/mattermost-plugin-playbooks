@@ -179,15 +179,11 @@ func (h *GraphQLHandler) graphQL(c *Context, w http.ResponseWriter, r *http.Requ
 	}
 
 	if err := checkGraphQLQueryLimits(params.Query); err != nil {
-		c.logger.WithError(err).WithField("operation", params.OperationName).Warn("Rejected graphql query over limits")
-		response := &graphql.Response{Errors: []*graphql_errors.QueryError{{
-			Message:   err.Error(),
-			Locations: []graphql_errors.Location{{Line: 0, Column: 0}},
-			Rule:      "QueryLimits",
-		}}}
-		if err := json.NewEncoder(w).Encode(response); err != nil {
-			c.logger.WithError(err).Warn("Error while writing error response")
-		}
+		writeQueryLimitsError(c, w, params.OperationName, err)
+		return
+	}
+	if err := checkGraphQLVariableLimits(params.Variables); err != nil {
+		writeQueryLimitsError(c, w, params.OperationName, err)
 		return
 	}
 
@@ -291,6 +287,18 @@ var GraphiqlPage []byte
 func graphiQL(c *Context, w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html")
 	_, _ = w.Write(GraphiqlPage)
+}
+
+func writeQueryLimitsError(c *Context, w http.ResponseWriter, operationName string, err error) {
+	c.logger.WithError(err).WithField("operation", operationName).Warn("Rejected graphql query over limits")
+	response := &graphql.Response{Errors: []*graphql_errors.QueryError{{
+		Message:   err.Error(),
+		Locations: []graphql_errors.Location{{Line: 0, Column: 0}},
+		Rule:      "QueryLimits",
+	}}}
+	if err := json.NewEncoder(w).Encode(response); err != nil {
+		c.logger.WithError(err).Warn("Error while writing error response")
+	}
 }
 
 // stripVariableTypenames cleans every variable's value while keeping the variable names intact,

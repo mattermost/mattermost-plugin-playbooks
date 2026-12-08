@@ -32,16 +32,28 @@ func webappDocuments(t *testing.T) map[string]string {
 	block := regexp.MustCompile(`(?s)const documents = \{\n(.*?)\n\};`).FindSubmatch(source)
 	require.NotNil(t, block, "documents map not found in gql.ts")
 
+	// Each key holds every definition of one source file; the generated documents the client
+	// sends hold one operation each.
 	entry := regexp.MustCompile(`(?m)^\s*("(?:[^"\\]|\\.)*"): types\.\w+,?$`)
+	definition := regexp.MustCompile(`(?m)^[ \t]*(?:query|mutation|subscription|fragment)\s`)
 	var operations, fragments []string
 	for _, match := range entry.FindAllSubmatch(block[1], -1) {
-		document, err := strconv.Unquote(string(match[1]))
+		source, err := strconv.Unquote(string(match[1]))
 		require.NoError(t, err)
 
-		if strings.HasPrefix(strings.TrimSpace(document), "fragment ") {
-			fragments = append(fragments, document)
-		} else {
-			operations = append(operations, document)
+		starts := definition.FindAllStringIndex(source, -1)
+		require.NotEmpty(t, starts, "no definitions in: %s", source)
+		for i, start := range starts {
+			end := len(source)
+			if i+1 < len(starts) {
+				end = starts[i+1][0]
+			}
+			document := source[start[0]:end]
+			if strings.HasPrefix(strings.TrimSpace(document), "fragment") {
+				fragments = append(fragments, document)
+			} else {
+				operations = append(operations, document)
+			}
 		}
 	}
 	require.NotEmpty(t, operations)
@@ -180,7 +192,7 @@ func TestCheckGraphQLQueryLimitsRejectsRepeatedFields(t *testing.T) {
 		"aliases hidden in an operation that was not named": {
 			query: `query Fine { run(id: "` + runID + `") { id } }
 				query Probe { run(id: "` + runID + `") { followers again: followers } }`,
-			want: `"followers" more than 1 time`,
+			want: `one operation`,
 		},
 		"one response key used for two fields": {
 			query: `query Probe { run(id: "` + runID + `") { a: name a: summary } }`,
@@ -212,6 +224,16 @@ func TestCheckGraphQLQueryLimitsAllowsMergedSelections(t *testing.T) {
 			run(id: $id) { id @include(if: $flag) name @skip(if: false) }
 		}`,
 		"an anonymous query": `{ run(id: "` + runID + `") { id } }`,
+		"one operation with several fragments": `query Q($id: String!) { run(id: $id) { ...F ...G } playbook(id: $id) { ...H } }
+			fragment F on Run { id name }
+			fragment G on Run { summary ...I }
+			fragment H on Playbook { id title }
+			fragment I on Run { followers }`,
+		"fragments before and after the operation": `fragment F on Run { id }
+			query Q { run(id: "` + runID + `") { ...F ...G } }
+			fragment G on Run { name }`,
+		"one operation with many fragments": `query Q { run(id: "` + runID + `") { ` + repeated("...F%d", 50) + ` } }` +
+			repeated("fragment F%d on Run { id }", 50),
 	} {
 		t.Run(name, func(t *testing.T) {
 			assert.NoError(t, checkGraphQLQueryLimits(query))
@@ -304,6 +326,84 @@ func TestCheckGraphQLQueryLimitsFailsClosed(t *testing.T) {
 	})
 }
 
+func TestCheckGraphQLQueryLimitsRejectsMultipleOperations(t *testing.T) {
+	const runID = "abcdefghijklmnopqrstuvwxyz"
+
+	for name, query := range map[string]string{
+		"two named queries":                 `query A { run(id: "` + runID + `") { id } } query B { run(id: "` + runID + `") { name } }`,
+		"two named queries sharing a name":  `query Q { __typename } query Q { __typename }`,
+		"two anonymous queries":             `{ __typename } { __typename }`,
+		"an anonymous and a named query":    `{ __typename } query B { __typename }`,
+		"a named and an anonymous query":    `query A { __typename } { __typename }`,
+		"a query and a mutation":            `query A { __typename } mutation B { setRunFavorite(id: "` + runID + `", fav: true) }`,
+		"a query and a subscription":        `query A { __typename } subscription B { __typename }`,
+		"an anonymous query and a mutation": `{ __typename } mutation { setRunFavorite(id: "` + runID + `", fav: true) }`,
+		"operations with variable definitions": `query A($id: String!) { run(id: $id) { id } }
+			query B($id: String!, $flag: Boolean = true) { run(id: $id) { name @include(if: $flag) } }`,
+		"operations sharing a fragment":      `query A { ...F } query B { ...F } fragment F on Query { __typename }`,
+		"operations separated by a fragment": `query A { ...F } fragment F on Query { __typename } query B { ...F }`,
+		"three mixed operations":             `query A { __typename } mutation B { __typename } { __typename }`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := checkGraphQLQueryLimits(query)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "one operation")
+		})
+	}
+}
+
+// operationsSharingFragment builds a document of many operations that all spread one fragment.
+// graphql-go validates the fragment's variable uses once per operation that spreads it.
+func operationsSharingFragment(operations int, operation func(i int) string, fragment string) string {
+	var b strings.Builder
+	for i := range operations {
+		b.WriteString(operation(i))
+		b.WriteString("\n")
+	}
+	b.WriteString(fragment)
+	return b.String()
+}
+
+func variableUsesFragment(uses int) string {
+	return `fragment F on Query{run(id:[` + strings.Repeat("$a ", uses) + `]){id}}`
+}
+
+func TestCheckGraphQLQueryLimitsRejectsManyOperationsSharingFragment(t *testing.T) {
+	for name, query := range map[string]string{
+		"operations without variable definitions": operationsSharingFragment(1000,
+			func(i int) string { return fmt.Sprintf("query Q%d{...F}", i) },
+			variableUsesFragment(5000)),
+		"operations alternating variable types": operationsSharingFragment(200,
+			func(i int) string {
+				if i%2 == 0 {
+					return fmt.Sprintf("query Q%d($a:String){...F}", i)
+				}
+				return fmt.Sprintf("query Q%d($a:Int){...F}", i)
+			},
+			variableUsesFragment(300)),
+		"operations with an unknown variable type": operationsSharingFragment(400,
+			func(i int) string { return fmt.Sprintf("query Q%d($a:Bogus){...F}", i) },
+			variableUsesFragment(1000)),
+		"operations sharing one variable type": operationsSharingFragment(700,
+			func(i int) string { return fmt.Sprintf("query Q%d($a:String){...F}", i) },
+			variableUsesFragment(4000)),
+		"identical operations sharing one name": operationsSharingFragment(1300,
+			func(int) string { return "query Q($a:[ID]){...F}" },
+			`fragment F on Query{__typename}`),
+	} {
+		t.Run(name, func(t *testing.T) {
+			require.LessOrEqual(t, len(query), maxGraphQLQueryLength)
+
+			start := time.Now()
+			err := checkGraphQLQueryLimits(query)
+			assert.Less(t, time.Since(start), time.Second)
+
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "one operation")
+		})
+	}
+}
+
 func TestGraphQLOverlapValidationLimit(t *testing.T) {
 	schema, err := graphql.ParseSchema(SchemaFile, &RootResolver{}, baseGraphQLSchemaOpts()...)
 	require.NoError(t, err)
@@ -384,6 +484,47 @@ func TestSafeExecRecoversParserPanics(t *testing.T) {
 				resp = safeExec(schema, context.Background(), query, "Q", nil, logrus.New())
 			})
 			require.NotEmpty(t, resp.Errors)
+		})
+	}
+}
+
+func TestCheckGraphQLQueryLimitsBoundsVariableNameLength(t *testing.T) {
+	assert.NoError(t, checkGraphQLQueryLimits(`query Q($`+strings.Repeat("a", maxVariableNameLength)+`: String) { __typename }`))
+	assert.Error(t, checkGraphQLQueryLimits(`query Q($`+strings.Repeat("a", maxVariableNameLength+1)+`: String) { __typename }`))
+}
+
+func TestCheckGraphQLVariableLimits(t *testing.T) {
+	objects := func(n int) []interface{} {
+		values := make([]interface{}, n)
+		for i := range values {
+			values[i] = map[string]interface{}{}
+		}
+		return values
+	}
+	var deep interface{} = map[string]interface{}{}
+	for range 9000 {
+		deep = []interface{}{deep}
+	}
+
+	for name, tc := range map[string]struct {
+		variables map[string]interface{}
+		accepted  bool
+	}{
+		"no variables":                 {accepted: true},
+		"scalars only":                 {variables: map[string]interface{}{"a": "x", "b": []interface{}{"x", 1.0, true, nil}}, accepted: true},
+		"objects at the limit":         {variables: map[string]interface{}{"a": objects(maxVariableObjects)}, accepted: true},
+		"a deeply nested list":         {variables: map[string]interface{}{"a": deep}, accepted: true},
+		"objects past the limit":       {variables: map[string]interface{}{"a": objects(maxVariableObjects + 1)}},
+		"objects split across names":   {variables: map[string]interface{}{"a": objects(maxVariableObjects / 2), "b": objects(maxVariableObjects/2 + 1)}},
+		"objects nested inside object": {variables: map[string]interface{}{"a": map[string]interface{}{"checklists": []interface{}{map[string]interface{}{"items": objects(maxVariableObjects)}}}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := checkGraphQLVariableLimits(tc.variables)
+			if tc.accepted {
+				assert.NoError(t, err)
+			} else {
+				assert.Error(t, err)
+			}
 		})
 	}
 }
