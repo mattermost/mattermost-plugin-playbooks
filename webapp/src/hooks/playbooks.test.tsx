@@ -1,12 +1,14 @@
 // Copyright (c) 2020-present Mattermost, Inc. All Rights Reserved.
 // See LICENSE.txt for license information.
 
+import {useCallback} from 'react';
 import {act, renderHook, waitFor} from '@testing-library/react';
 
 import {PropertyFieldType} from 'src/types/properties';
 
 import {subscribeLHSRefresh} from 'src/components/backstage/lhs_navigation';
 
+import {useProxyState} from './general';
 import {usePlaybook, useUpdatePlaybook} from './playbooks';
 
 const mockClientFetchPlaybook = jest.fn();
@@ -546,6 +548,37 @@ describe('Playbook hooks', () => {
             expect(lhsListener).toHaveBeenCalledTimes(1);
 
             unsubscribe();
+        });
+
+        it('keeps the same updater across rerenders', () => {
+            const {result, rerender} = renderHook(() => useUpdatePlaybook(mockPlaybookID));
+            const first = result.current;
+            rerender();
+            expect(result.current).toBe(first);
+        });
+
+        it('lets a useProxyState-driven save fire after the debounce', async () => {
+            jest.useFakeTimers();
+            try {
+                mockUpdatePlaybook.mockResolvedValue(undefined);
+                const {result} = renderHook(() => {
+                    const updatePlaybook = useUpdatePlaybook(mockPlaybookID);
+                    return useProxyState<boolean>(true, useCallback((isPublic: boolean) => {
+                        updatePlaybook({public: isPublic});
+                    }, [updatePlaybook]), 500);
+                });
+
+                act(() => {
+                    result.current[1](false);
+                });
+                await act(async () => {
+                    jest.advanceTimersByTime(600);
+                });
+
+                expect(mockUpdatePlaybook).toHaveBeenCalledWith(mockPlaybookID, {public: false});
+            } finally {
+                jest.useRealTimers();
+            }
         });
 
         it('does not refresh the LHS when the update fails', async () => {

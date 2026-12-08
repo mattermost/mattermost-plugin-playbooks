@@ -1,7 +1,7 @@
 // Copyright (c) 2020-present Mattermost, Inc. All Rights Reserved.
 // See LICENSE.txt for license information.
 
-import React from 'react';
+import React, {useCallback} from 'react';
 import styled from 'styled-components';
 
 import PlaybooksSidebar from 'src/components/sidebar/playbooks_sidebar';
@@ -30,10 +30,12 @@ export function subscribeLHSRefresh(listener: () => void): () => void {
     };
 }
 
+// Stable identity: hooks such as useUpdatePlaybook depend on it, and useProxyState
+// cancels its pending save whenever its onChange changes.
 export const useLHSRefresh = () => {
-    return () => {
+    return useCallback(() => {
         lhsRefreshListeners.forEach((listener) => listener());
-    };
+    }, []);
 };
 
 export default LHSNavigation;
