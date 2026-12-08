@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"slices"
 	"sort"
@@ -3000,6 +3001,33 @@ func TestPatchPlaybook(t *testing.T) {
 		require.Len(t, pb.Checklists[0].Items, 2)
 		assert.Equal(t, secondID, pb.Checklists[0].Items[0].ID)
 		assert.Equal(t, firstID, pb.Checklists[0].Items[1].ID)
+	})
+
+	t.Run("checklist command with a variable in the command name is rejected", func(t *testing.T) {
+		id, err := e.PlaybooksClient.Playbooks.Create(context.Background(), client.PlaybookCreateOptions{
+			Title:  "Checklist Command Variables",
+			TeamID: e.BasicTeam.Id,
+			Public: true,
+		})
+		require.NoError(t, err)
+
+		checklistWithCommand := func(command string) []map[string]any {
+			return []map[string]any{{
+				"title": "Stage",
+				"items": []map[string]any{{"title": "task", "command": command}},
+			}}
+		}
+
+		resp := patchPlaybook(e.ServerClient, id, map[string]any{"checklists": checklistWithCommand("/{SEQ} hello")})
+		body, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		require.NoError(t, err)
+		require.Equal(t, http.StatusBadRequest, resp.StatusCode)
+		assert.Contains(t, string(body), "variables are not allowed in the command name: {SEQ}")
+
+		resp = patchPlaybook(e.ServerClient, id, map[string]any{"checklists": checklistWithCommand("/echo {SEQ}")})
+		defer resp.Body.Close()
+		require.Equal(t, http.StatusOK, resp.StatusCode)
 	})
 
 	t.Run("checklist update with assignee requires invites enabled", func(t *testing.T) {

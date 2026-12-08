@@ -216,6 +216,19 @@ func (h *PlaybookHandler) buildPlaybookPatchSetmap(userID string, current app.Pl
 	if updates.Checklists != nil {
 		converted := toUpdateChecklists(*updates.Checklists)
 		app.CleanUpChecklists(converted)
+		fields, err := h.propertyService.GetPropertyFields(current.ID)
+		if err != nil {
+			return nil, err
+		}
+		existingCommands := app.ChecklistCommandSet(current.Checklists)
+		knownNames := app.SlashCommandKnownNames(fields)
+		for _, checklist := range converted {
+			for _, item := range checklist.Items {
+				if err := app.ValidateChecklistItemCommand(item.Command, existingCommands, knownNames); err != nil {
+					return nil, errors.Wrap(app.ErrMalformedPlaybookRun, err.Error())
+				}
+			}
+		}
 		if err := validateUpdateTaskActions(converted); err != nil {
 			return nil, errors.Wrapf(app.ErrMalformedPlaybookRun, "failed to validate task actions for playbook id: '%s': %s", current.ID, err.Error())
 		}
