@@ -48,7 +48,7 @@ func addRunSettingsToSetmap(
 	if updates.ChannelID != nil {
 		channel, err := pluginAPI.Channel.Get(*updates.ChannelID)
 		if err != nil {
-			return fmt.Errorf("%w: failed to get channel: %w", errInvalidRunUpdate, err)
+			return classifyChannelLookupError(err)
 		}
 
 		// Playbook runs can't move to DM/GM channels, but checklists can. Team channels must
@@ -102,6 +102,16 @@ func addRunSettingsToSetmap(
 	return nil
 }
 
+// classifyChannelLookupError treats a missing or malformed channel as a bad request and
+// anything else as an internal failure.
+func classifyChannelLookupError(err error) error {
+	var appErr *model.AppError
+	if errors.As(err, &appErr) && appErr.StatusCode >= http.StatusBadRequest && appErr.StatusCode < http.StatusInternalServerError {
+		return fmt.Errorf("%w: failed to get channel: %w", errInvalidRunUpdate, err)
+	}
+	return errors.Wrap(err, "failed to get channel")
+}
+
 func updatesOnlyRequesterMembership(requesterUserID string, userIDs []string) bool {
 	return len(userIDs) == 1 && userIDs[0] == requesterUserID
 }
@@ -134,17 +144,19 @@ func checkChangeRunParticipantsPermissions(
 	return app.EnsureRunIsActive(playbookRun)
 }
 
-// handleRunUpdateError returns permission and validation errors to the client, and hides anything else.
+// handleRunUpdateError maps errors to status codes with fixed messages. Details, which can
+// name teams and channels, stay in the log.
 func (h *ErrorHandler) handleRunUpdateError(w http.ResponseWriter, logger logrus.FieldLogger, err error) {
 	switch {
 	case errors.Is(err, app.ErrNoPermissions):
-		h.HandleErrorWithCode(w, logger, http.StatusForbidden, err.Error(), err)
+		h.HandleErrorWithCode(w, logger, http.StatusForbidden, "Not authorized", err)
 	case errors.Is(err, app.ErrNotFound):
 		h.HandleErrorWithCode(w, logger, http.StatusNotFound, "Not found", err)
-	case errors.Is(err, app.ErrPlaybookRunNotActive),
-		errors.Is(err, app.ErrMalformedPlaybookRun),
+	case errors.Is(err, app.ErrPlaybookRunNotActive):
+		h.HandleErrorWithCode(w, logger, http.StatusBadRequest, "cannot modify a finished run", err)
+	case errors.Is(err, app.ErrMalformedPlaybookRun),
 		errors.Is(err, errInvalidRunUpdate):
-		h.HandleErrorWithCode(w, logger, http.StatusBadRequest, err.Error(), err)
+		h.HandleErrorWithCode(w, logger, http.StatusBadRequest, "Invalid run update", err)
 	default:
 		h.HandleError(w, logger, err)
 	}
