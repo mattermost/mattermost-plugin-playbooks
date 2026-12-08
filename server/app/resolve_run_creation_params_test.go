@@ -36,6 +36,9 @@ func (s *stubUpsertPropertyService) UpsertRunPropertyValueWithField(_ string, f 
 func (s *stubUpsertPropertyService) CreatePropertyField(_ string, _ PropertyField) (*PropertyField, error) {
 	panic("not called")
 }
+func (s *stubUpsertPropertyService) ImportPropertyField(_ string, _ PropertyField) (*PropertyField, error) {
+	panic("not called")
+}
 func (s *stubUpsertPropertyService) GetPropertyField(_ string) (*PropertyField, error) {
 	panic("not called")
 }

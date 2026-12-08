@@ -23,6 +23,7 @@ import ChannelSelector from 'src/components/backstage/channel_selector';
 import ClearIndicator from 'src/components/backstage/playbook_edit/automation/clear_indicator';
 import MenuList from 'src/components/backstage/playbook_edit/automation/menu_list';
 import {TemplateInput} from 'src/components/backstage/playbook_edit/automation/template_input';
+import {getCurrentUserRunDateTimezone} from 'src/utils/template_utils';
 import {BaseInput} from 'src/components/assets/inputs';
 import CheckboxInput from 'src/components/backstage/runs_list/checkbox_input';
 
@@ -44,6 +45,7 @@ export const CreateAChannel = ({playbook, setPlaybook, setChangesMade, fieldName
     const {formatMessage} = useIntl();
     const dispatch = useAppDispatch();
     const teamId = useAppSelector(getCurrentTeamId);
+    const currentTimezone = useAppSelector(getCurrentUserRunDateTimezone);
     const disabled = disabledProp || playbook.delete_at !== 0;
     const [insertCounter, setInsertCounter] = useState(0);
     const templateEnabled = !disabled && playbook.channel_mode === 'create_new_channel';
@@ -211,6 +213,7 @@ export const CreateAChannel = ({playbook, setPlaybook, setChangesMade, fieldName
                             onChange={handleChannelNameTemplateChange}
                             fieldNames={fieldNames ?? []}
                             prefix={playbook.run_number_prefix ?? ''}
+                            previewTimezone={currentTimezone}
                             maxLength={1024}
                             testId='channel-access-run-name-template'
                             openInsertToggle={insertCounter}
