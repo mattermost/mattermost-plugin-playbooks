@@ -1,6 +1,6 @@
 module github.com/mattermost/mattermost-plugin-playbooks/client
 
-go 1.26.7
+go 1.27.4
 
 require (
 	github.com/google/go-querystring v1.1.0
