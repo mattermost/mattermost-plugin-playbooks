@@ -63,6 +63,7 @@ jest.mock('src/hooks/redux', () => ({
 jest.mock('mattermost-redux/selectors/entities/users', () => ({
     ...jest.requireActual('mattermost-redux/selectors/entities/users'),
     getCurrentUserId: () => 'current-user',
+    getUser: () => undefined,
 }));
 
 jest.mock('mattermost-redux/selectors/entities/channels', () => ({
@@ -75,6 +76,7 @@ const mockUsePlaybook = jest.fn();
 jest.mock('src/hooks/general', () => ({
     useRun: (...args: unknown[]) => mockUseRun(...args),
     useUserDisplayNameMap: () => ({}),
+    useEnsureProfiles: () => undefined,
 }));
 jest.mock('src/hooks/crud', () => ({
     usePlaybook: (...args: unknown[]) => mockUsePlaybook(...args),

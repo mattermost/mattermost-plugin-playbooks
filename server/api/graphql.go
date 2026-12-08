@@ -7,6 +7,7 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	"fmt"
 	"net/http"
 
 	"github.com/gorilla/mux"
@@ -100,10 +101,7 @@ func NewGraphQLHandler(
 		licenceChecker:     licenceChecker,
 	}
 
-	opts := []graphql.SchemaOpt{
-		graphql.UseFieldResolvers(),
-		graphql.MaxParallelism(5),
-	}
+	opts := baseGraphQLSchemaOpts()
 
 	if !configService.IsConfiguredForDevelopmentAndTesting() {
 		opts = append(opts,
@@ -124,6 +122,15 @@ func NewGraphQLHandler(
 	router.HandleFunc("/query", withContext(handler.graphQL)).Methods("POST")
 
 	return handler
+}
+
+func baseGraphQLSchemaOpts() []graphql.SchemaOpt {
+	return []graphql.SchemaOpt{
+		graphql.UseFieldResolvers(),
+		graphql.MaxParallelism(5),
+		graphql.MaxQueryLength(maxGraphQLQueryLength),
+		graphql.OverlapValidationLimit(maxGraphQLOverlapPairs),
+	}
 }
 
 type ctxKey struct{}
@@ -171,6 +178,21 @@ func (h *GraphQLHandler) graphQL(c *Context, w http.ResponseWriter, r *http.Requ
 		}
 	}
 
+	if err := checkGraphQLQueryLimits(params.Query); err != nil {
+		c.logger.WithError(err).WithField("operation", params.OperationName).Warn("Rejected graphql query over limits")
+		response := &graphql.Response{Errors: []*graphql_errors.QueryError{{
+			Message:   err.Error(),
+			Locations: []graphql_errors.Location{{Line: 0, Column: 0}},
+			Rule:      "QueryLimits",
+		}}}
+		if err := json.NewEncoder(w).Encode(response); err != nil {
+			c.logger.WithError(err).Warn("Error while writing error response")
+		}
+		return
+	}
+
+	stripVariableTypenames(params.Variables)
+
 	// dataloaders
 	favoritesLoader := dataloader.NewBatchedLoader(graphQLFavoritesLoader[bool], dataloader.WithBatchCapacity[favoriteInfo, bool](loaderBatchCapacity))
 	playbooksLoader := dataloader.NewBatchedLoader(graphQLPlaybooksLoader[*app.Playbook], dataloader.WithBatchCapacity[playbookInfo, *app.Playbook](loaderBatchCapacity))
@@ -203,11 +225,7 @@ func (h *GraphQLHandler) graphQL(c *Context, w http.ResponseWriter, r *http.Requ
 	reqCtx := r.Context()
 	reqCtx = context.WithValue(reqCtx, ctxKey{}, graphQLContext)
 
-	response := h.schema.Exec(reqCtx,
-		params.Query,
-		params.OperationName,
-		params.Variables,
-	)
+	response := safeExec(h.schema, reqCtx, params.Query, params.OperationName, params.Variables, c.logger)
 	r.Header.Set("X-GQL-Operation", params.OperationName)
 
 	if len(response.Errors) > 0 {
@@ -218,6 +236,8 @@ func (h *GraphQLHandler) graphQL(c *Context, w http.ResponseWriter, r *http.Requ
 				errLogger.Warn("Warning executing request")
 			} else if err.Rule == "FieldsOnCorrectType" {
 				errLogger.Warn("Query for non existent field")
+			} else if err.Rule == "OverlapValidationLimitExceeded" {
+				errLogger.Warn("Query exceeded the overlap validation limit")
 			} else {
 				errLogger.Error("Error executing request")
 			}
@@ -271,4 +291,44 @@ var GraphiqlPage []byte
 func graphiQL(c *Context, w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html")
 	_, _ = w.Write(GraphiqlPage)
+}
+
+// stripVariableTypenames cleans every variable's value while keeping the variable names intact,
+// so a variable that happens to be named __typename keeps its binding.
+func stripVariableTypenames(variables map[string]interface{}) {
+	for _, value := range variables {
+		stripTypenameKeys(value)
+	}
+}
+
+// stripTypenameKeys removes Apollo's __typename keys from variable values in place. graphql-go rejects
+// unknown input fields, and the webapp echoes __typename back in checklist inputs.
+func stripTypenameKeys(v interface{}) {
+	switch t := v.(type) {
+	case map[string]interface{}:
+		delete(t, "__typename")
+		for _, child := range t {
+			stripTypenameKeys(child)
+		}
+	case []interface{}:
+		for _, child := range t {
+			stripTypenameKeys(child)
+		}
+	}
+}
+
+// safeExec runs schema.Exec and converts panics raised by graphql-go while parsing or validating
+// the document into a regular error response. The library only recovers panics from resolvers.
+func safeExec(schema *graphql.Schema, ctx context.Context, query, operationName string, variables map[string]interface{}, logger logrus.FieldLogger) (response *graphql.Response) {
+	defer func() {
+		if r := recover(); r != nil {
+			logger.WithField("operation", operationName).WithField("panic_type", fmt.Sprintf("%T", r)).Warn("Recovered panic while processing graphql document")
+			response = &graphql.Response{Errors: []*graphql_errors.QueryError{{
+				Message: "Error while executing your request",
+				Rule:    "InternalError",
+			}}}
+		}
+	}()
+
+	return schema.Exec(ctx, query, operationName, variables)
 }

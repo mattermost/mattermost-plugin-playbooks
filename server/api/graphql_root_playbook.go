@@ -32,11 +32,13 @@ func getGraphqlPlaybook(ctx context.Context, playbookID string) (*PlaybookResolv
 	}
 	userID := c.r.Header.Get("Mattermost-User-ID")
 
-	if err = c.permissions.PlaybookView(userID, playbookID); err != nil {
+	// Charged before the permission check, which loads the playbook too, so lookups that fail
+	// it still count against the request.
+	if err = c.recordBudget.reserve(1); err != nil {
 		return nil, err
 	}
 
-	if err = c.recordBudget.reserve(1); err != nil {
+	if err = c.permissions.PlaybookView(userID, playbookID); err != nil {
 		return nil, err
 	}
 
@@ -317,7 +319,16 @@ func (r *PlaybookRootResolver) UpdatePlaybook(ctx context.Context, args struct {
 	addToSetmap(setmap, "ChannelNameTemplate", args.Updates.ChannelNameTemplate)
 	addToSetmap(setmap, "ChannelNameTemplateLocked", args.Updates.ChannelNameTemplateLocked)
 	addToSetmap(setmap, "ChannelID", args.Updates.ChannelID)
-	addToSetmap(setmap, "ChannelMode", args.Updates.ChannelMode)
+	if args.Updates.ChannelMode != nil {
+		var channelMode app.ChannelPlaybookMode
+		if err := channelMode.UnmarshalText([]byte(*args.Updates.ChannelMode)); err != nil {
+			return "", errors.Wrapf(err, "invalid channel mode for playbook id: '%s'", args.ID)
+		}
+		if err := app.ValidateNewChannelOnlyMode(currentPlaybook.NewChannelOnly, channelMode); err != nil {
+			return "", err
+		}
+		setmap["ChannelMode"] = channelMode.String()
+	}
 
 	// Not optimal graphql. Stopgap measure. Should be updated separately.
 	if args.Updates.Checklists != nil {
@@ -334,6 +345,10 @@ func (r *PlaybookRootResolver) UpdatePlaybook(ctx context.Context, args struct {
 		checklistsJSON, err := json.Marshal(args.Updates.Checklists)
 		if err != nil {
 			return "", errors.Wrapf(err, "failed to marshal checklist in graphql json for playbook id: '%s'", args.ID)
+		}
+		var decodedChecklists []app.Checklist
+		if err := json.Unmarshal(checklistsJSON, &decodedChecklists); err != nil {
+			return "", errors.Wrapf(err, "invalid checklist values in graphql json for playbook id: '%s'", args.ID)
 		}
 		setmap["ChecklistsJSON"] = checklistsJSON
 	}
@@ -368,7 +383,7 @@ func (r *PlaybookRootResolver) AddPlaybookMember(ctx context.Context, args struc
 		return "", err
 	}
 
-	if err := c.permissions.PlaybookManageMembers(userID, currentPlaybook); err != nil {
+	if err := c.permissions.PlaybookEditMembers(userID, currentPlaybook, args.UserID); err != nil {
 		return "", err
 	}
 
@@ -404,7 +419,7 @@ func (r *PlaybookRootResolver) RemovePlaybookMember(ctx context.Context, args st
 
 	// do not require manageMembers permission if the user want to leave playbook
 	if userID != args.UserID {
-		if err := c.permissions.PlaybookManageMembers(userID, currentPlaybook); err != nil {
+		if err := c.permissions.PlaybookEditMembers(userID, currentPlaybook, args.UserID); err != nil {
 			return "", err
 		}
 	}
@@ -439,6 +454,10 @@ func (r *PlaybookRootResolver) AddMetric(ctx context.Context, args struct {
 	}
 
 	if err := c.permissions.PlaybookEdit(userID, currentPlaybook); err != nil {
+		return "", err
+	}
+
+	if err := app.ValidateMetricType(args.Type); err != nil {
 		return "", err
 	}
 

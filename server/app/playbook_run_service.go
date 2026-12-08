@@ -475,6 +475,11 @@ func (s *PlaybookRunServiceImpl) CreatePlaybookRun(playbookRun *PlaybookRun, pb 
 		playbookRun.Exercise = pb.PlaybookType == PlaybookTypeExercise
 	}
 
+	// Stamp CreateAt before name resolution so {RUN_DATE} uses this single clock reading for both
+	// the dry-run validation and the real resolve.
+	now := model.GetMillis()
+	playbookRun.CreateAt = now
+
 	// Allocate the sequential identifier server-side. This is the sole allocation point so no
 	// caller can inject a pre-set RunNumber / SequentialID.
 	var channelDisplayName string
@@ -565,8 +570,6 @@ func (s *PlaybookRunServiceImpl) CreatePlaybookRun(playbookRun *PlaybookRun, pb 
 		}
 	}
 
-	now := model.GetMillis()
-	playbookRun.CreateAt = now
 	playbookRun.LastStatusUpdateAt = now
 	playbookRun.CurrentStatus = StatusInProgress
 
@@ -4370,7 +4373,15 @@ func (s *PlaybookRunServiceImpl) newPlaybookRunDialog(teamID, requesterID, postI
 	nameMinLength := 1
 	nameDefault := ""
 	if len(playbooks) == 1 && playbooks[0].ChannelMode == PlaybookRunCreateNewChannel && playbooks[0].ChannelNameTemplate != "" {
-		hasPropertyPlaceholders := len(ValidateTemplate(playbooks[0].ChannelNameTemplate, ResolveOptions{})) > 0
+		var fields []PropertyField
+		var err error
+		if ReferencesFieldOverridableToken(playbooks[0].ChannelNameTemplate) {
+			fields, _, err = s.loadTemplateFields(&playbooks[0], "")
+			if err != nil {
+				logrus.WithError(err).WithField("playbook_id", playbooks[0].ID).Warn("failed to load property fields for the run dialog; requiring a run name")
+			}
+		}
+		hasPropertyPlaceholders := err != nil || len(PropertyPlaceholders(playbooks[0].ChannelNameTemplate, fields)) > 0
 		if !hasPropertyPlaceholders {
 			nameOptional = true
 			nameMinLength = 0
@@ -6764,7 +6775,7 @@ func (s *PlaybookRunServiceImpl) prepareTemplate(pb *Playbook, source string, fi
 	// template is just a prefill suggestion, so its placeholders must not block run creation.
 	// Check against the cleaned template so deleted-field ghosts don't trip this gate.
 	if TemplateLocked(pb, template) {
-		if propertyPlaceholders := ValidateTemplate(template, ResolveOptions{}); len(propertyPlaceholders) > 0 {
+		if propertyPlaceholders := PropertyPlaceholders(template, fields); len(propertyPlaceholders) > 0 {
 			if !attributesLicensed {
 				return "", errors.Wrap(ErrMalformedPlaybookRun, "this playbook uses property-based name templates but the attributes license is not active")
 			}
@@ -6922,7 +6933,7 @@ func (s *PlaybookRunServiceImpl) resolveRunTemplate(template string, run *Playbo
 	})
 }
 
-// buildSystemTokens returns the SEQ/OWNER/CREATOR token map for template resolution.
+// buildSystemTokens returns the SEQ/OWNER/CREATOR/RUN_DATE token map for template resolution.
 // Empty userID produces an empty token; user lookup failures fall back to the raw user ID.
 func (s *PlaybookRunServiceImpl) buildSystemTokens(run *PlaybookRun, seqID string) map[string]string {
 	ownerName := ""
@@ -6930,21 +6941,52 @@ func (s *PlaybookRunServiceImpl) buildSystemTokens(run *PlaybookRun, seqID strin
 		ownerName = s.resolveUserDisplayName(run.OwnerUserID)
 	}
 	creatorName := ""
+	var creator *model.User
 	if run.ReporterUserID != "" {
-		creatorName = s.resolveUserDisplayName(run.ReporterUserID)
+		var err error
+		creator, err = s.pluginAPI.User.Get(run.ReporterUserID)
+		if err != nil {
+			creator = nil
+		}
+		creatorName = s.userDisplayName(run.ReporterUserID, creator)
 	}
 	return map[string]string{
-		"SEQ":     seqID,
-		"OWNER":   ownerName,
-		"CREATOR": creatorName,
+		"SEQ":      seqID,
+		"OWNER":    ownerName,
+		"CREATOR":  creatorName,
+		"RUN_DATE": formatRunDate(run.CreateAt, creator),
 	}
+}
+
+// formatRunDate formats a run's creation time as YYYY-MM-DD in the creator's timezone, falling
+// back to UTC when the creator or their timezone is unknown. A zero createAt (a preflight check
+// before the run exists) uses the current time.
+func formatRunDate(createAt int64, creator *model.User) string {
+	if createAt == 0 {
+		createAt = model.GetMillis()
+	}
+	loc := time.UTC
+	if creator != nil {
+		if tz, err := timeutils.GetUserTimezone(creator); err == nil {
+			loc = tz
+		}
+	}
+	return time.UnixMilli(createAt).In(loc).Format(time.DateOnly)
 }
 
 // resolveUserDisplayName resolves a user ID to a display name, falling back to the raw ID.
 // Honors PrivacySettings.ShowFullName: when false, returns the username instead of the full/nickname name.
 func (s *PlaybookRunServiceImpl) resolveUserDisplayName(userID string) string {
 	user, err := s.pluginAPI.User.Get(userID)
-	if err != nil || user == nil {
+	if err != nil {
+		user = nil
+	}
+	return s.userDisplayName(userID, user)
+}
+
+// userDisplayName formats a fetched user's display name, falling back to userID when user is nil.
+func (s *PlaybookRunServiceImpl) userDisplayName(userID string, user *model.User) string {
+	if user == nil {
 		return userID
 	}
 	nameFormat := model.ShowNicknameFullName
@@ -7045,7 +7087,7 @@ func translateOptionIDs(raw json.RawMessage, optionMappings map[string]string) (
 	return raw, nil
 }
 
-// resolveMessageForRun resolves {FieldName}/{SEQ}/{OWNER}/{CREATOR} placeholders in msg for the given run.
+// resolveMessageForRun resolves {FieldName}/{SEQ}/{OWNER}/{CREATOR}/{RUN_DATE} placeholders in msg for the given run.
 func (s *PlaybookRunServiceImpl) resolveMessageForRun(msg string, run *PlaybookRun) string {
 	if msg == "" || run == nil || !strings.Contains(msg, "{") {
 		return msg

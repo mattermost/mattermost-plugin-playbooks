@@ -57,6 +57,9 @@ jest.mock('src/hooks', () => ({
     useCanCreatePlaybooksInTeam: jest.fn(() => false),
     usePlaybook: jest.fn(),
     usePlaybookAttributes: jest.fn(() => null),
+
+    // Mirrors the real hook from the usePlaybookAttributes mock: undefined means still fetching.
+    usePlaybookAttributesWithStatus: jest.fn(),
 }));
 
 jest.mock('src/hooks/crud', () => ({
@@ -217,12 +220,14 @@ import {getCurrentChannelId} from 'mattermost-redux/selectors/entities/channels'
 import {getTeammateNameDisplaySetting} from 'mattermost-redux/selectors/entities/preferences';
 import {displayUsername} from 'mattermost-redux/utils/user_utils';
 
-import {usePlaybook, usePlaybookAttributes} from 'src/hooks';
+import {usePlaybook, usePlaybookAttributes, usePlaybookAttributesWithStatus} from 'src/hooks';
 import {usePlaybook as useRestPlaybook} from 'src/hooks/crud';
 import {createPlaybookRun} from 'src/client';
 import {useUserDisplayNameMap} from 'src/hooks/general';
 import {findNodeByTestId} from 'src/utils/test_helpers';
+import {getCurrentUserRunDateTimezone} from 'src/utils/template_utils';
 import {RUN_NAME_MAX_LENGTH} from 'src/constants';
+import {isEnterpriseLicensedOrDevelopment} from 'src/license';
 import ConditionalTooltip from 'src/components/widgets/conditional_tooltip';
 
 import {RunPlaybookModal} from './run_playbook_modal';
@@ -234,6 +239,13 @@ const mockDisplayUsername = displayUsername as jest.Mock;
 const mockUsePlaybook = usePlaybook as jest.Mock;
 const mockUseRestPlaybook = useRestPlaybook as jest.Mock;
 const mockUsePlaybookAttributes = usePlaybookAttributes as jest.Mock;
+const mockUsePlaybookAttributesWithStatus = usePlaybookAttributesWithStatus as jest.Mock;
+
+// Derives the real hook's result from the usePlaybookAttributes mock: undefined means still fetching.
+const deriveAttributesStatus = (playbookId: string) => {
+    const attributes = mockUsePlaybookAttributes(playbookId);
+    return {attributes: attributes ?? undefined, loading: attributes === undefined};
+};
 const mockCreatePlaybookRun = createPlaybookRun as jest.Mock;
 
 // Base playbook fixture
@@ -280,6 +292,7 @@ const toJson = (component: renderer.ReactTestRenderer) => JSON.stringify(compone
 describe('RunPlaybookModal — template mode', () => {
     beforeEach(() => {
         jest.clearAllMocks();
+        mockUsePlaybookAttributesWithStatus.mockImplementation(deriveAttributesStatus);
         mockUseSelector.mockImplementation((sel: (state: unknown) => unknown) => {
             if (sel === getCurrentUserId) {
                 return 'mock-user-id';
@@ -725,6 +738,174 @@ describe('RunPlaybookModal — template mode', () => {
         });
     });
 
+    describe('{RUN_DATE}', () => {
+        // 2001-02-03 05:30 UTC is still 2001-02-02 in America/Los_Angeles.
+        const now = Date.UTC(2001, 1, 3, 5, 30);
+        const runDateField = {
+            id: 'field-rd',
+            name: 'Run_Date',
+            type: 'text',
+            group_id: 'playbook-1',
+            attrs: {visibility: 'always', sort_order: 1, options: null},
+        };
+        const runDatePlaybook = {
+            ...basePlaybook,
+            channel_name_template: '{SEQ} - {RUN_DATE}',
+            run_number_prefix: 'INC',
+        };
+
+        let dateNowSpy: jest.SpyInstance;
+
+        beforeEach(() => {
+            dateNowSpy = jest.spyOn(Date, 'now').mockReturnValue(now);
+            const defaultSelector = mockUseSelector.getMockImplementation()!;
+            mockUseSelector.mockImplementation((sel: (state: unknown) => unknown) => (
+                sel === getCurrentUserRunDateTimezone ? 'America/Los_Angeles' : defaultSelector(sel)
+            ));
+        });
+
+        afterEach(() => {
+            dateNowSpy.mockRestore();
+        });
+
+        const renderPreview = () => {
+            let component: renderer.ReactTestRenderer;
+            act(() => {
+                component = renderer.create(<RunPlaybookModal {...defaultProps}/>);
+            });
+            return {
+                json: toJson(component!),
+                preview: JSON.stringify(findNodeByTestId(component!.toJSON(), 'run-name-preview')),
+            };
+        };
+
+        it("previews today's date in the current user's timezone", () => {
+            mockUsePlaybook.mockReturnValue([runDatePlaybook, {isFetching: false, error: undefined}]);
+            mockUsePlaybookAttributes.mockReturnValue([]);
+
+            const {preview} = renderPreview();
+
+            expect(preview).toContain('2001-02-02');
+            expect(preview).not.toContain('{RUN_DATE}');
+        });
+
+        it('asks for the value of an attribute named like the token instead of using the date', () => {
+            mockUsePlaybook.mockReturnValue([{...runDatePlaybook, propertyFields: [runDateField]}, {isFetching: false, error: undefined}]);
+            mockUsePlaybookAttributes.mockReturnValue([runDateField]);
+
+            const {json, preview} = renderPreview();
+
+            expect(json).toContain('property-field-field-rd');
+            expect(preview).not.toContain('2001-02-0');
+        });
+
+        it('offers an optional input for an attribute named like the token when it is typed into an edited name', () => {
+            const unlockedPlaybook = {...basePlaybook, channel_name_template: 'Run', propertyFields: [runDateField]};
+            mockUsePlaybook.mockReturnValue([unlockedPlaybook, {isFetching: false, error: undefined}]);
+            mockUsePlaybookAttributes.mockReturnValue([runDateField]);
+            mockUseRestPlaybook.mockImplementation((id: string) => [{channel_name_template_locked: false, id}]);
+
+            let component: renderer.ReactTestRenderer;
+            act(() => {
+                component = renderer.create(<RunPlaybookModal {...defaultProps}/>);
+            });
+            expect(toJson(component!)).not.toContain('property-field-field-rd');
+
+            act(() => {
+                findNodeByTestId(component!.toJSON(), 'run-name-input').props.onChange({target: {value: 'Run {RUN_DATE}'}});
+            });
+
+            expect(toJson(component!)).toContain('property-field-field-rd');
+            expect(findNodeByTestId(component!.toJSON(), 'confirm-button').props.disabled).toBe(false);
+        });
+
+        it('requires the value of an attribute named like the token when the locked template uses it', () => {
+            mockUsePlaybook.mockReturnValue([{...runDatePlaybook, propertyFields: [runDateField]}, {isFetching: false, error: undefined}]);
+            mockUsePlaybookAttributes.mockReturnValue([runDateField]);
+
+            let component: renderer.ReactTestRenderer;
+            act(() => {
+                component = renderer.create(<RunPlaybookModal {...defaultProps}/>);
+            });
+            expect(findNodeByTestId(component!.toJSON(), 'confirm-button').props.disabled).toBe(true);
+
+            act(() => {
+                findNodeByTestId(component!.toJSON(), 'property-field-field-rd').props.onChange({target: {value: 'Sprint 12'}});
+            });
+            expect(findNodeByTestId(component!.toJSON(), 'confirm-button').props.disabled).toBe(false);
+        });
+
+        it('asks for an attribute whose name has surrounding whitespace and enables Start run once it is filled', () => {
+            const paddedField = {...runDateField, id: 'field-pad', name: ' Project '};
+            mockUsePlaybook.mockReturnValue([{...runDatePlaybook, channel_name_template: '{Project}', propertyFields: [paddedField]}, {isFetching: false, error: undefined}]);
+            mockUsePlaybookAttributes.mockReturnValue([paddedField]);
+
+            let component: renderer.ReactTestRenderer;
+            act(() => {
+                component = renderer.create(<RunPlaybookModal {...defaultProps}/>);
+            });
+            expect(findNodeByTestId(component!.toJSON(), 'confirm-button').props.disabled).toBe(true);
+
+            act(() => {
+                findNodeByTestId(component!.toJSON(), 'property-field-field-pad').props.onChange({target: {value: 'Apollo'}});
+            });
+            expect(findNodeByTestId(component!.toJSON(), 'confirm-button').props.disabled).toBe(false);
+        });
+
+        it('does not wait for attributes for a template using only tokens attributes cannot override', () => {
+            mockUsePlaybook.mockReturnValue([{...runDatePlaybook, channel_name_template: '{SEQ} - {OWNER} - Incident'}, {isFetching: false, error: undefined}]);
+            mockUsePlaybookAttributes.mockReturnValue(undefined);
+
+            let component: renderer.ReactTestRenderer;
+            act(() => {
+                component = renderer.create(<RunPlaybookModal {...defaultProps}/>);
+            });
+
+            expect(findNodeByTestId(component!.toJSON(), 'confirm-button').props.disabled).toBe(false);
+        });
+
+        it('enables Start run once the attribute fetch has failed', () => {
+            mockUsePlaybook.mockReturnValue([runDatePlaybook, {isFetching: false, error: undefined}]);
+            mockUsePlaybookAttributesWithStatus.mockReturnValue({attributes: [], loading: false});
+
+            let component: renderer.ReactTestRenderer;
+            act(() => {
+                component = renderer.create(<RunPlaybookModal {...defaultProps}/>);
+            });
+
+            expect(findNodeByTestId(component!.toJSON(), 'confirm-button').props.disabled).toBe(false);
+            expect(JSON.stringify(findNodeByTestId(component!.toJSON(), 'run-name-preview'))).toContain('2001-02-02');
+        });
+
+        it('keeps Start run disabled until attributes load for a template using only system tokens', () => {
+            mockUsePlaybook.mockReturnValue([runDatePlaybook, {isFetching: false, error: undefined}]);
+            mockUsePlaybookAttributes.mockReturnValue(undefined);
+
+            let component: renderer.ReactTestRenderer;
+            act(() => {
+                component = renderer.create(<RunPlaybookModal {...defaultProps}/>);
+            });
+
+            expect(findNodeByTestId(component!.toJSON(), 'confirm-button').props.disabled).toBe(true);
+        });
+
+        it('does not wait for attributes when attributes are not licensed', () => {
+            mockUsePlaybook.mockReturnValue([runDatePlaybook, {isFetching: false, error: undefined}]);
+            mockUsePlaybookAttributes.mockReturnValue(undefined);
+            const defaultSelector = mockUseSelector.getMockImplementation()!;
+            mockUseSelector.mockImplementation((sel: (state: unknown) => unknown) => (
+                sel === isEnterpriseLicensedOrDevelopment ? false : defaultSelector(sel)
+            ));
+
+            let component: renderer.ReactTestRenderer;
+            act(() => {
+                component = renderer.create(<RunPlaybookModal {...defaultProps}/>);
+            });
+
+            expect(findNodeByTestId(component!.toJSON(), 'confirm-button').props.disabled).toBe(false);
+        });
+    });
+
     describe('form validation', () => {
         it('disables submit when required property field is empty', () => {
             mockUsePlaybook.mockReturnValue([playbookWithTemplate, {isFetching: false, error: undefined}]);
@@ -950,7 +1131,7 @@ describe('RunPlaybookModal — template mode', () => {
     });
 
     describe('namePreviewTooLong', () => {
-        it('shows error and disables confirm button when resolved name exceeds 64 chars', () => {
+        it('shows error and disables confirm button when resolved name exceeds the max length', () => {
             // Includes {SEQ} so the run name contains a token and the resolved preview is
             // computed and checked against the length limit (locked is set in the outer
             // beforeEach; this describe block doesn't need the checkbox, just the resolution).
@@ -979,9 +1160,8 @@ describe('RunPlaybookModal — template mode', () => {
         it('shows unlocked copy when override is allowed and the resolved preview is too long', () => {
             // The raw typed name is short (freeNameValid would pass on its own), but the property
             // value it references is long enough that the resolved preview exceeds the limit —
-            // this must still block submission, since the channel display name is silently
-            // truncated to 64 runes server-side while the run's stored name is not, and that
-            // divergence is exactly what the "exceeds" warning is telling the user about.
+            // this must still block submission, since the resolved name is what the backend receives
+            // as the run name and it must fit within RUN_NAME_MAX_LENGTH.
             mockUsePlaybook.mockReturnValue([playbookWithTemplate, {isFetching: false, error: undefined}]);
             mockUsePlaybookAttributes.mockReturnValue(playbookWithTemplate.propertyFields);
             mockUseRestPlaybook.mockImplementation((id: string) => [{channel_name_template_locked: false, id}]);
@@ -1008,7 +1188,28 @@ describe('RunPlaybookModal — template mode', () => {
             expect(btn.props.disabled).toBe(true);
         });
 
-        it('shows error and disables confirm button for a locked literal template with no token that exceeds 64 chars', () => {
+        it('accepts a resolved preview of exactly 100 chars when override is allowed', () => {
+            mockUsePlaybook.mockReturnValue([playbookWithTemplate, {isFetching: false, error: undefined}]);
+            mockUsePlaybookAttributes.mockReturnValue(playbookWithTemplate.propertyFields);
+            mockUseRestPlaybook.mockImplementation((id: string) => [{channel_name_template_locked: false, id}]);
+
+            let component: renderer.ReactTestRenderer;
+            act(() => {
+                component = renderer.create(<RunPlaybookModal {...defaultProps}/>);
+            });
+
+            act(() => {
+                findNodeByTestId(component!.toJSON(), 'property-field-field-sev').props.onChange({target: {value: 'A'.repeat(100)}});
+            });
+            act(() => {
+                findNodeByTestId(component!.toJSON(), 'run-name-input').props.onChange({target: {value: '{Severity}'}});
+            });
+
+            expect(findNodeByTestId(component!.toJSON(), 'run-name-preview-error')).toBeNull();
+            expect(findNodeByTestId(component!.toJSON(), 'confirm-button').props.disabled).toBe(false);
+        });
+
+        it('shows error and disables confirm button for a locked literal template with no token that exceeds the max length', () => {
             // No {token} at all — the raw template text IS the final resolved value. Locked is
             // set in the outer beforeEach.
             const longLiteralTemplate = 'A'.repeat(RUN_NAME_MAX_LENGTH + 1);
@@ -1025,11 +1226,28 @@ describe('RunPlaybookModal — template mode', () => {
             });
             const json = toJson(component!);
 
-            expect(json).toContain('exceeds');
+            expect(json).toContain('The resolved run name exceeds the 100-character limit.');
 
             const btn = findNodeByTestId(component!.toJSON(), 'confirm-button');
             expect(btn).not.toBeNull();
             expect(btn.props.disabled).toBe(true);
+        });
+
+        it('accepts a locked literal template of exactly 100 chars', () => {
+            const pbMaxLiteral = {
+                ...basePlaybook,
+                channel_name_template: 'A'.repeat(100),
+                propertyFields: [],
+            };
+            mockUsePlaybook.mockReturnValue([pbMaxLiteral, {isFetching: false, error: undefined}]);
+
+            let component: renderer.ReactTestRenderer;
+            act(() => {
+                component = renderer.create(<RunPlaybookModal {...defaultProps}/>);
+            });
+
+            expect(findNodeByTestId(component!.toJSON(), 'run-name-preview-error')).toBeNull();
+            expect(findNodeByTestId(component!.toJSON(), 'confirm-button').props.disabled).toBe(false);
         });
     });
 
@@ -1108,6 +1326,7 @@ describe('RunPlaybookModal — template mode', () => {
 describe('RunPlaybookModal — no template (free-text mode)', () => {
     beforeEach(() => {
         jest.clearAllMocks();
+        mockUsePlaybookAttributesWithStatus.mockImplementation(deriveAttributesStatus);
         mockUseSelector.mockImplementation((sel: (state: unknown) => unknown) => {
             if (sel === getCurrentUserId) {
                 return 'mock-user-id';
@@ -1161,5 +1380,61 @@ describe('RunPlaybookModal — no template (free-text mode)', () => {
         const nameInput = findNodeByTestId(tree, 'run-name-input');
         expect(nameInput.props['aria-describedby']).toBeUndefined();
         expect(toJson(component)).not.toContain('run-name-readonly-desc');
+    });
+
+    describe('run name length limit', () => {
+        const typeRunName = (component: renderer.ReactTestRenderer, value: string) => {
+            const nameInput = findNodeByTestId(component.toJSON(), 'run-name-input');
+            act(() => {
+                nameInput.props.onChange({target: {value}});
+            });
+        };
+
+        const renderModal = () => {
+            let component: renderer.ReactTestRenderer;
+            act(() => {
+                component = renderer.create(<RunPlaybookModal {...defaultProps}/>);
+            });
+            return component!;
+        };
+
+        it.each([
+            ['a 67-char name built from a prefix, ticket key and title', 'Technical Escalation: [INC-1234] Database connection pool exhausted'],
+            ['a name of exactly 100 chars', 'a'.repeat(100)],
+            ['a name of exactly 100 code points outside the BMP', '😀'.repeat(100)],
+        ])('accepts %s', (_, name) => {
+            const component = renderModal();
+            typeRunName(component, name);
+
+            expect(findNodeByTestId(component.toJSON(), 'run-name-error')).toBeNull();
+            expect(findNodeByTestId(component.toJSON(), 'confirm-button').props.disabled).toBe(false);
+        });
+
+        it('rejects a 101-char name with an error and clears it once shortened to 100', () => {
+            const component = renderModal();
+
+            typeRunName(component, 'a'.repeat(101));
+            const error = findNodeByTestId(component.toJSON(), 'run-name-error');
+            expect(error.children).toEqual(['The run name should not exceed 100 characters']);
+            expect(findNodeByTestId(component.toJSON(), 'confirm-button').props.disabled).toBe(true);
+
+            typeRunName(component, 'a'.repeat(100));
+            expect(findNodeByTestId(component.toJSON(), 'run-name-error')).toBeNull();
+            expect(findNodeByTestId(component.toJSON(), 'confirm-button').props.disabled).toBe(false);
+        });
+
+        it('submits the full 100-char name to the server', async () => {
+            mockCreatePlaybookRun.mockResolvedValue({id: 'run-1', channel_id: 'channel-new'});
+            const name = 'a'.repeat(100);
+            const component = renderModal();
+            typeRunName(component, name);
+
+            await act(async () => {
+                findNodeByTestId(component.toJSON(), 'confirm-button').props.onClick();
+            });
+
+            expect(mockCreatePlaybookRun).toHaveBeenCalledTimes(1);
+            expect(mockCreatePlaybookRun.mock.calls[0][3]).toBe(name);
+        });
     });
 });

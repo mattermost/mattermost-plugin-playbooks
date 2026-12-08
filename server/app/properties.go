@@ -5,6 +5,7 @@ package app
 
 import (
 	"encoding/json"
+	"slices"
 
 	"github.com/mattermost/mattermost/server/public/model"
 	"github.com/pkg/errors"
@@ -84,6 +85,11 @@ func (p *PropertyField) SanitizeAndValidate() error {
 	// first we clean unused attributes depending on the field type
 	if !p.SupportsOptions() {
 		p.Attrs.Options = nil
+	}
+
+	// Reject rather than strip: import maps options by index (MM-72513).
+	if slices.Contains(p.Attrs.Options, nil) {
+		return errors.New("option cannot be null")
 	}
 
 	switch p.Type {
@@ -195,6 +201,9 @@ type PropertyServiceReader interface {
 
 type PropertyService interface {
 	CreatePropertyField(playbookID string, propertyField PropertyField) (*PropertyField, error)
+	// ImportPropertyField is CreatePropertyField without the reserved-name check, for fields
+	// recreated from an export that may predate their name becoming reserved.
+	ImportPropertyField(playbookID string, propertyField PropertyField) (*PropertyField, error)
 	GetPropertyField(propertyID string) (*PropertyField, error)
 	GetPropertyFields(playbookID string) ([]PropertyField, error)
 	GetPropertyFieldsSince(playbookID string, updatedSince int64) ([]PropertyField, error)

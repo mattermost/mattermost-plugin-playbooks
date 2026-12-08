@@ -887,9 +887,6 @@ func (s *stubPlaybookService) Create(Playbook, string) (string, error) {
 func (s *stubPlaybookService) Import(PlaybookImportData, string) (string, error) {
 	panic("stubPlaybookService: Import not implemented")
 }
-func (s *stubPlaybookService) GetPlaybooks() ([]Playbook, error) {
-	panic("stubPlaybookService: GetPlaybooks not implemented")
-}
 func (s *stubPlaybookService) GetActivePlaybooks() ([]Playbook, error) {
 	panic("stubPlaybookService: GetActivePlaybooks not implemented")
 }
@@ -1975,5 +1972,78 @@ func TestRunToggleRetrospective(t *testing.T) {
 
 		svc := newPermSvc(api, run)
 		require.ErrorIs(t, svc.RunToggleRetrospective(outsider, run.ID), ErrNoPermissions)
+	})
+}
+
+func TestPlaybookEditMembers(t *testing.T) {
+	const (
+		teamID     = "team-1"
+		sysadminID = "u-sysadmin"
+		adminID    = "u-pb-admin"
+		memberID   = "u-pb-member"
+	)
+
+	makePlaybook := func(adminOnly bool) Playbook {
+		return Playbook{
+			ID:                       "pb-1",
+			TeamID:                   teamID,
+			Public:                   true,
+			AdminOnlyEdit:            adminOnly,
+			DefaultPlaybookAdminRole: PlaybookRoleAdmin,
+			Members: []PlaybookMember{
+				{UserID: adminID, SchemeRoles: []string{PlaybookRoleAdmin, PlaybookRoleMember}},
+				{UserID: memberID, SchemeRoles: []string{PlaybookRoleMember}},
+			},
+		}
+	}
+
+	setup := func(t *testing.T) *permissionsTestFixture {
+		f := newPermissionsFixture(t)
+		f.denySysadmin(adminID)
+		f.denySysadmin(memberID)
+		f.allowSysadmin(sysadminID)
+		f.allowTeamView(sysadminID, teamID)
+		f.allowTeamView(adminID, teamID)
+		f.allowTeamView(memberID, teamID)
+		f.api.On("RolesGrantPermission", mock.AnythingOfType("[]string"), model.PermissionPublicPlaybookManageMembers.Id).Return(true).Maybe()
+		return f
+	}
+
+	t.Run("non admin-only: plain member with ManageMembers allowed", func(t *testing.T) {
+		f := setup(t)
+		assert.NoError(t, f.svc.PlaybookEditMembers(memberID, makePlaybook(false), "u-other"))
+	})
+
+	t.Run("admin-only: plain member with ManageMembers denied", func(t *testing.T) {
+		f := setup(t)
+		err := f.svc.PlaybookEditMembers(memberID, makePlaybook(true), "u-other")
+		assert.ErrorIs(t, err, ErrNoPermissions)
+	})
+
+	t.Run("admin-only: playbook admin allowed", func(t *testing.T) {
+		f := setup(t)
+		assert.NoError(t, f.svc.PlaybookEditMembers(adminID, makePlaybook(true), "u-other"))
+	})
+	t.Run("admin-only: system admin allowed", func(t *testing.T) {
+		f := setup(t)
+		assert.NoError(t, f.svc.PlaybookEditMembers(sysadminID, makePlaybook(true), "u-other"))
+	})
+
+	t.Run("admin-only: playbook admin without ManageMembers denied", func(t *testing.T) {
+		f := newPermissionsFixture(t)
+		f.denySysadmin(adminID)
+		f.allowTeamView(adminID, teamID)
+		f.api.On("RolesGrantPermission", mock.AnythingOfType("[]string"), model.PermissionPublicPlaybookManageMembers.Id).Return(false)
+		assert.ErrorIs(t, f.svc.PlaybookEditMembers(adminID, makePlaybook(true), "u-other"), ErrNoPermissions)
+	})
+
+	t.Run("admin-only: plain member acting on themselves allowed", func(t *testing.T) {
+		f := setup(t)
+		assert.NoError(t, f.svc.PlaybookEditMembers(memberID, makePlaybook(true), memberID))
+	})
+
+	t.Run("admin-only: plain member acting on someone else still denied", func(t *testing.T) {
+		f := setup(t)
+		assert.ErrorIs(t, f.svc.PlaybookEditMembers(memberID, makePlaybook(true), adminID), ErrNoPermissions)
 	})
 }

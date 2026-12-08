@@ -252,7 +252,7 @@ func (s *playbookService) createPropertiesFromExport(playbookID string, properti
 			},
 			Attrs: exportProp.Attrs,
 		}
-		createdField, err := s.propertyService.CreatePropertyField(playbookID, newField)
+		createdField, err := s.propertyService.ImportPropertyField(playbookID, newField)
 		if err != nil {
 			logrus.WithError(err).WithFields(logrus.Fields{
 				"playbook_id":       playbookID,
@@ -296,10 +296,6 @@ func (s *playbookService) createPropertiesFromExport(playbookID string, properti
 
 func (s *playbookService) Get(id string) (Playbook, error) {
 	return s.store.Get(id)
-}
-
-func (s *playbookService) GetPlaybooks() ([]Playbook, error) {
-	return s.store.GetPlaybooks()
 }
 
 func (s *playbookService) GetActivePlaybooks() ([]Playbook, error) {

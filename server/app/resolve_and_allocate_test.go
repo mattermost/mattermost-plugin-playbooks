@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/mattermost/mattermost/server/public/model"
+	"github.com/mattermost/mattermost/server/public/plugin/plugintest"
+	"github.com/mattermost/mattermost/server/public/pluginapi"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -52,7 +54,6 @@ func (s *allocPlaybookServiceStub) GetPlaybookConditionsForExport(string) ([]Con
 func (s *allocPlaybookServiceStub) GetTeamPlaybookSchemeRoles(string) (PlaybookSchemeRoles, error) {
 	panic("not called")
 }
-func (s *allocPlaybookServiceStub) GetPlaybooks() ([]Playbook, error)       { panic("not called") }
 func (s *allocPlaybookServiceStub) GetActivePlaybooks() ([]Playbook, error) { panic("not called") }
 func (s *allocPlaybookServiceStub) GetPlaybooksForTeam(RequesterInfo, string, PlaybookFilterOptions) (GetPlaybooksResults, error) {
 	panic("not called")
@@ -105,6 +106,9 @@ func (s *allocPropertyServiceStub) SanitizePropertyValue(_ model.PropertyFieldTy
 	return raw, nil
 }
 func (s *allocPropertyServiceStub) CreatePropertyField(string, PropertyField) (*PropertyField, error) {
+	panic("not called")
+}
+func (s *allocPropertyServiceStub) ImportPropertyField(string, PropertyField) (*PropertyField, error) {
 	panic("not called")
 }
 func (s *allocPropertyServiceStub) GetPropertyField(string) (*PropertyField, error) {
@@ -509,6 +513,110 @@ func TestResolveAndAllocate_UserSuppliedNameLeavesUnrecognizedTokenLiteral(t *te
 
 	require.NoError(t, err, "an unresolved token in a user-supplied name must not block run creation")
 	assert.Equal(t, "Sprint {notARealVariable}", run.Name, "an unrecognized token is left literal, not stripped or rejected")
+}
+
+func TestResolveAndAllocate_LockedRunDateTemplateUsesCreatorTimezone(t *testing.T) {
+	creator := manualTimezoneUser("creator", "America/Los_Angeles")
+	mockAPI := &plugintest.API{}
+	mockAPI.On("GetUser", creator.Id).Return(creator, nil)
+	mockAPI.On("GetConfig").Return(&model.Config{})
+	t.Cleanup(func() { mockAPI.AssertExpectations(t) })
+
+	pb := Playbook{
+		ID:                        "pb_1",
+		RunNumberPrefix:           "INC",
+		ChannelNameTemplate:       "{SEQ} - {RUN_DATE}",
+		ChannelNameTemplateLocked: true,
+	}
+	pbStub := &allocPlaybookServiceStub{getResult: pb, incrementResult: 42}
+	svc := newAllocService(pbStub)
+	svc.pluginAPI = pluginapi.NewClient(mockAPI, nil)
+
+	run := &PlaybookRun{PlaybookID: pb.ID, ReporterUserID: creator.Id, CreateAt: runDateTestCreateAt}
+	channelName, err := svc.resolveAndAllocate(run, &pb, nil, RunSourceCommand)
+
+	require.NoError(t, err, "{RUN_DATE} needs no property values, so slash command runs must be allowed")
+	assert.Equal(t, "INC-00042 - 2001-02-02", run.Name)
+	assert.Equal(t, "INC-00042 - 2001-02-02", channelName)
+}
+
+func TestResolveAndAllocate_GrandfatheredRunDateFieldWinsOverToken(t *testing.T) {
+	runDateField := PropertyField{
+		PropertyField: model.PropertyField{ID: "fld_run_date", Name: "RUN_DATE", Type: model.PropertyFieldTypeText},
+	}
+	pb := Playbook{
+		ID:                        "pb_1",
+		RunNumberPrefix:           "INC",
+		ChannelNameTemplate:       "{SEQ} - {RUN_DATE}",
+		ChannelNameTemplateLocked: true,
+	}
+	pbStub := &allocPlaybookServiceStub{getResult: pb, incrementResult: 7}
+	svc := &PlaybookRunServiceImpl{
+		playbookService: pbStub,
+		propertyService: &allocPropertyServiceStub{fields: []PropertyField{runDateField}},
+		licenseChecker:  &allocLicenseCheckerWithAttributes{},
+	}
+
+	t.Run("field value is used", func(t *testing.T) {
+		run := &PlaybookRun{PlaybookID: pb.ID, CreateAt: runDateTestCreateAt}
+		_, err := svc.resolveAndAllocate(run, &pb, map[string]json.RawMessage{"fld_run_date": mustJSON("Sprint 12")}, RunSourcePost)
+
+		require.NoError(t, err)
+		assert.Equal(t, "INC-00007 - Sprint 12", run.Name)
+	})
+
+	t.Run("missing field value is rejected instead of silently using the date", func(t *testing.T) {
+		run := &PlaybookRun{PlaybookID: pb.ID, CreateAt: runDateTestCreateAt}
+		_, err := svc.resolveAndAllocate(run, &pb, nil, RunSourcePost)
+
+		require.ErrorIs(t, err, ErrMalformedPlaybookRun)
+		assert.Contains(t, err.Error(), "RUN_DATE")
+	})
+
+	for source, wantErr := range map[string]string{
+		RunSourceDialog:  "cannot be provided via the dialog",
+		RunSourceCommand: "please create runs via the web interface",
+	} {
+		t.Run("locked template is rejected from "+source+" because the attribute needs a value", func(t *testing.T) {
+			before := pbStub.incrementCalled
+			run := &PlaybookRun{PlaybookID: pb.ID, CreateAt: runDateTestCreateAt}
+			_, err := svc.resolveAndAllocate(run, &pb, nil, source)
+
+			require.ErrorIs(t, err, ErrMalformedPlaybookRun)
+			assert.Contains(t, err.Error(), wantErr)
+			assert.Equal(t, before, pbStub.incrementCalled, "the counter must not be consumed")
+		})
+	}
+}
+
+func TestResolveAndAllocate_OwnerAttributeDoesNotOverrideOwnerToken(t *testing.T) {
+	owner := &model.User{Id: "owner", Username: "alice", FirstName: "Alice", LastName: "Owner"}
+	mockAPI := &plugintest.API{}
+	mockAPI.On("GetUser", owner.Id).Return(owner, nil)
+	mockAPI.On("GetConfig").Return(&model.Config{})
+
+	ownerField := PropertyField{
+		PropertyField: model.PropertyField{ID: "fld_owner", Name: "Owner", Type: model.PropertyFieldTypeText},
+	}
+	pb := Playbook{
+		ID:                        "pb_1",
+		RunNumberPrefix:           "INC",
+		ChannelNameTemplate:       "{SEQ} - {OWNER}",
+		ChannelNameTemplateLocked: true,
+	}
+	pbStub := &allocPlaybookServiceStub{getResult: pb, incrementResult: 42}
+	svc := &PlaybookRunServiceImpl{
+		playbookService: pbStub,
+		propertyService: &allocPropertyServiceStub{fields: []PropertyField{ownerField}},
+		licenseChecker:  &allocLicenseCheckerWithAttributes{},
+		pluginAPI:       pluginapi.NewClient(mockAPI, nil),
+	}
+
+	run := &PlaybookRun{PlaybookID: pb.ID, OwnerUserID: owner.Id}
+	_, err := svc.resolveAndAllocate(run, &pb, map[string]json.RawMessage{"fld_owner": mustJSON("legacy value")}, RunSourceCommand)
+
+	require.NoError(t, err, "{OWNER} is a system token, so slash command runs must be allowed")
+	assert.Equal(t, "INC-00042 - Alice Owner", run.Name)
 }
 
 // A whitespace-only literal template has no placeholders, so it resolves successfully (no
