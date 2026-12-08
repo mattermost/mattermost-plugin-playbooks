@@ -19,7 +19,7 @@ import {
     setPhaseState,
     setRunPhase,
 } from 'src/client';
-import {PlaybookRole} from 'src/types/permissions';
+import {useIsSystemAdmin} from 'src/hooks/permissions';
 import {useAppDispatch, useAppSelector} from 'src/hooks/redux';
 
 import {
@@ -41,6 +41,7 @@ import {useDefaultRedirectOnTeamChange} from 'src/components/backstage/main_body
 import {useFilter} from 'src/components/backstage/playbook_runs/playbook_run/timeline_utils';
 
 import PhaseTimeline from './phase_timeline';
+import {canSetRunPhase} from './phase_permissions';
 import Summary from './summary';
 import {ParticipantStatusUpdate, ViewerStatusUpdate} from './status_update';
 import Checklists from './checklists';
@@ -113,10 +114,8 @@ const PlaybookRunDetails = () => {
 
     useEnsureProfiles(playbookRun?.participant_ids ?? []);
 
-    // Mirrors the server check (PermissionsService.RunSetPhase): the run owner or a playbook admin.
-    const canSetPhase = playbookRun?.owner_user_id === myUser.id || Boolean(playbook?.members?.some(
-        (m) => m.user_id === myUser.id && m.scheme_roles?.includes(PlaybookRole.Admin),
-    ));
+    const isSystemAdmin = useIsSystemAdmin();
+    const canSetPhase = playbookRun ? canSetRunPhase(playbookRun, playbook, myUser.id, isSystemAdmin) : false;
 
     const RHS = useRHS(playbookRun);
 

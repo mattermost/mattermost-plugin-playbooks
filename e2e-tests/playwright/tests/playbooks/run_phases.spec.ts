@@ -638,6 +638,38 @@ test.describe('run phases', () => {
         });
 
         /**
+         * @objective A system admin who is neither the run owner nor a playbook admin can move the current phase.
+         */
+        test('lets a system admin who is neither run owner nor playbook admin move the phase', {tag: '@playbooks'}, async ({page, browser}) => {
+            // # Start a run as the owner
+            const {run} = await startRun(page, {phases: true});
+
+            const adminContext = await browser.newContext({baseURL});
+            try {
+                const adminPage = await adminContext.newPage();
+                const adminRunPage = new PlaybookRunPage(adminPage);
+
+                // # Open the run as the system admin
+                await loginAsAdmin(adminPage);
+                await adminRunPage.goto(seededData.teamName, run.id);
+                await expect.poll(() => adminRunPage.phases.labels()).toEqual(initialLabels);
+
+                // * The system admin is offered the move
+                await expect(adminRunPage.phases.nextButton).toHaveText('Move to Containment');
+
+                // * and the API accepts it
+                expect((await setRunPhase(adminPage, run.id, checklistId(run, 'Recovery'))).status()).toBe(200);
+            } finally {
+                await adminContext.close();
+            }
+
+            // * The current phase moved
+            const restRun = await getRun(page, run.id);
+            expect(restRun.phase_override?.checklist_id).toBe(checklistId(run, 'Recovery'));
+            expect(phaseOf(restRun, 'Recovery').current).toBe(true);
+        });
+
+        /**
          * @objective Moving the phase is refused for unknown task lists, for runs without phases and for finished runs.
          */
         test('rejects moving to an unknown phase, on a run without phases and on a finished run', {tag: '@playbooks'}, async ({page}) => {

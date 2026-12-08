@@ -27,7 +27,7 @@ import {
     type Run,
 } from '../helpers/run';
 import {addUserToTeam, createTeam} from '../helpers/team';
-import {type SeededUser, createUser} from '../helpers/user';
+import {type SeededUser, createUser, getCurrentUser} from '../helpers/user';
 import {PlaybookEditorPage} from '../pages/playbook_editor_page';
 import {PlaybookRunPage} from '../pages/playbook_run_page';
 
@@ -1284,6 +1284,49 @@ test.describe('run custom phases', () => {
                 ['phase_started', 'Publish', seededData.outsider.id],
                 ['phase_reopened', 'Review', seededData.outsider.id],
             ]);
+        });
+
+        /**
+         * @objective A system admin can move the phases of a run they neither own nor administer the
+         * playbook of, as for the other owner-only run actions.
+         */
+        test('lets a system admin who is neither run owner nor playbook admin move the phases', {tag: '@playbooks'}, async ({page, browser}) => {
+            // # Start a run as the owner
+            const {run} = await startRun(page);
+
+            const adminContext = await browser.newContext({baseURL});
+            try {
+                const adminPage = await adminContext.newPage();
+                const adminRunPage = new PlaybookRunPage(adminPage);
+
+                // # Open the run as the system admin
+                await loginAsAdmin(adminPage);
+                const admin = await getCurrentUser(adminPage);
+                await adminRunPage.goto(seededData.teamName, run.id);
+                await expect.poll(() => adminRunPage.phases.labels()).toEqual(initialLabels);
+
+                // * The system admin has the controls and can move the run
+                await expect(adminRunPage.phases.nextButton).toHaveText('Move to Review');
+                await adminRunPage.phases.moveToNext();
+                await expect.poll(() => adminRunPage.phases.labels()).toEqual([
+                    'Draft: Done',
+                    'Review: In progress, current phase',
+                    'Publish: Not started',
+                ]);
+
+                // * The system admin can also use the API directly
+                expect((await setRunPhaseState(adminPage, run.id, phaseOf(run, 'Draft').checklist_id, 'started')).status()).toBe(200);
+
+                // * The events carry the system admin
+                const restRun = await getRun(page, run.id);
+                expect(phaseEventsWithAuthor(restRun).filter((event) => event.source === 'manual').map((event) => [event.type, event.title, event.user])).toEqual([
+                    ['phase_done', 'Draft', admin.id],
+                    ['phase_started', 'Review', admin.id],
+                    ['phase_reopened', 'Draft', admin.id],
+                ]);
+            } finally {
+                await adminContext.close();
+            }
         });
     });
 

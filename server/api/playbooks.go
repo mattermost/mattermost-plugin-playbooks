@@ -894,6 +894,11 @@ func (h *PlaybookHandler) importPlaybook(c *Context, w http.ResponseWriter, r *h
 		return
 	}
 
+	if err := playbook.NormalizePhases(); err != nil {
+		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, err.Error(), err)
+		return
+	}
+
 	importFields := make([]app.PropertyField, 0, len(importBlock.Properties))
 	for _, epf := range importBlock.Properties {
 		var pf app.PropertyField

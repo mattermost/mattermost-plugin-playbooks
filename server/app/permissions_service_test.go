@@ -1990,6 +1990,8 @@ func TestRunSetPhase(t *testing.T) {
 		ownerID   = "owner-user-id"
 		memberID  = "member-user-id"
 		pbAdminID = "playbook-admin-user-id"
+		sysAdmin  = "system-admin-user-id"
+		outsider  = "outsider-user-id"
 	)
 
 	pb := Playbook{
@@ -2013,14 +2015,16 @@ func TestRunSetPhase(t *testing.T) {
 	}{
 		{"the run owner can", ownerID, true},
 		{"a playbook admin can, even when not a participant", pbAdminID, true},
+		{"a system admin who is neither the owner nor a participant can", sysAdmin, true},
 		{"a participant who is neither cannot", memberID, false},
+		{"someone with no part in the run cannot", outsider, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			svc := newPermissionsServiceForTest(
 				&stubRunService{run: run},
 				&stubPlaybookService{playbook: pb},
-				newPluginAPIAllowingAdmins(t),
+				newPluginAPIAllowingAdmins(t, sysAdmin),
 			)
 
 			err := svc.RunSetPhase(tt.userID, runID)
@@ -2032,6 +2036,18 @@ func TestRunSetPhase(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("when the playbook was deleted, the owner and a system admin still can", func(t *testing.T) {
+		svc := newPermissionsServiceForTest(
+			&stubRunService{run: run},
+			&stubPlaybookService{err: ErrNotFound},
+			newPluginAPIAllowingAdmins(t, sysAdmin),
+		)
+
+		require.NoError(t, svc.RunSetPhase(ownerID, runID))
+		require.NoError(t, svc.RunSetPhase(sysAdmin, runID))
+		require.ErrorIs(t, svc.RunSetPhase(pbAdminID, runID), ErrNoPermissions)
+	})
 }
 
 func TestPlaybookEditMembers(t *testing.T) {
