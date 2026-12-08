@@ -68,7 +68,7 @@ test.describe('run name template', () => {
                 channel_name_template_locked: true,
             },
         });
-        expect(patchResponse.status()).toBe(204);
+        expect(patchResponse.status()).toBe(200);
 
         // # Open the run modal from the playbook editor
         await editor.goto(teamName, playbook.id);
