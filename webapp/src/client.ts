@@ -394,6 +394,7 @@ export type PlaybookChecklistUpdateFields = {
 
 /** Checklist item update using GraphQL ChecklistItemUpdates field names. */
 export type PlaybookChecklistItemUpdateFields = {
+    id?: string;
     title: string;
     description?: string;
     state?: string;
@@ -453,6 +454,7 @@ function toRestPlaybookChecklists(checklists: PlaybookChecklistUpdateFields[]) {
     return checklists.map((checklist) => ({
         title: checklist.title,
         items: (checklist.items || []).map((item) => ({
+            id: item.id ?? '',
             title: item.title,
             description: item.description ?? '',
             state: item.state ?? '',

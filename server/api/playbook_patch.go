@@ -256,6 +256,7 @@ func toUpdateChecklists(in []client.PlaybookChecklistUpdate) []UpdateChecklist {
 		items := make([]UpdateChecklistItem, len(cl.Items))
 		for j, item := range cl.Items {
 			items[j] = UpdateChecklistItem{
+				ID:                      item.ID,
 				Title:                   item.Title,
 				State:                   item.State,
 				StateModified:           item.StateModified,

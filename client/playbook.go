@@ -60,6 +60,7 @@ type PlaybookChecklistUpdate struct {
 
 // PlaybookChecklistItemUpdate is a checklist item payload for PATCH /playbooks/{id}.
 type PlaybookChecklistItemUpdate struct {
+	ID                      *string            `json:"id,omitempty"`
 	Title                   string             `json:"title"`
 	State                   string             `json:"state"`
 	StateModified           float64            `json:"state_modified"`

@@ -2966,6 +2966,42 @@ func TestPatchPlaybook(t *testing.T) {
 		require.Equal(t, http.StatusOK, resp.StatusCode)
 	})
 
+	t.Run("checklist item ids are kept across updates", func(t *testing.T) {
+		id, err := e.PlaybooksClient.Playbooks.Create(context.Background(), client.PlaybookCreateOptions{
+			Title:  "Checklist Item IDs",
+			TeamID: e.BasicTeam.Id,
+			Public: true,
+		})
+		require.NoError(t, err)
+
+		resp := patchPlaybook(e.ServerClient, id, map[string]any{"checklists": []map[string]any{{
+			"title": "Stage",
+			"items": []map[string]any{{"title": "first"}, {"title": "second", "id": ""}},
+		}}})
+		resp.Body.Close()
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+
+		pb, err := e.PlaybooksClient.Playbooks.Get(context.Background(), id)
+		require.NoError(t, err)
+		require.Len(t, pb.Checklists[0].Items, 2)
+		firstID, secondID := pb.Checklists[0].Items[0].ID, pb.Checklists[0].Items[1].ID
+		require.True(t, model.IsValidId(firstID))
+		require.True(t, model.IsValidId(secondID))
+
+		resp = patchPlaybook(e.ServerClient, id, map[string]any{"checklists": []map[string]any{{
+			"title": "Stage",
+			"items": []map[string]any{{"title": "second renamed", "id": secondID}, {"title": "first renamed", "id": firstID}},
+		}}})
+		defer resp.Body.Close()
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+
+		pb, err = e.PlaybooksClient.Playbooks.Get(context.Background(), id)
+		require.NoError(t, err)
+		require.Len(t, pb.Checklists[0].Items, 2)
+		assert.Equal(t, secondID, pb.Checklists[0].Items[0].ID)
+		assert.Equal(t, firstID, pb.Checklists[0].Items[1].ID)
+	})
+
 	t.Run("checklist update with assignee requires invites enabled", func(t *testing.T) {
 		id, err := e.PlaybooksClient.Playbooks.Create(context.Background(), client.PlaybookCreateOptions{
 			Title:  "Checklist Preassign Fail",

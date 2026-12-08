@@ -6,6 +6,7 @@ import {
     doFetchWithoutResponse,
     doPost,
     getApiUrl,
+    updatePlaybook,
     updatePlaybookRun,
 } from './client';
 
@@ -102,5 +103,32 @@ describe('updatePlaybookRun', () => {
 
         expect(fetchMock).toHaveBeenCalledTimes(1);
         expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({name: 'Only name'});
+    });
+});
+
+describe('updatePlaybook', () => {
+    const originalFetch = global.fetch;
+    let fetchMock: jest.Mock;
+
+    beforeEach(() => {
+        fetchMock = jest.fn().mockResolvedValue({
+            ok: true,
+            headers: {get: () => 'application/json'},
+            json: async () => ({id: 'playbook-1'}),
+        });
+        global.fetch = fetchMock;
+    });
+
+    afterEach(() => {
+        global.fetch = originalFetch;
+    });
+
+    it('sends checklist item ids so the server keeps them', async () => {
+        await updatePlaybook('playbook-1', {
+            checklists: [{title: 'Stage', items: [{id: 'item-1', title: 'kept'}, {title: 'new'}]}],
+        });
+
+        const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+        expect(body.checklists[0].items.map((item: {id: string}) => item.id)).toEqual(['item-1', '']);
     });
 });
