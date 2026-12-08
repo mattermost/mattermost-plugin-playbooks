@@ -89,8 +89,14 @@ export const usePlaybook = (id: string): [FullPlaybook, PlaybookFetchResult] => 
     // mounted (Apollo useQuery parity). Flipping loading on every refresh was
     // unmounting the editor and wiping optimistic toggle state.
     const loadedIdRef = useRef<string | undefined>(undefined);
+
+    // Changes on every playbook switch so a refetch started before A -> B -> A is still dropped.
     const currentIdRef = useRef(id);
-    currentIdRef.current = id;
+    const switchCountRef = useRef(0);
+    if (currentIdRef.current !== id) {
+        currentIdRef.current = id;
+        switchCountRef.current += 1;
+    }
 
     useEffect(() => {
         if (!id) {
@@ -106,9 +112,10 @@ export const usePlaybook = (id: string): [FullPlaybook, PlaybookFetchResult] => 
 
         // Await the fetch itself so callers (e.g. serialized metric saves) can
         // chain on completion rather than racing a fire-and-forget refreshKey bump.
+        const switchCount = switchCountRef.current;
         try {
             const result = await fetchFullPlaybook(id);
-            if (currentIdRef.current !== id) {
+            if (switchCountRef.current !== switchCount) {
                 return;
             }
             loadedIdRef.current = id;
@@ -116,7 +123,7 @@ export const usePlaybook = (id: string): [FullPlaybook, PlaybookFetchResult] => 
             setLoading(false);
             setError(undefined);
         } catch (err) {
-            if (currentIdRef.current !== id) {
+            if (switchCountRef.current !== switchCount) {
                 return;
             }
 

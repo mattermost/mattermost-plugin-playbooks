@@ -365,6 +365,45 @@ describe('Playbook hooks', () => {
             expect(result.current[0]?.title).toBe('B');
         });
 
+        it('ignores a refetch that finishes after switching away and back', async () => {
+            const playbookA = {...mockPlaybookWithPropertyFields, id: 'playbook-a', title: 'A'};
+            const playbookB = {...mockPlaybookWithPropertyFields, id: 'playbook-b', title: 'B'};
+            mockIsFavoriteItem.mockResolvedValue(false);
+            mockClientFetchPlaybook.mockResolvedValue(playbookA);
+
+            const {result, rerender} = renderHook(({id}) => usePlaybook(id), {initialProps: {id: 'playbook-a'}});
+            await waitFor(() => {
+                expect(result.current[0]?.title).toBe('A');
+            });
+
+            let resolveOldRefetch: (value: typeof playbookA) => void = () => undefined;
+            mockClientFetchPlaybook.mockImplementationOnce(() => new Promise((resolve) => {
+                resolveOldRefetch = resolve;
+            }));
+            let oldRefetch: Promise<void> = Promise.resolve();
+            act(() => {
+                oldRefetch = result.current[1].refetch();
+            });
+
+            mockClientFetchPlaybook.mockResolvedValue(playbookB);
+            rerender({id: 'playbook-b'});
+            await waitFor(() => {
+                expect(result.current[0]?.title).toBe('B');
+            });
+
+            mockClientFetchPlaybook.mockResolvedValue({...playbookA, title: 'A new'});
+            rerender({id: 'playbook-a'});
+            await waitFor(() => {
+                expect(result.current[0]?.title).toBe('A new');
+            });
+
+            await act(async () => {
+                resolveOldRefetch({...playbookA, title: 'A old'});
+                await oldRefetch;
+            });
+            expect(result.current[0]?.title).toBe('A new');
+        });
+
         it('keeps the loaded playbook when a refresh fails', async () => {
             mockClientFetchPlaybook.mockResolvedValue(mockPlaybookWithPropertyFields);
             mockIsFavoriteItem.mockResolvedValue(false);
