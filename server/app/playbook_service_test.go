@@ -1325,6 +1325,7 @@ func TestPlaybookService_ValidateNewChannelOnlyMode(t *testing.T) {
 
 func TestPlaybookService_GraphqlUpdateRecordsActingUser(t *testing.T) {
 	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
 
 	playbookID := "pb-audit"
 	userID := "user-actor"
