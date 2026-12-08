@@ -222,6 +222,20 @@ func planPhaseEvents(phases []RunPhase, ledger phaseLedger, now int64) []planned
 	return planned
 }
 
+// PhaseChange is what a phase change writes at once: the run's new phase ledger token, the phase
+// a person pinned the run to if any, and the phase events.
+type PhaseChange struct {
+	PlaybookRunID string
+
+	// ExpectedToken is the token the run had when the change was planned. The change is only
+	// written if it still has it, and the token becomes NextToken.
+	ExpectedToken string
+	NextToken     string
+
+	Override *PhaseOverride
+	Events   []TimelineEvent
+}
+
 // recordPhaseEvents writes the phase events the run's timeline is missing, and reports whether it
 // wrote any. It is the one place phase events are produced, so the timeline cannot disagree with
 // the tasks: every change of a phase is written once, stamped when it happened, however late it is
@@ -244,52 +258,68 @@ func (s *PlaybookRunServiceImpl) recordPhaseEvents(run *PlaybookRun) bool {
 		return false
 	}
 
-	// Only one of several writers that saw the same gap writes it.
-	token := model.NewId()
-	won, err := s.store.CompareAndSetPhaseLedgerToken(run.ID, run.PhaseLedgerToken, token)
-	if err != nil {
-		logger.WithError(err).Warn("failed to claim recording the run's phases")
-		return false
-	}
-	if !won {
-		return false
-	}
-	run.PhaseLedgerToken = token
-
+	events := make([]TimelineEvent, 0, len(planned))
 	for _, plan := range planned {
 		verb := map[timelineEventType]string{PhaseStarted: "started", PhaseDone: "done", PhaseReopened: "reopened"}[plan.eventType]
 		details := PhaseEventDetails{ChecklistID: plan.checklistID, Title: plan.title, Source: phaseSourceAutomatic}
-		s.createPhaseEvent(run, plan.eventType, plan.at, now, "", fmt.Sprintf("Phase **%s** %s", stripmd.Strip(plan.title), verb), details)
+		events = append(events, phaseTimelineEvent(run.ID, plan.eventType, plan.at, now, "", fmt.Sprintf("Phase **%s** %s", stripmd.Strip(plan.title), verb), details))
+	}
+
+	// Of several writers that saw the same gap, only one writes it.
+	if err := s.commitPhaseChange(run, nil, events); err != nil {
+		if !errors.Is(err, ErrPlaybookRunChanged) && !errors.Is(err, ErrPlaybookRunNotActive) {
+			logger.WithError(err).Warn("failed to record the run's phases")
+		}
+		return false
 	}
 	return true
 }
 
-// createPhaseEvent writes one phase event and adds it to run.TimelineEvents.
-func (s *PlaybookRunServiceImpl) createPhaseEvent(run *PlaybookRun, eventType timelineEventType, eventAt, createAt int64, userID, summary string, details interface{}) {
-	encoded, err := json.Marshal(details)
+// commitPhaseChange claims the run's phase ledger and writes the change with it, all or nothing, so
+// whoever reads the run sees either the old token or the new one along with the events. It fails
+// with ErrPlaybookRunChanged when someone else changed the phases since run was loaded. On success
+// run carries the change.
+func (s *PlaybookRunServiceImpl) commitPhaseChange(run *PlaybookRun, override *PhaseOverride, events []TimelineEvent) error {
+	token := model.NewId()
+	created, err := s.store.CommitPhaseChange(PhaseChange{
+		PlaybookRunID: run.ID,
+		ExpectedToken: run.PhaseLedgerToken,
+		NextToken:     token,
+		Override:      override,
+		Events:        events,
+	})
 	if err != nil {
-		logrus.WithError(err).Warn("failed to encode phase event details")
-		return
+		return err
 	}
 
-	event, err := s.store.CreateTimelineEvent(&TimelineEvent{
-		PlaybookRunID: run.ID,
+	run.PhaseLedgerToken = token
+	run.TimelineEvents = append(run.TimelineEvents, created...)
+	if override != nil {
+		run.PhaseOverrideChecklistID = override.ChecklistID
+		run.PhaseOverrideSetBy = override.SetBy
+		run.PhaseOverrideSetAt = override.SetAt
+	}
+	return nil
+}
+
+// phaseTimelineEvent builds a phase event of the run, to be written by commitPhaseChange.
+func phaseTimelineEvent(runID string, eventType timelineEventType, eventAt, createAt int64, userID, summary string, details any) TimelineEvent {
+	// The details are flat structs of strings, which always encode.
+	encoded, _ := json.Marshal(details)
+	return TimelineEvent{
+		PlaybookRunID: runID,
 		CreateAt:      createAt,
 		EventAt:       eventAt,
 		EventType:     eventType,
 		Summary:       summary,
 		SubjectUserID: userID,
 		Details:       string(encoded),
-	})
-	if err != nil {
-		logrus.WithError(err).WithField("playbook_run_id", run.ID).Warn("failed to create phase timeline event")
-		return
 	}
-	run.TimelineEvents = append(run.TimelineEvents, *event)
 }
 
 // SetRunPhase makes checklistID the run's current phase and keeps it there: once a person did this,
-// phases no longer move on their own. Moving it again only changes where it sits.
+// phases no longer move on their own. Moving it again only changes where it sits. It fails with
+// ErrPlaybookRunChanged when someone else changed the phases at the same time.
 func (s *PlaybookRunServiceImpl) SetRunPhase(playbookRunID, userID, checklistID string) error {
 	run, err := s.GetPlaybookRun(playbookRunID)
 	if err != nil {
@@ -311,33 +341,32 @@ func (s *PlaybookRunServiceImpl) SetRunPhase(playbookRunID, userID, checklistID 
 	// What the tasks did so far is recorded first, so it comes before this move in the timeline.
 	s.recordPhaseEvents(run)
 
-	changes, err := s.store.GetChecklistItemStateChanges(run.ID)
+	phases, ledger, err := s.computeRunPhases(run)
 	if err != nil {
 		return errors.Wrap(err, "failed to read state changes")
 	}
-	ledger := ledgerFromEvents(run.TimelineEvents)
-	phases := ComputePhasesWithOverride(run.Checklists, changes, run.PhaseOverrideChecklistID, phaseMoves(run, ledger))
 	from := currentPhaseOf(phases)
-	var to *RunPhase
-	for i := range phases {
-		if phases[i].ChecklistID == checklistID {
-			to = &phases[i]
+	var to RunPhase
+	for _, phase := range phases {
+		if phase.ChecklistID == checklistID {
+			to = phase
 		}
 	}
 
 	now := model.GetMillis()
-	if err := s.store.SetPhaseOverride(run.ID, checklistID, userID, now); err != nil {
-		return err
-	}
-
+	var events []TimelineEvent
 	if from != nil && from.ChecklistID != checklistID {
 		details := CurrentPhaseChangedDetails{FromChecklistID: from.ChecklistID, FromTitle: from.Title, ToChecklistID: to.ChecklistID, ToTitle: to.Title}
 		summary := fmt.Sprintf("Current phase moved from **%s** to **%s**", stripmd.Strip(from.Title), stripmd.Strip(to.Title))
-		s.createPhaseEvent(run, CurrentPhaseChanged, now, now, userID, summary, details)
+		events = append(events, phaseTimelineEvent(run.ID, CurrentPhaseChanged, now, now, userID, summary, details))
 	}
-	if _, known := ledger.entries[checklistID]; !known && to != nil {
-		details := PhaseEventDetails{ChecklistID: to.ChecklistID, Title: to.Title, Source: phaseSourceManual}
-		s.createPhaseEvent(run, PhaseStarted, now, now, userID, fmt.Sprintf("Phase **%s** started", stripmd.Strip(to.Title)), details)
+	if _, known := ledger.entries[checklistID]; !known {
+		events = append(events, manualPhaseEvent(run.ID, userID, PhaseStarted, to, now))
+	}
+
+	override := &PhaseOverride{ChecklistID: checklistID, SetBy: userID, SetAt: now}
+	if err := s.commitPhaseChange(run, override, events); err != nil {
+		return err
 	}
 
 	s.sendPlaybookRunUpdatedWS(playbookRunID)

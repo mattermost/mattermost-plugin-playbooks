@@ -5,51 +5,36 @@ package app
 
 import (
 	"encoding/json"
-	"fmt"
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-type phaseOverrideCall struct {
-	runID, checklistID, setBy string
-}
-
 // stubPhaseStore is the store behind the service-level phase tests.
 type stubPhaseStore struct {
 	stubRunStoreForCheckedState
+	fakePhaseLedger
 
-	changes       []ChecklistItemStateChange
-	token         string
-	overrideCalls []phaseOverrideCall
-	events        []TimelineEvent
-	stored        *TimelineEvent
-	updated       []*TimelineEvent
+	changes []ChecklistItemStateChange
+	stored  *TimelineEvent
+	updated []*TimelineEvent
 }
 
 func (s *stubPhaseStore) GetChecklistItemStateChanges(string) ([]ChecklistItemStateChange, error) {
 	return s.changes, nil
 }
 
-func (s *stubPhaseStore) CompareAndSetPhaseLedgerToken(_, expected, next string) (bool, error) {
-	if s.token != expected {
-		return false, nil
+// overrides lists the phases the committed changes pinned the run to.
+func (s *stubPhaseStore) overrides() []PhaseOverride {
+	var out []PhaseOverride
+	for _, commit := range s.commits {
+		if commit.Override != nil {
+			out = append(out, *commit.Override)
+		}
 	}
-	s.token = next
-	return true, nil
-}
-
-func (s *stubPhaseStore) SetPhaseOverride(runID, checklistID, setBy string, _ int64) error {
-	s.overrideCalls = append(s.overrideCalls, phaseOverrideCall{runID, checklistID, setBy})
-	return nil
-}
-
-func (s *stubPhaseStore) CreateTimelineEvent(event *TimelineEvent) (*TimelineEvent, error) {
-	created := *event
-	created.ID = fmt.Sprintf("event%d", len(s.events))
-	s.events = append(s.events, created)
-	return &created, nil
+	return out
 }
 
 func (s *stubPhaseStore) GetTimelineEvent(_, _ string) (*TimelineEvent, error) {
@@ -99,7 +84,13 @@ func TestSetRunPhase(t *testing.T) {
 
 		require.NoError(t, svc.SetRunPhase("run1", "user1", "c3"))
 
-		assert.Equal(t, []phaseOverrideCall{{"run1", "c3", "user1"}}, store.overrideCalls)
+		overrides := store.overrides()
+		require.Len(t, overrides, 1)
+		assert.Equal(t, "c3", overrides[0].ChecklistID)
+		assert.Equal(t, "user1", overrides[0].SetBy)
+		require.Len(t, store.commits, 2, "the run's own start is recorded first, then the person's move")
+		assert.Nil(t, store.commits[0].Override)
+		assert.Equal(t, []timelineEventType{CurrentPhaseChanged, PhaseStarted}, eventTypes(store.commits[1].Events), "the move and the phase it started are written together")
 
 		// The run's own start comes first; then the person's move.
 		require.Equal(t, []timelineEventType{PhaseStarted, CurrentPhaseChanged, PhaseStarted}, eventTypes(store.events))
@@ -121,7 +112,7 @@ func TestSetRunPhase(t *testing.T) {
 
 		require.NoError(t, svc.SetRunPhase("run1", "user1", "c2"))
 
-		assert.Empty(t, store.overrideCalls)
+		assert.Empty(t, store.commits)
 		assert.Empty(t, store.events)
 	})
 
@@ -158,11 +149,76 @@ func TestSetRunPhase(t *testing.T) {
 
 				require.ErrorIs(t, svc.SetRunPhase("run1", "user1", tc.checklistID), tc.err)
 
-				assert.Empty(t, store.overrideCalls)
+				assert.Empty(t, store.commits)
 				assert.Empty(t, store.events)
 			})
 		}
 	})
+}
+
+func TestSetRunPhaseRace(t *testing.T) {
+	// The run already has its timeline up to date, so the move is the only write.
+	upToDate := func() *PlaybookRun {
+		run := phasesServiceRun()
+		run.TimelineEvents = []TimelineEvent{phaseEvent(PhaseStarted, "c1", phaseSourceAutomatic, 1000)}
+		return run
+	}
+
+	t.Run("when someone else changed the phases since the run was loaded, nothing is written", func(t *testing.T) {
+		svc, store := newPhaseServiceHarness(t, upToDate())
+		store.token = "someone else"
+
+		require.ErrorIs(t, svc.SetRunPhase("run1", "user1", "c3"), ErrPlaybookRunChanged)
+
+		assert.Empty(t, store.commits)
+		assert.Empty(t, store.events)
+	})
+
+	t.Run("two people taking over at the same moment: only the first one moves the phase", func(t *testing.T) {
+		svc, store := newPhaseServiceHarness(t, upToDate())
+		// Both requests loaded the run before either wrote.
+		svc.store = newSameLoadStore(store)
+
+		require.NoError(t, svc.SetRunPhase("run1", "user1", "c2"))
+		require.ErrorIs(t, svc.SetRunPhase("run1", "user2", "c3"), ErrPlaybookRunChanged)
+
+		require.Len(t, store.commits, 1)
+		assert.Equal(t, "c2", store.commits[0].Override.ChecklistID)
+		assert.Equal(t, []timelineEventType{CurrentPhaseChanged, PhaseStarted}, eventTypes(store.events))
+	})
+
+	t.Run("a run finished after it was loaded is not changed", func(t *testing.T) {
+		svc, store := newPhaseServiceHarness(t, upToDate())
+		store.finished = true
+
+		require.ErrorIs(t, svc.SetRunPhase("run1", "user1", "c3"), ErrPlaybookRunNotActive)
+
+		assert.Empty(t, store.commits)
+	})
+
+	t.Run("a failed write is returned, and nothing is written", func(t *testing.T) {
+		svc, store := newPhaseServiceHarness(t, upToDate())
+		store.commitErr = errors.New("db down")
+
+		require.EqualError(t, svc.SetRunPhase("run1", "user1", "c3"), "db down")
+
+		assert.Empty(t, store.events)
+	})
+}
+
+// sameLoadStore hands out copies of the run as it was when the store was made, like requests that
+// all read the run before any of them wrote.
+type sameLoadStore struct {
+	*stubPhaseStore
+	loaded *PlaybookRun
+}
+
+func newSameLoadStore(store *stubPhaseStore) *sameLoadStore {
+	return &sameLoadStore{stubPhaseStore: store, loaded: store.run.Clone()}
+}
+
+func (s *sameLoadStore) GetPlaybookRun(string) (*PlaybookRun, error) {
+	return s.loaded.Clone(), nil
 }
 
 func TestPhaseEventsCannotBeDeleted(t *testing.T) {

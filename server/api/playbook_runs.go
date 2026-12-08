@@ -930,15 +930,7 @@ func (h *PlaybookRunHandler) setPhase(c *Context, w http.ResponseWriter, r *http
 	}
 
 	if err := h.playbookRunService.SetRunPhase(vars["id"], userID, params.ChecklistID); err != nil {
-		if errors.Is(err, app.ErrPhasesNotEnabled) || errors.Is(err, app.ErrPhaseNotFound) {
-			h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, err.Error(), err)
-			return
-		}
-		if errors.Is(err, app.ErrPlaybookRunNotActive) {
-			h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "cannot modify a finished run", err)
-			return
-		}
-		h.HandleError(w, c.logger, err)
+		h.handlePhaseError(c, w, err)
 		return
 	}
 

@@ -1609,12 +1609,12 @@ type PlaybookRunStore interface {
 	// run, oldest first.
 	GetChecklistItemStateChanges(playbookRunID string) ([]ChecklistItemStateChange, error)
 
-	// SetPhaseOverride pins the run's current phase to checklistID and records who did it.
-	SetPhaseOverride(playbookRunID, checklistID, setByUserID string, setAt int64) error
-
-	// CompareAndSetPhaseLedgerToken replaces the run's phase ledger token when it still is expected,
-	// reporting whether it did. It lets only one of several concurrent writers record phase events.
-	CompareAndSetPhaseLedgerToken(playbookRunID, expected, next string) (bool, error)
+	// CommitPhaseChange writes a phase change in one transaction: it replaces the run's phase ledger
+	// token, pins the current phase when change.Override is set, and inserts change.Events. Nothing
+	// is written, and it fails with ErrPlaybookRunChanged, when the token is no longer
+	// change.ExpectedToken, or with ErrPlaybookRunNotActive when the run is finished. It returns the
+	// events as stored.
+	CommitPhaseChange(change PhaseChange) ([]TimelineEvent, error)
 
 	// GetChecklistItemStateChangesForRuns returns the state changes of each run, keyed by run ID.
 	GetChecklistItemStateChangesForRuns(playbookRunIDs []string) (map[string][]ChecklistItemStateChange, error)

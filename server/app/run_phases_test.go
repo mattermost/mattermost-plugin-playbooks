@@ -157,30 +157,47 @@ func TestComputePhases(t *testing.T) {
 	})
 }
 
-// phasesStore stubs the only store call the phase code makes.
+// fakePhaseLedger is the phase ledger of a run as the store keeps it: its token, whether the run is
+// finished, and the phase changes committed with it.
+type fakePhaseLedger struct {
+	token     string
+	finished  bool
+	commitErr error
+	events    []TimelineEvent
+	commits   []PhaseChange
+}
+
+func (f *fakePhaseLedger) CommitPhaseChange(change PhaseChange) ([]TimelineEvent, error) {
+	switch {
+	case f.commitErr != nil:
+		return nil, f.commitErr
+	case f.token != change.ExpectedToken:
+		return nil, ErrPlaybookRunChanged
+	case f.finished:
+		return nil, ErrPlaybookRunNotActive
+	}
+	f.token = change.NextToken
+	f.commits = append(f.commits, change)
+	created := make([]TimelineEvent, 0, len(change.Events))
+	for _, event := range change.Events {
+		event.ID = fmt.Sprintf("event%d", len(f.events))
+		f.events = append(f.events, event)
+		created = append(created, event)
+	}
+	return created, nil
+}
+
+// phasesStore stubs the store calls the phase code makes.
 type phasesStore struct {
 	PlaybookRunStore
+	fakePhaseLedger
 	changes []ChecklistItemStateChange
 	err     error
 	reads   int
-
-	token  string
-	events []TimelineEvent
 }
 
-func (p *phasesStore) CompareAndSetPhaseLedgerToken(_, expected, next string) (bool, error) {
-	if p.token != expected {
-		return false, nil
-	}
-	p.token = next
-	return true, nil
-}
-
-func (p *phasesStore) CreateTimelineEvent(event *TimelineEvent) (*TimelineEvent, error) {
-	created := *event
-	created.ID = fmt.Sprintf("event%d", len(p.events))
-	p.events = append(p.events, created)
-	return &created, nil
+func (p *phasesStore) CommitPhaseChange(change PhaseChange) ([]TimelineEvent, error) {
+	return p.fakePhaseLedger.CommitPhaseChange(change)
 }
 
 func (p *phasesStore) GetChecklistItemStateChanges(string) ([]ChecklistItemStateChange, error) {
@@ -592,11 +609,32 @@ func TestRecordPhaseEvents(t *testing.T) {
 	})
 
 	t.Run("only one of two writers that saw the same gap writes it", func(t *testing.T) {
-		store := &phasesStore{changes: changes, token: "someone else wrote"}
+		store := &phasesStore{changes: changes, fakePhaseLedger: fakePhaseLedger{token: "someone else wrote"}}
 		r := run()
 
 		assert.False(t, record(store, r))
 		assert.Empty(t, store.events)
+	})
+
+	t.Run("the token is claimed together with the events it guards", func(t *testing.T) {
+		store := &phasesStore{changes: changes}
+		r := run()
+
+		require.True(t, record(store, r))
+
+		require.Len(t, store.commits, 1)
+		assert.Len(t, store.commits[0].Events, 3)
+		assert.Empty(t, store.commits[0].ExpectedToken)
+		assert.Equal(t, store.token, r.PhaseLedgerToken, "the run carries the token it wrote with")
+	})
+
+	t.Run("a run finished after it was loaded records nothing", func(t *testing.T) {
+		store := &phasesStore{changes: changes, fakePhaseLedger: fakePhaseLedger{finished: true}}
+		r := run()
+
+		assert.False(t, record(store, r))
+		assert.Empty(t, store.events)
+		assert.Empty(t, r.TimelineEvents)
 	})
 
 	t.Run("writing twice in a row does not duplicate", func(t *testing.T) {

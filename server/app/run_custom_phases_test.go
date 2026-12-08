@@ -5,6 +5,7 @@ package app
 
 import (
 	"encoding/json"
+	"errors"
 	"testing"
 
 	"github.com/mattermost/mattermost/server/public/model"
@@ -237,6 +238,43 @@ func TestMoveRunPhase(t *testing.T) {
 
 		assert.Empty(t, store.events)
 	})
+
+	t.Run("the events of a move are written together", func(t *testing.T) {
+		svc, store := newPhaseServiceHarness(t, customRun())
+
+		require.NoError(t, svc.MoveRunPhase("run1", "user1", true))
+
+		require.Len(t, store.commits, 1)
+		assert.Equal(t, []timelineEventType{PhaseDone, CurrentPhaseChanged, PhaseStarted}, eventTypes(store.commits[0].Events))
+	})
+
+	t.Run("a double click moves the run once", func(t *testing.T) {
+		svc, store := newPhaseServiceHarness(t, customRun())
+		svc.store = newSameLoadStore(store)
+
+		require.NoError(t, svc.MoveRunPhase("run1", "user1", true))
+		require.ErrorIs(t, svc.MoveRunPhase("run1", "user1", true), ErrPlaybookRunChanged)
+
+		assert.Equal(t, []timelineEventType{PhaseDone, CurrentPhaseChanged, PhaseStarted}, phaseTypes(store))
+	})
+
+	t.Run("a run finished after it was loaded is not moved", func(t *testing.T) {
+		svc, store := newPhaseServiceHarness(t, customRun())
+		store.finished = true
+
+		require.ErrorIs(t, svc.MoveRunPhase("run1", "user1", true), ErrPlaybookRunNotActive)
+
+		assert.Empty(t, store.events)
+	})
+
+	t.Run("a failed write is returned, and none of the move is written", func(t *testing.T) {
+		svc, store := newPhaseServiceHarness(t, customRun())
+		store.commitErr = errors.New("db down")
+
+		require.EqualError(t, svc.MoveRunPhase("run1", "user1", true), "db down")
+
+		assert.Empty(t, store.events)
+	})
 }
 
 func TestSetRunPhaseDone(t *testing.T) {
@@ -301,6 +339,32 @@ func TestSetRunPhaseDone(t *testing.T) {
 		require.ErrorIs(t, svc.SetRunPhaseDone("run1", "user1", "p1", true), ErrPlaybookRunNotActive)
 
 		assert.Empty(t, store.events)
+	})
+
+	t.Run("a run finished after it was loaded is not changed", func(t *testing.T) {
+		svc, store := newPhaseServiceHarness(t, customRun())
+		store.finished = true
+
+		require.ErrorIs(t, svc.SetRunPhaseDone("run1", "user1", "p1", true), ErrPlaybookRunNotActive)
+
+		assert.Empty(t, store.events)
+	})
+
+	t.Run("when someone else changed the phases at the same moment, nothing is written", func(t *testing.T) {
+		svc, store := newPhaseServiceHarness(t, customRun())
+		svc.store = newSameLoadStore(store)
+
+		require.NoError(t, svc.SetRunPhaseDone("run1", "user1", "p1", true))
+		require.ErrorIs(t, svc.SetRunPhaseDone("run1", "user2", "p1", true), ErrPlaybookRunChanged)
+
+		assert.Equal(t, []timelineEventType{PhaseDone}, eventTypes(store.events))
+	})
+
+	t.Run("a failed write is returned", func(t *testing.T) {
+		svc, store := newPhaseServiceHarness(t, customRun())
+		store.commitErr = errors.New("db down")
+
+		require.EqualError(t, svc.SetRunPhaseDone("run1", "user1", "p1", true), "db down")
 	})
 }
 

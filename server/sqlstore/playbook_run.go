@@ -733,38 +733,70 @@ func (s *playbookRunStore) GetChecklistItemStateChanges(playbookRunID string) ([
 	return changes, nil
 }
 
-// SetPhaseOverride pins the run's current phase. It does not bump UpdateAt: concurrent task
-// changes are unaffected by it and must not be told the run changed.
-func (s *playbookRunStore) SetPhaseOverride(playbookRunID, checklistID, setByUserID string, setAt int64) error {
-	_, err := s.store.execBuilder(s.store.db, sq.
-		Update("IR_Incident").
-		SetMap(map[string]interface{}{
-			"PhaseOverrideChecklistID": checklistID,
-			"PhaseOverrideSetBy":       setByUserID,
-			"PhaseOverrideSetAt":       setAt,
-		}).
-		Where(sq.Eq{"ID": playbookRunID}))
+// CommitPhaseChange claims the run's phase ledger token and writes the phase change in one
+// transaction, so a reader sees either the old token without the events or the new token with them.
+func (s *playbookRunStore) CommitPhaseChange(change app.PhaseChange) ([]app.TimelineEvent, error) {
+	tx, err := s.store.db.Beginx()
 	if err != nil {
-		return errors.Wrapf(err, "failed to set the phase override of run with id '%s'", playbookRunID)
+		return nil, errors.Wrap(err, "could not begin transaction")
 	}
-	return nil
-}
+	defer s.store.finalizeTransaction(tx)
 
-// CompareAndSetPhaseLedgerToken replaces the phase ledger token only if it still is expected, and
-// reports whether it did.
-func (s *playbookRunStore) CompareAndSetPhaseLedgerToken(playbookRunID, expected, next string) (bool, error) {
-	result, err := s.store.execBuilder(s.store.db, sq.
-		Update("IR_Incident").
-		Set("PhaseLedgerToken", next).
-		Where(sq.Eq{"ID": playbookRunID, "PhaseLedgerToken": expected}))
-	if err != nil {
-		return false, errors.Wrapf(err, "failed to record the phases of run with id '%s'", playbookRunID)
+	var stored struct {
+		PhaseLedgerToken string
+		CurrentStatus    string
 	}
-	affected, err := result.RowsAffected()
-	if err != nil {
-		return false, errors.Wrapf(err, "failed to record the phases of run with id '%s'", playbookRunID)
+	err = tx.Get(&stored, "SELECT PhaseLedgerToken, CurrentStatus FROM IR_Incident WHERE ID = $1 FOR UPDATE", change.PlaybookRunID)
+	if err == sql.ErrNoRows {
+		return nil, errors.Wrapf(app.ErrNotFound, "playbook run with id '%s' does not exist", change.PlaybookRunID)
+	} else if err != nil {
+		return nil, errors.Wrapf(err, "failed to lock playbook run with id '%s'", change.PlaybookRunID)
 	}
-	return affected > 0, nil
+	if stored.PhaseLedgerToken != change.ExpectedToken {
+		return nil, app.ErrPlaybookRunChanged
+	}
+	// Finishing a run does not change the token.
+	if stored.CurrentStatus == app.StatusFinished {
+		return nil, app.ErrPlaybookRunNotActive
+	}
+
+	set := map[string]interface{}{"PhaseLedgerToken": change.NextToken}
+	if change.Override != nil {
+		set["PhaseOverrideChecklistID"] = change.Override.ChecklistID
+		set["PhaseOverrideSetBy"] = change.Override.SetBy
+		set["PhaseOverrideSetAt"] = change.Override.SetAt
+	}
+	// UpdateAt is left alone: concurrent task changes are unaffected by a phase change and must not
+	// be told the run changed.
+	if _, err = s.store.execBuilder(tx, sq.Update("IR_Incident").SetMap(set).Where(sq.Eq{"ID": change.PlaybookRunID})); err != nil {
+		return nil, errors.Wrapf(err, "failed to record the phases of run with id '%s'", change.PlaybookRunID)
+	}
+
+	created := make([]app.TimelineEvent, 0, len(change.Events))
+	if len(change.Events) > 0 {
+		insert := sq.Insert("IR_TimelineEvent").
+			Columns("ID", "IncidentID", "CreateAt", "DeleteAt", "EventAt", "EventType", "Summary", "Details", "PostID", "SubjectUserID", "CreatorUserID")
+		for _, event := range change.Events {
+			if event.EventType == "" {
+				return nil, errors.New("needs event type")
+			}
+			event.ID = model.NewId()
+			event.PlaybookRunID = change.PlaybookRunID
+			if event.CreateAt == 0 {
+				event.CreateAt = model.GetMillis()
+			}
+			insert = insert.Values(event.ID, event.PlaybookRunID, event.CreateAt, event.DeleteAt, event.EventAt, string(event.EventType), event.Summary, event.Details, event.PostID, event.SubjectUserID, event.CreatorUserID)
+			created = append(created, event)
+		}
+		if _, err = s.store.execBuilder(tx, insert); err != nil {
+			return nil, errors.Wrapf(err, "failed to insert the phase events of run with id '%s'", change.PlaybookRunID)
+		}
+	}
+
+	if err = tx.Commit(); err != nil {
+		return nil, errors.Wrap(err, "could not commit transaction")
+	}
+	return created, nil
 }
 
 // GetChecklistItemStateChangesForRuns returns the state changes of each of the given runs, oldest

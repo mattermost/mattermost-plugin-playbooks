@@ -37,27 +37,16 @@ func (s *PlaybookRunServiceImpl) customPhasesRun(playbookRunID string) (*Playboo
 	return run, phases, nil
 }
 
-// claimPhaseChange lets only one of several people changing the phases at the same moment go
-// through, so a double click or two people clicking cannot move the run twice.
-func (s *PlaybookRunServiceImpl) claimPhaseChange(run *PlaybookRun) error {
-	won, err := s.store.CompareAndSetPhaseLedgerToken(run.ID, run.PhaseLedgerToken, model.NewId())
-	if err != nil {
-		return errors.Wrap(err, "failed to claim the phase change")
-	}
-	if !won {
-		return ErrPlaybookRunChanged
-	}
-	return nil
-}
-
-func (s *PlaybookRunServiceImpl) createManualPhaseEvent(run *PlaybookRun, userID string, eventType timelineEventType, phase RunPhase, now int64) {
+func manualPhaseEvent(runID, userID string, eventType timelineEventType, phase RunPhase, now int64) TimelineEvent {
 	verb := map[timelineEventType]string{PhaseStarted: "started", PhaseDone: "done", PhaseReopened: "reopened"}[eventType]
 	details := PhaseEventDetails{ChecklistID: phase.ChecklistID, Title: phase.Title, Source: phaseSourceManual}
-	s.createPhaseEvent(run, eventType, now, now, userID, fmt.Sprintf("Phase **%s** %s", stripmd.Strip(phase.Title), verb), details)
+	return phaseTimelineEvent(runID, eventType, now, now, userID, fmt.Sprintf("Phase **%s** %s", stripmd.Strip(phase.Title), verb), details)
 }
 
 // MoveRunPhase moves a run with phases of its own to the next one, which it starts. The phase it
-// leaves is finished, unless closeCurrent is false and it is to stay open next to the new one.
+// leaves is finished, unless closeCurrent is false and it is to stay open next to the new one. The
+// events of the move are written together, and not at all when someone else changed the phases at
+// the same time (ErrPlaybookRunChanged), so a double click cannot move the run twice.
 func (s *PlaybookRunServiceImpl) MoveRunPhase(playbookRunID, userID string, closeCurrent bool) error {
 	run, phases, err := s.customPhasesRun(playbookRunID)
 	if err != nil {
@@ -75,18 +64,20 @@ func (s *PlaybookRunServiceImpl) MoveRunPhase(playbookRunID, userID string, clos
 	}
 	current, next := phases[currentIndex], phases[currentIndex+1]
 
-	if err := s.claimPhaseChange(run); err != nil {
-		return err
-	}
-
 	now := model.GetMillis()
+	var events []TimelineEvent
 	if closeCurrent && current.Status != PhaseStatusDone {
-		s.createManualPhaseEvent(run, userID, PhaseDone, current, now)
+		events = append(events, manualPhaseEvent(run.ID, userID, PhaseDone, current, now))
 	}
 	details := CurrentPhaseChangedDetails{FromChecklistID: current.ChecklistID, FromTitle: current.Title, ToChecklistID: next.ChecklistID, ToTitle: next.Title}
 	summary := fmt.Sprintf("Current phase moved from **%s** to **%s**", stripmd.Strip(current.Title), stripmd.Strip(next.Title))
-	s.createPhaseEvent(run, CurrentPhaseChanged, now, now, userID, summary, details)
-	s.createManualPhaseEvent(run, userID, PhaseStarted, next, now)
+	events = append(events,
+		phaseTimelineEvent(run.ID, CurrentPhaseChanged, now, now, userID, summary, details),
+		manualPhaseEvent(run.ID, userID, PhaseStarted, next, now),
+	)
+	if err := s.commitPhaseChange(run, nil, events); err != nil {
+		return err
+	}
 
 	s.sendPlaybookRunUpdatedWS(playbookRunID)
 	return nil
@@ -118,15 +109,13 @@ func (s *PlaybookRunServiceImpl) SetRunPhaseDone(playbookRunID, userID, phaseID 
 		return errors.Wrap(ErrPhaseTransition, "a phase that has not started cannot be reopened")
 	}
 
-	if err := s.claimPhaseChange(run); err != nil {
-		return err
-	}
-
 	eventType := PhaseReopened
 	if done {
 		eventType = PhaseDone
 	}
-	s.createManualPhaseEvent(run, userID, eventType, *target, model.GetMillis())
+	if err := s.commitPhaseChange(run, nil, []TimelineEvent{manualPhaseEvent(run.ID, userID, eventType, *target, model.GetMillis())}); err != nil {
+		return err
+	}
 
 	s.sendPlaybookRunUpdatedWS(playbookRunID)
 	return nil
