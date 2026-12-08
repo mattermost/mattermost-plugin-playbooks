@@ -45,6 +45,7 @@ import FinishRun from './finish_run';
 import Retrospective from './retrospective';
 import {RunHeader} from './header';
 import RightHandSidebar, {RHSContent} from './rhs';
+import ReportAssistant from './report_assistant';
 import RHSStatusUpdates from './rhs_status_updates';
 import RHSInfo from './rhs_info';
 import {Participants} from './rhs_participants';
@@ -337,6 +338,7 @@ const PlaybookRunDetails = () => {
             >
                 {rhsComponent}
             </RightHandSidebar>
+            <ReportAssistant playbookRun={playbookRun}/>
         </Container>
     );
 };

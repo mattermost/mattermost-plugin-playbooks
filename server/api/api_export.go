@@ -65,6 +65,10 @@ type ExportHandler struct {
 
 	// renderSem bounds concurrent renders.
 	renderSem chan struct{}
+
+	// agents is nil when the Agents plugin bridge isn't wired.
+	agents       AgentBridge
+	assistantSem chan struct{}
 }
 
 // Report formats, selected with the ?format= query parameter.
@@ -81,6 +85,7 @@ func NewExportHandler(
 	permissions *app.PermissionsService,
 	playbookRunService app.PlaybookRunService,
 	reportService *app.ReportService,
+	agents AgentBridge,
 ) *ExportHandler {
 	handler := &ExportHandler{
 		ErrorHandler:       &ErrorHandler{},
@@ -90,8 +95,11 @@ func NewExportHandler(
 		playbookRunService: playbookRunService,
 		reportService:      reportService,
 		renderSem:          make(chan struct{}, maxConcurrentReports),
+		agents:             agents,
+		assistantSem:       make(chan struct{}, assistantMaxConcurrent),
 	}
 	router.HandleFunc("/runs/{id:[A-Za-z0-9]+}/report", withContext(handler.exportRun)).Methods(http.MethodGet)
+	router.HandleFunc("/runs/{id:[A-Za-z0-9]+}/report/assistant", withContext(handler.askReportAssistant)).Methods(http.MethodPost)
 	router.HandleFunc("/reports/templates", withContext(handler.listTemplates)).Methods(http.MethodGet)
 	return handler
 }

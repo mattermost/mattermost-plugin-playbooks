@@ -922,6 +922,29 @@ export type ReportTemplate = {
 
 export const fetchReportTemplates = () => doGet<ReportTemplate[]>(`${apiUrl}/reports/templates`);
 
+export type ReportAssistantMessage = {
+    role: 'user' | 'assistant';
+    message: string;
+};
+
+// ReportAssistantSuggestion is a set of export options the server has already checked.
+export type ReportAssistantSuggestion = {
+    template: string;
+    sections: string[];
+    format: ReportFormat;
+    transcript_mode: TranscriptMode;
+};
+
+export type ReportAssistantReply = {
+    reply: string;
+    suggestion: ReportAssistantSuggestion | null;
+    agent: {id: string; display_name: string; username: string};
+};
+
+export const askReportAssistant = (runID: string, messages: ReportAssistantMessage[]) => (
+    doPost<ReportAssistantReply>(`${apiUrl}/runs/${runID}/report/assistant`, JSON.stringify({messages}))
+);
+
 export class ReportExportError extends Error {
     status: number;
     requestId: string | null;
@@ -955,6 +978,14 @@ const SECTION_KEY_TO_PARAM: Record<keyof ReportSections, string> = {
 };
 
 export const reportSectionParam = (key: keyof ReportSections) => SECTION_KEY_TO_PARAM[key];
+
+export const reportSectionsFromParams = (params: string[]): ReportSections => {
+    const sections: ReportSections = {};
+    (Object.keys(SECTION_KEY_TO_PARAM) as (keyof ReportSections)[]).forEach((key) => {
+        sections[key] = params.includes(SECTION_KEY_TO_PARAM[key]);
+    });
+    return sections;
+};
 
 const sectionsToQueryString = (sections: ReportSections): string => {
     const keys = Object.keys(sections) as (keyof ReportSections)[];
