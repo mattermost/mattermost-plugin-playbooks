@@ -1796,6 +1796,14 @@ func (h *PlaybookRunHandler) itemSetDueDate(c *Context, w http.ResponseWriter, r
 	ReturnJSON(w, map[string]any{}, http.StatusOK)
 }
 
+func wroteSlashCommandVariableError(h *PlaybookRunHandler, c *Context, w http.ResponseWriter, err error) bool {
+	if errors.Is(err, app.ErrSlashCommandVariable) {
+		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, err.Error(), err)
+		return true
+	}
+	return false
+}
+
 func (h *PlaybookRunHandler) itemSetCommand(c *Context, w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	id := vars["id"]
@@ -1820,6 +1828,9 @@ func (h *PlaybookRunHandler) itemSetCommand(c *Context, w http.ResponseWriter, r
 	}
 
 	if err := h.playbookRunService.SetCommandToChecklistItem(id, userID, checklistNum, itemNum, params.Command); err != nil {
+		if wroteSlashCommandVariableError(h, c, w, err) {
+			return
+		}
 		h.HandleError(w, c.logger, err)
 		return
 	}
@@ -1848,17 +1859,19 @@ func (h *PlaybookRunHandler) itemRun(c *Context, w http.ResponseWriter, r *http.
 		return
 	}
 
-	triggerID, err := h.playbookRunService.RunChecklistItemSlashCommand(playbookRunID, userID, checklistNum, itemNum)
+	result, err := h.playbookRunService.RunChecklistItemSlashCommand(playbookRunID, userID, checklistNum, itemNum)
 	if err != nil {
 		if errors.Is(err, app.ErrNoPermissions) {
 			h.HandleErrorWithCode(w, c.logger, http.StatusForbidden, "Not authorized", err)
+		} else if wroteSlashCommandVariableError(h, c, w, err) {
+			return
 		} else {
 			h.HandleError(w, c.logger, err)
 		}
 		return
 	}
 
-	ReturnJSON(w, map[string]any{"trigger_id": triggerID}, http.StatusOK)
+	ReturnJSON(w, map[string]any{"trigger_id": result.TriggerID, "command": result.Command}, http.StatusOK)
 }
 
 func (h *PlaybookRunHandler) itemDuplicate(c *Context, w http.ResponseWriter, r *http.Request) {
@@ -1911,6 +1924,9 @@ func (h *PlaybookRunHandler) addChecklist(c *Context, w http.ResponseWriter, r *
 	if err := h.playbookRunService.AddChecklist(id, userID, checklist); err != nil {
 		if errors.Is(err, app.ErrMalformedPlaybookRun) {
 			h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "invalid checklist", err)
+			return
+		}
+		if wroteSlashCommandVariableError(h, c, w, err) {
 			return
 		}
 		h.HandleError(w, c.logger, err)
@@ -1988,6 +2004,9 @@ func (h *PlaybookRunHandler) addChecklistItem(c *Context, w http.ResponseWriter,
 			h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "invalid checklist item", err)
 			return
 		}
+		if wroteSlashCommandVariableError(h, c, w, err) {
+			return
+		}
 		h.HandleError(w, c.logger, err)
 		return
 	}
@@ -2041,6 +2060,9 @@ func (h *PlaybookRunHandler) addChecklistItemDialog(c *Context, w http.ResponseW
 	if err := h.playbookRunService.AddChecklistItem(playbookRunID, userID, checklistNum, checklistItem); err != nil {
 		if errors.Is(err, app.ErrMalformedPlaybookRun) {
 			h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "invalid checklist item", err)
+			return
+		}
+		if wroteSlashCommandVariableError(h, c, w, err) {
 			return
 		}
 		h.HandleError(w, c.logger, err)
@@ -2247,6 +2269,9 @@ func (h *PlaybookRunHandler) itemEdit(c *Context, w http.ResponseWriter, r *http
 	}
 
 	if err := h.playbookRunService.EditChecklistItem(id, userID, checklistNum, itemNum, params.Title, params.Command, params.Description); err != nil {
+		if wroteSlashCommandVariableError(h, c, w, err) {
+			return
+		}
 		h.HandleError(w, c.logger, err)
 		return
 	}

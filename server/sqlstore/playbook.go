@@ -1540,6 +1540,50 @@ func (p *playbookStore) IncrementRunNumber(playbookID string) (int64, error) {
 	return runNumber, nil
 }
 
+func (p *playbookStore) GetChecklistsJSON(playbookID string) ([]byte, error) {
+	if playbookID == "" {
+		return nil, errors.New("playbookID cannot be empty")
+	}
+
+	var raw sql.NullString
+	err := p.store.db.Get(&raw, `SELECT ChecklistsJSON::text FROM IR_Playbook WHERE ID = $1 AND DeleteAt = 0`, playbookID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, errors.Wrapf(app.ErrNotFound, "playbook '%s' not found or archived", playbookID)
+		}
+		return nil, errors.Wrapf(err, "failed to get checklists for playbook '%s'", playbookID)
+	}
+	if !raw.Valid {
+		return nil, nil
+	}
+	return []byte(raw.String), nil
+}
+
+func (p *playbookStore) UpdateChecklistsIfUnchanged(playbookID string, oldChecklistsJSON, newChecklistsJSON []byte) (bool, error) {
+	if playbookID == "" {
+		return false, errors.New("playbookID cannot be empty")
+	}
+
+	if len(newChecklistsJSON) > maxJSONLength {
+		return false, errors.Wrapf(app.ErrChecklistJSONTooLong, "checklist json for playbook id '%s' is too long (max %d)", playbookID, maxJSONLength)
+	}
+
+	// ChecklistsJSON is a Postgres json column, which has no equality operator, so compare the text form.
+	// oldChecklistsJSON must be the exact bytes returned by GetChecklistsJSON.
+	result, err := p.store.db.Exec(
+		`UPDATE IR_Playbook SET ChecklistsJSON = $1, UpdateAt = $2 WHERE ID = $3 AND DeleteAt = 0 AND ChecklistsJSON::text = $4`,
+		string(newChecklistsJSON), model.GetMillis(), playbookID, string(oldChecklistsJSON),
+	)
+	if err != nil {
+		return false, errors.Wrapf(err, "failed to update checklists for playbook '%s'", playbookID)
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return false, errors.Wrapf(err, "failed to read rows affected for playbook '%s'", playbookID)
+	}
+	return n > 0, nil
+}
+
 func (p *playbookStore) UpdateChannelNameTemplateIfUnchanged(playbookID, oldTemplate, newTemplate string) (bool, error) {
 	if playbookID == "" {
 		return false, errors.New("playbookID cannot be empty")

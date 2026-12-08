@@ -78,7 +78,17 @@ runs:
         MM_SERVICESETTINGS_SITEURL: http://localhost:8065
         MM_ADMIN_USERNAME: sysadmin
         MM_ADMIN_PASSWORD: Sys@dmin-sample1
-      run: make upload-to-server
+      run: |
+        # dist and this job both derive the bundle version from git tags.
+        # When vX.Y.Z and vX.Y.Z-rcN point at the same commit, the build
+        # image and the runner pick different tags, so the recomputed name
+        # does not match the downloaded artifact. Install the artifact.
+        bundles=(dist/playbooks-*.tar.gz)
+        if [ "${#bundles[@]}" -ne 1 ] || [ ! -f "${bundles[0]}" ]; then
+          echo "expected exactly one plugin bundle in dist/, found: ${bundles[*]}"
+          exit 1
+        fi
+        make upload-to-server BUNDLE_NAME="$(basename "${bundles[0]}")"
       shell: bash
 
     - name: ci/run-cypress-tests

@@ -6,10 +6,13 @@ package app_test
 import (
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/golang/mock/gomock"
 	"github.com/mattermost/mattermost/server/public/model"
+	"github.com/sirupsen/logrus"
+	logrustest "github.com/sirupsen/logrus/hooks/test"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -198,6 +201,308 @@ func TestPlaybookService_UpdatePropertyField(t *testing.T) {
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "failed to bump playbook timestamp")
 		assert.Nil(t, result)
+	})
+}
+
+func TestPlaybookService_RenamePropertyField(t *testing.T) {
+	playbookID := "pb1"
+	raw := []byte(`[{"title":"Checklist","items":[{"title":"Echo","command":"/echo {Zone}"}]}]`)
+	renamed := app.PropertyField{PropertyField: model.PropertyField{ID: "field1", Name: "Severity", Type: model.PropertyFieldTypeText}}
+
+	newService := func(t *testing.T) (app.PlaybookService, *mock_app.MockPlaybookStore, *mock_app.MockPropertyService, *gomock.Controller) {
+		t.Helper()
+		ctrl := gomock.NewController(t)
+		mockStore := mock_app.NewMockPlaybookStore(ctrl)
+		mockPropertyService := mock_app.NewMockPropertyService(ctrl)
+		service := app.NewPlaybookService(
+			mockStore,
+			mock_bot.NewMockPoster(ctrl),
+			nil,
+			nil,
+			&metrics.Metrics{},
+			mockPropertyService,
+			mock_app.NewMockConditionService(ctrl),
+		)
+		return service, mockStore, mockPropertyService, ctrl
+	}
+
+	t.Run("same name does not read checklists", func(t *testing.T) {
+		service, mockStore, mockPropertyService, ctrl := newService(t)
+		defer ctrl.Finish()
+		same := renamed
+		mockPropertyService.EXPECT().UpdatePropertyField(playbookID, same).Return(&same, nil)
+		mockStore.EXPECT().BumpPlaybookUpdatedAt(playbookID).Return(nil)
+
+		got, rewritten, err := service.RenamePropertyField(playbookID, same.Name, same)
+		require.NoError(t, err)
+		assert.False(t, rewritten)
+		assert.Equal(t, "Severity", got.Name)
+	})
+
+	t.Run("rewrites checklist commands", func(t *testing.T) {
+		service, mockStore, mockPropertyService, ctrl := newService(t)
+		defer ctrl.Finish()
+		mockStore.EXPECT().GetChecklistsJSON(playbookID).Return(raw, nil)
+		mockStore.EXPECT().UpdateChecklistsIfUnchanged(playbookID, raw, gomock.Any()).DoAndReturn(
+			func(_ string, _, neu []byte) (bool, error) {
+				var lists []app.Checklist
+				require.NoError(t, json.Unmarshal(neu, &lists))
+				require.Equal(t, "/echo {Severity}", lists[0].Items[0].Command)
+				return true, nil
+			},
+		)
+		mockPropertyService.EXPECT().UpdatePropertyField(playbookID, renamed).Return(&renamed, nil)
+		mockStore.EXPECT().BumpPlaybookUpdatedAt(playbookID).Return(nil)
+
+		got, rewritten, err := service.RenamePropertyField(playbookID, "Zone", renamed)
+		require.NoError(t, err)
+		assert.True(t, rewritten)
+		assert.Equal(t, &renamed, got)
+	})
+
+	t.Run("lost compare-and-set still renames the field", func(t *testing.T) {
+		service, mockStore, mockPropertyService, ctrl := newService(t)
+		defer ctrl.Finish()
+		mockStore.EXPECT().GetChecklistsJSON(playbookID).Return(raw, nil).Times(3)
+		mockStore.EXPECT().UpdateChecklistsIfUnchanged(playbookID, raw, gomock.Any()).Return(false, nil).Times(3)
+		mockPropertyService.EXPECT().UpdatePropertyField(playbookID, renamed).Return(&renamed, nil)
+		mockStore.EXPECT().BumpPlaybookUpdatedAt(playbookID).Return(nil)
+
+		got, rewritten, err := service.RenamePropertyField(playbookID, "Zone", renamed)
+		require.NoError(t, err)
+		assert.False(t, rewritten)
+		assert.Equal(t, "Severity", got.Name)
+	})
+
+	t.Run("retries a lost compare-and-set", func(t *testing.T) {
+		service, mockStore, mockPropertyService, ctrl := newService(t)
+		defer ctrl.Finish()
+		gomock.InOrder(
+			mockStore.EXPECT().GetChecklistsJSON(playbookID).Return(raw, nil),
+			mockStore.EXPECT().UpdateChecklistsIfUnchanged(playbookID, raw, gomock.Any()).Return(false, nil),
+			mockStore.EXPECT().GetChecklistsJSON(playbookID).Return(raw, nil),
+			mockStore.EXPECT().UpdateChecklistsIfUnchanged(playbookID, raw, gomock.Any()).DoAndReturn(
+				func(_ string, _, neu []byte) (bool, error) {
+					var lists []app.Checklist
+					require.NoError(t, json.Unmarshal(neu, &lists))
+					require.Equal(t, "/echo {Severity}", lists[0].Items[0].Command)
+					return true, nil
+				},
+			),
+		)
+		mockPropertyService.EXPECT().UpdatePropertyField(playbookID, renamed).Return(&renamed, nil)
+		mockStore.EXPECT().BumpPlaybookUpdatedAt(playbookID).Return(nil)
+
+		got, rewritten, err := service.RenamePropertyField(playbookID, "Zone", renamed)
+		require.NoError(t, err)
+		assert.True(t, rewritten)
+		assert.Equal(t, "Severity", got.Name)
+	})
+
+	t.Run("failed rename reverts the checklist write", func(t *testing.T) {
+		service, mockStore, mockPropertyService, ctrl := newService(t)
+		defer ctrl.Finish()
+		updateErr := errors.New("property update failed")
+		var written []byte
+		gomock.InOrder(
+			mockStore.EXPECT().GetChecklistsJSON(playbookID).Return(raw, nil),
+			mockStore.EXPECT().UpdateChecklistsIfUnchanged(playbookID, raw, gomock.Any()).DoAndReturn(
+				func(_ string, _, neu []byte) (bool, error) {
+					written = append([]byte(nil), neu...)
+					return true, nil
+				},
+			),
+			mockPropertyService.EXPECT().UpdatePropertyField(playbookID, renamed).Return(nil, updateErr),
+			mockStore.EXPECT().UpdateChecklistsIfUnchanged(playbookID, gomock.Any(), raw).DoAndReturn(
+				func(_ string, old, restored []byte) (bool, error) {
+					assert.Equal(t, written, old)
+					assert.Equal(t, raw, restored)
+					return true, nil
+				},
+			),
+		)
+
+		got, rewritten, err := service.RenamePropertyField(playbookID, "Zone", renamed)
+		require.ErrorIs(t, err, updateErr)
+		assert.False(t, rewritten)
+		assert.Nil(t, got)
+	})
+
+	t.Run("lost revert returns the rename error", func(t *testing.T) {
+		service, mockStore, mockPropertyService, ctrl := newService(t)
+		defer ctrl.Finish()
+		updateErr := errors.New("property update failed")
+		gomock.InOrder(
+			mockStore.EXPECT().GetChecklistsJSON(playbookID).Return(raw, nil),
+			mockStore.EXPECT().UpdateChecklistsIfUnchanged(playbookID, raw, gomock.Any()).Return(true, nil),
+			mockPropertyService.EXPECT().UpdatePropertyField(playbookID, renamed).Return(nil, updateErr),
+			mockStore.EXPECT().UpdateChecklistsIfUnchanged(playbookID, gomock.Any(), raw).Return(false, nil),
+		)
+
+		oldHooks := logrus.StandardLogger().ReplaceHooks(make(logrus.LevelHooks))
+		hook := logrustest.NewGlobal()
+		t.Cleanup(func() {
+			logrus.StandardLogger().ReplaceHooks(oldHooks)
+		})
+
+		got, rewritten, err := service.RenamePropertyField(playbookID, "Zone", renamed)
+		require.ErrorIs(t, err, updateErr)
+		assert.False(t, rewritten)
+		assert.Nil(t, got)
+		require.NotNil(t, hook.LastEntry())
+		assert.Contains(t, hook.LastEntry().Message, "failed to revert checklist commands")
+	})
+
+	t.Run("no matching commands makes no checklist write", func(t *testing.T) {
+		service, mockStore, mockPropertyService, ctrl := newService(t)
+		defer ctrl.Finish()
+		plain := []byte(`[{"title":"Checklist","items":[{"title":"Echo","command":"/echo hi"}]}]`)
+		mockStore.EXPECT().GetChecklistsJSON(playbookID).Return(plain, nil)
+		mockPropertyService.EXPECT().UpdatePropertyField(playbookID, renamed).Return(&renamed, nil)
+		mockStore.EXPECT().BumpPlaybookUpdatedAt(playbookID).Return(nil)
+
+		_, rewritten, err := service.RenamePropertyField(playbookID, "Zone", renamed)
+		require.NoError(t, err)
+		assert.False(t, rewritten)
+	})
+
+	t.Run("rewrites a field name that JSON encoding escapes", func(t *testing.T) {
+		service, mockStore, mockPropertyService, ctrl := newService(t)
+		defer ctrl.Finish()
+		escaped, err := json.Marshal([]app.Checklist{{
+			Title: "Checklist",
+			Items: []app.ChecklistItem{{Title: "Echo", Command: "/echo {R&D}"}},
+		}})
+		require.NoError(t, err)
+		require.NotContains(t, string(escaped), "R&D")
+		require.Contains(t, string(escaped), `\u0026`)
+
+		research := renamed
+		research.Name = "Research"
+		mockStore.EXPECT().GetChecklistsJSON(playbookID).Return(escaped, nil)
+		mockStore.EXPECT().UpdateChecklistsIfUnchanged(playbookID, escaped, gomock.Any()).DoAndReturn(
+			func(_ string, _, neu []byte) (bool, error) {
+				var lists []app.Checklist
+				require.NoError(t, json.Unmarshal(neu, &lists))
+				require.Equal(t, "/echo {Research}", lists[0].Items[0].Command)
+				return true, nil
+			},
+		)
+		mockPropertyService.EXPECT().UpdatePropertyField(playbookID, research).Return(&research, nil)
+		mockStore.EXPECT().BumpPlaybookUpdatedAt(playbookID).Return(nil)
+
+		got, rewritten, err := service.RenamePropertyField(playbookID, "R&D", research)
+		require.NoError(t, err)
+		assert.True(t, rewritten)
+		assert.Equal(t, "Research", got.Name)
+	})
+
+	t.Run("rewrites a name that matches only under case folding", func(t *testing.T) {
+		service, mockStore, mockPropertyService, ctrl := newService(t)
+		defer ctrl.Finish()
+		folded, err := json.Marshal([]app.Checklist{{
+			Title: "Checklist",
+			Items: []app.ChecklistItem{{Title: "Echo", Command: "/echo {\u017Fize}"}},
+		}})
+		require.NoError(t, err)
+		require.NotContains(t, strings.ToLower(string(folded)), "size")
+
+		length := renamed
+		length.Name = "Length"
+		mockStore.EXPECT().GetChecklistsJSON(playbookID).Return(folded, nil)
+		mockStore.EXPECT().UpdateChecklistsIfUnchanged(playbookID, folded, gomock.Any()).DoAndReturn(
+			func(_ string, _, neu []byte) (bool, error) {
+				var lists []app.Checklist
+				require.NoError(t, json.Unmarshal(neu, &lists))
+				require.Equal(t, "/echo {Length}", lists[0].Items[0].Command)
+				return true, nil
+			},
+		)
+		mockPropertyService.EXPECT().UpdatePropertyField(playbookID, length).Return(&length, nil)
+		mockStore.EXPECT().BumpPlaybookUpdatedAt(playbookID).Return(nil)
+
+		_, rewritten, err := service.RenamePropertyField(playbookID, "Size", length)
+		require.NoError(t, err)
+		assert.True(t, rewritten)
+	})
+
+	t.Run("matches the old name ignoring case", func(t *testing.T) {
+		service, mockStore, mockPropertyService, ctrl := newService(t)
+		defer ctrl.Finish()
+		lower := []byte(`[{"title":"Checklist","items":[{"title":"Echo","command":"/echo {zone}"}]}]`)
+		mockStore.EXPECT().GetChecklistsJSON(playbookID).Return(lower, nil)
+		mockStore.EXPECT().UpdateChecklistsIfUnchanged(playbookID, lower, gomock.Any()).DoAndReturn(
+			func(_ string, _, neu []byte) (bool, error) {
+				var lists []app.Checklist
+				require.NoError(t, json.Unmarshal(neu, &lists))
+				require.Equal(t, "/echo {Severity}", lists[0].Items[0].Command)
+				return true, nil
+			},
+		)
+		mockPropertyService.EXPECT().UpdatePropertyField(playbookID, renamed).Return(&renamed, nil)
+		mockStore.EXPECT().BumpPlaybookUpdatedAt(playbookID).Return(nil)
+
+		_, rewritten, err := service.RenamePropertyField(playbookID, "Zone", renamed)
+		require.NoError(t, err)
+		assert.True(t, rewritten)
+	})
+
+	t.Run("unparseable checklist json does not block the rename", func(t *testing.T) {
+		service, mockStore, mockPropertyService, ctrl := newService(t)
+		defer ctrl.Finish()
+		broken := []byte(`{"not":"a checklist list" {Zone}}`)
+		mockStore.EXPECT().GetChecklistsJSON(playbookID).Return(broken, nil)
+		mockPropertyService.EXPECT().UpdatePropertyField(playbookID, renamed).Return(&renamed, nil)
+		mockStore.EXPECT().BumpPlaybookUpdatedAt(playbookID).Return(nil)
+
+		got, rewritten, err := service.RenamePropertyField(playbookID, "Zone", renamed)
+		require.NoError(t, err)
+		assert.False(t, rewritten)
+		assert.Equal(t, "Severity", got.Name)
+	})
+
+	t.Run("unparseable checklist json without the old name does not block the rename", func(t *testing.T) {
+		service, mockStore, mockPropertyService, ctrl := newService(t)
+		defer ctrl.Finish()
+		broken := []byte(`this is not json`)
+		mockStore.EXPECT().GetChecklistsJSON(playbookID).Return(broken, nil)
+		mockPropertyService.EXPECT().UpdatePropertyField(playbookID, renamed).Return(&renamed, nil)
+		mockStore.EXPECT().BumpPlaybookUpdatedAt(playbookID).Return(nil)
+
+		got, rewritten, err := service.RenamePropertyField(playbookID, "Zone", renamed)
+		require.NoError(t, err)
+		assert.False(t, rewritten)
+		assert.Equal(t, "Severity", got.Name)
+	})
+
+	t.Run("rewritten checklist json over the size limit skips the rewrite and still renames", func(t *testing.T) {
+		service, mockStore, mockPropertyService, ctrl := newService(t)
+		defer ctrl.Finish()
+		longName := strings.Repeat("n", app.MaxChecklistJSONLength)
+		tooLong := renamed
+		tooLong.Name = longName
+		mockStore.EXPECT().GetChecklistsJSON(playbookID).Return(raw, nil)
+		mockPropertyService.EXPECT().UpdatePropertyField(playbookID, tooLong).Return(&tooLong, nil)
+		mockStore.EXPECT().BumpPlaybookUpdatedAt(playbookID).Return(nil)
+
+		got, rewritten, err := service.RenamePropertyField(playbookID, "Zone", tooLong)
+		require.NoError(t, err)
+		assert.False(t, rewritten)
+		assert.Equal(t, longName, got.Name)
+	})
+
+	t.Run("store size limit still lets the rename proceed", func(t *testing.T) {
+		service, mockStore, mockPropertyService, ctrl := newService(t)
+		defer ctrl.Finish()
+		mockStore.EXPECT().GetChecklistsJSON(playbookID).Return(raw, nil)
+		mockStore.EXPECT().UpdateChecklistsIfUnchanged(playbookID, raw, gomock.Any()).Return(false, app.ErrChecklistJSONTooLong)
+		mockPropertyService.EXPECT().UpdatePropertyField(playbookID, renamed).Return(&renamed, nil)
+		mockStore.EXPECT().BumpPlaybookUpdatedAt(playbookID).Return(nil)
+
+		got, rewritten, err := service.RenamePropertyField(playbookID, "Zone", renamed)
+		require.NoError(t, err)
+		assert.False(t, rewritten)
+		assert.Equal(t, "Severity", got.Name)
 	})
 }
 

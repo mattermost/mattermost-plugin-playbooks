@@ -21,6 +21,7 @@ interface TitleProps {
     clickable: boolean;
     onDeleteEmpty?: () => void;
     onSaveAndAddNew?: () => void;
+    disabled?: boolean;
 }
 
 const ChecklistItemTitle = (props: TitleProps) => {
@@ -45,6 +46,9 @@ const ChecklistItemTitle = (props: TitleProps) => {
     };
 
     const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+        if (props.disabled) {
+            return;
+        }
         if (e.key === 'Escape' && props.value === '' && props.onDeleteEmpty) {
             e.preventDefault();
             props.onDeleteEmpty();
@@ -61,8 +65,11 @@ const ChecklistItemTitle = (props: TitleProps) => {
                 data-testid='checklist-item-textarea-title'
                 value={props.value}
                 placeholder={placeholder}
+                disabled={props.disabled}
                 onChange={(e) => {
-                    props.onEdit(e.target.value);
+                    if (!props.disabled) {
+                        props.onEdit(e.target.value);
+                    }
                 }}
                 autoFocus={true}
                 onFocus={(e) => {

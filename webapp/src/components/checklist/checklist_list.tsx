@@ -1,7 +1,13 @@
 // Copyright (c) 2020-present Mattermost, Inc. All Rights Reserved.
 // See LICENSE.txt for license information.
 
-import React, {useCallback, useState} from 'react';
+import React, {
+    useCallback,
+    useEffect,
+    useMemo,
+    useRef,
+    useState,
+} from 'react';
 import {useIntl} from 'react-intl';
 
 import styled from 'styled-components';
@@ -30,6 +36,8 @@ import {
     playbookRunUpdated,
 } from 'src/actions';
 import {Checklist, ChecklistItem} from 'src/types/playbook';
+import {subscribePropertyFieldRenames} from 'src/property_field_rename';
+import {replaceFieldInTemplate} from 'src/utils/template_utils';
 import {
     clientAddChecklist,
     clientDeleteChecklist,
@@ -39,7 +47,10 @@ import {
     updatePlaybookCondition,
 } from 'src/client';
 import {ButtonsFormat as ItemButtonsFormat} from 'src/components/checklist_item/checklist_item';
+import {useToaster} from 'src/components/backstage/toast_banner';
+import {ToastStyle} from 'src/components/backstage/toast';
 import {FullPlaybook, Loaded, useUpdatePlaybook} from 'src/graphql/hooks';
+import {errorText, isCommandNameRejection, restoreChecklistCommands} from 'src/components/checklist/checklist_save';
 import {usePlaybookAttributes, useProxyState} from 'src/hooks';
 import {useBulkActions} from 'src/hooks/bulk_actions';
 import {usePlaybookConditions} from 'src/hooks/conditions';
@@ -125,6 +136,11 @@ const ChecklistList = ({
     const [isDragging, setIsDragging] = useState(false);
     const [newlyCreatedConditionIds, setNewlyCreatedConditionIds] = useState<Set<string>>(new Set());
     const updatePlaybook = useUpdatePlaybook(inPlaybook?.id);
+    const {add: addToast} = useToaster();
+    const setPlaybookRef = useRef<((playbook: Loaded<FullPlaybook>) => void) | null>(null);
+    const serverPlaybookRef = useRef(inPlaybook);
+    serverPlaybookRef.current = inPlaybook;
+    const restoringCommands = useRef(false);
     const {conditions, createCondition} = usePlaybookConditions(inPlaybook?.id || '');
     const playbookPropertyFields = usePlaybookAttributes(inPlaybook?.id || '');
 
@@ -132,8 +148,11 @@ const ChecklistList = ({
     // condition field IDs are remapped from playbook-level to run-level IDs at run
     // creation, so playbook fields must not be substituted (IDs would not match).
     // In the playbook editor, use playbook-level fields directly.
-    const propertyFields = playbookRun ? (playbookRun.property_fields ?? []) : playbookPropertyFields;
-    const [playbook, setPlaybook] = useProxyState(inPlaybook, useCallback((updatedPlaybook) => {
+    const propertyFields = useMemo(
+        () => (playbookRun ? (playbookRun.property_fields ?? []) : playbookPropertyFields),
+        [playbookRun, playbookPropertyFields],
+    );
+    const [playbook, setPlaybook, setPlaybookLocal] = useProxyState(inPlaybook, useCallback((updatedPlaybook) => {
         const updatedChecklists = updatedPlaybook?.checklists.map((cl) => ({
             title: cl.title,
             items: cl.items.map(mapChecklistItemToInput),
@@ -156,8 +175,71 @@ const ChecklistList = ({
             }
         }
 
-        updatePlaybook(updates);
-    }, [updatePlaybook]), 0);
+        const previous = serverPlaybookRef.current;
+        Promise.resolve(updatePlaybook(updates)).then(() => {
+            restoringCommands.current = false;
+        }, (err: unknown) => {
+            const message = errorText(err);
+            addToast({
+                content: message || formatMessage({defaultMessage: 'The playbook could not be saved.'}),
+                toastStyle: ToastStyle.Failure,
+            });
+            if (restoringCommands.current || !updatedPlaybook || !isCommandNameRejection(message)) {
+                restoringCommands.current = false;
+                return;
+            }
+            const restored = restoreChecklistCommands(updatedPlaybook, previous);
+            if (restored === updatedPlaybook) {
+                return;
+            }
+            restoringCommands.current = true;
+            setPlaybookRef.current?.(restored);
+        });
+    }, [updatePlaybook, addToast, formatMessage]), 0);
+    setPlaybookRef.current = setPlaybook;
+    const setPlaybookLocalRef = useRef(setPlaybookLocal);
+    setPlaybookLocalRef.current = setPlaybookLocal;
+    const playbookRef = useRef(playbook);
+    playbookRef.current = playbook;
+
+    const playbookID = inPlaybook?.id;
+    useEffect(() => {
+        if (playbookRun || !playbookID) {
+            return undefined;
+        }
+        return subscribePropertyFieldRenames((result) => {
+            if (result.playbookId !== playbookID) {
+                return;
+            }
+            const current = playbookRef.current;
+            if (!current?.checklists) {
+                return;
+            }
+            let changed = false;
+            const checklists = current.checklists.map((checklist) => ({
+                ...checklist,
+                items: checklist.items.map((item) => {
+                    const command = replaceFieldInTemplate(item.command || '', result.oldName, result.newName);
+                    if (command === (item.command || '')) {
+                        return item;
+                    }
+                    changed = true;
+                    return {...item, command};
+                }),
+            }));
+            if (!changed) {
+                return;
+            }
+            const updated = {...current, checklists};
+            if (result.commandsRewritten) {
+                // The server stored the rewrite. Keep this tab's draft in step so a
+                // later save cannot write the old token back, without saving now.
+                setPlaybookLocalRef.current(updated);
+                return;
+            }
+            setPlaybookRef.current?.(updated);
+        });
+    }, [playbookRun, playbookID]);
     const checklists = playbookRun?.checklists || playbook?.checklists || [];
     const finished = (playbookRun !== undefined) && (playbookRun.current_status === PlaybookRunStatus.Finished);
     const archived = playbook != null && playbook.delete_at !== 0 && !playbookRun;

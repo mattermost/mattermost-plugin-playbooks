@@ -4,6 +4,7 @@
 package app
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -734,6 +735,120 @@ func (s *playbookService) IncrementRunNumber(playbookID string) (int64, error) {
 
 func (s *playbookService) UpdateChannelNameTemplateIfUnchanged(playbookID, oldTemplate, newTemplate string) (bool, error) {
 	return s.store.UpdateChannelNameTemplateIfUnchanged(playbookID, oldTemplate, newTemplate)
+}
+
+func (s *playbookService) GetChecklistsJSON(playbookID string) ([]byte, error) {
+	return s.store.GetChecklistsJSON(playbookID)
+}
+
+func (s *playbookService) UpdateChecklistsIfUnchanged(playbookID string, oldChecklistsJSON, newChecklistsJSON []byte) (bool, error) {
+	return s.store.UpdateChecklistsIfUnchanged(playbookID, oldChecklistsJSON, newChecklistsJSON)
+}
+
+const checklistRewriteAttempts = 3
+
+// RenamePropertyField updates a property field and, when its name changes, rewrites checklist slash commands.
+// The bool reports whether the rewrite was stored.
+func (s *playbookService) RenamePropertyField(playbookID, oldName string, propertyField PropertyField) (*PropertyField, bool, error) {
+	rewritten := false
+	var oldJSON, newJSON []byte
+	if oldName != propertyField.Name {
+		var err error
+		rewritten, oldJSON, newJSON, err = s.compareAndSetChecklistCommands(playbookID, oldName, propertyField.Name)
+		if err != nil {
+			return nil, false, err
+		}
+	}
+
+	updatedField, err := s.UpdatePropertyField(playbookID, propertyField)
+	if err != nil {
+		if rewritten {
+			reverted, revertErr := s.store.UpdateChecklistsIfUnchanged(playbookID, newJSON, oldJSON)
+			if revertErr != nil || !reverted {
+				logrus.WithError(revertErr).WithFields(logrus.Fields{
+					"playbook_id": playbookID,
+					"reverted":    reverted,
+				}).Warn("failed to revert checklist commands after failed field rename")
+			}
+		}
+		return nil, false, err
+	}
+	return updatedField, rewritten, nil
+}
+
+// compareAndSetChecklistCommands rewrites {oldName} and stores it if the checklist JSON is unchanged.
+// A lost compare-and-set is retried. The rename still proceeds when every attempt loses.
+func (s *playbookService) compareAndSetChecklistCommands(playbookID, oldName, newName string) (bool, []byte, []byte, error) {
+	fields := logrus.Fields{
+		"playbook_id": playbookID,
+		"old_name":    oldName,
+		"new_name":    newName,
+	}
+	for attempt := 1; attempt <= checklistRewriteAttempts; attempt++ {
+		raw, err := s.store.GetChecklistsJSON(playbookID)
+		if err != nil {
+			return false, nil, nil, err
+		}
+		encoded, ok, err := rewrittenChecklistsJSON(playbookID, raw, oldName, newName)
+		if err != nil {
+			return false, nil, nil, err
+		}
+		if !ok {
+			return false, nil, nil, nil
+		}
+		updated, updateErr := s.store.UpdateChecklistsIfUnchanged(playbookID, raw, encoded)
+		if errors.Is(updateErr, ErrChecklistJSONTooLong) {
+			logrus.WithError(updateErr).WithFields(fields).Warn("checklist command rewrite exceeds the json size limit; skipping")
+			return false, nil, nil, nil
+		}
+		if updateErr != nil {
+			return false, nil, nil, updateErr
+		}
+		if updated {
+			return true, raw, encoded, nil
+		}
+		if attempt == checklistRewriteAttempts {
+			logrus.WithFields(fields).Warn("checklist command rewrite lost compare-and-set; skipping")
+		}
+	}
+	return false, nil, nil, nil
+}
+
+// rewrittenChecklistsJSON returns checklist JSON with {oldName} rewritten to {newName}.
+// ok is false when there is nothing to write: the name is absent, the JSON cannot be parsed,
+// or the rewritten document would exceed the stored size limit. Those cases leave the commands
+// unchanged so the field rename can still proceed.
+func rewrittenChecklistsJSON(playbookID string, raw []byte, oldName, newName string) ([]byte, bool, error) {
+	if len(raw) == 0 || string(raw) == "null" || oldName == "" {
+		return nil, false, nil
+	}
+	// Always decode. A search of the raw text misses names JSON escaped (&, <, >)
+	// and names that match only under Unicode case folding.
+	var checklists []Checklist
+	if err := json.Unmarshal(raw, &checklists); err != nil {
+		logrus.WithError(err).WithFields(logrus.Fields{
+			"playbook_id": playbookID,
+			"old_name":    oldName,
+		}).Warn("checklist json could not be parsed; skipping slash command rewrite")
+		return nil, false, nil
+	}
+	if !rewriteChecklistCommands(checklists, oldName, newName) {
+		return nil, false, nil
+	}
+	encoded, err := json.Marshal(checklists)
+	if err != nil {
+		return nil, false, errors.Wrap(err, "failed to marshal playbook checklists")
+	}
+	if len(encoded) > MaxChecklistJSONLength {
+		logrus.WithFields(logrus.Fields{
+			"playbook_id": playbookID,
+			"old_name":    oldName,
+			"new_name":    newName,
+			"json_bytes":  len(encoded),
+		}).Warn("rewritten checklist json exceeds the size limit; skipping slash command rewrite")
+		return nil, false, nil
+	}
+	return encoded, true, nil
 }
 
 func (s *playbookService) UpdateChannelNameTemplate(playbookID, template, userID string) error {

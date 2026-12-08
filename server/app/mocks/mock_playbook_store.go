@@ -483,3 +483,33 @@ func (mr *MockPlaybookStoreMockRecorder) UpdateRunNumberPrefix(arg0, arg1 interf
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateRunNumberPrefix", reflect.TypeOf((*MockPlaybookStore)(nil).UpdateRunNumberPrefix), arg0, arg1)
 }
+
+// GetChecklistsJSON mocks base method.
+func (m *MockPlaybookStore) GetChecklistsJSON(arg0 string) ([]byte, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetChecklistsJSON", arg0)
+	ret0, _ := ret[0].([]byte)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetChecklistsJSON indicates an expected call of GetChecklistsJSON.
+func (mr *MockPlaybookStoreMockRecorder) GetChecklistsJSON(arg0 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetChecklistsJSON", reflect.TypeOf((*MockPlaybookStore)(nil).GetChecklistsJSON), arg0)
+}
+
+// UpdateChecklistsIfUnchanged mocks base method.
+func (m *MockPlaybookStore) UpdateChecklistsIfUnchanged(arg0 string, arg1, arg2 []byte) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateChecklistsIfUnchanged", arg0, arg1, arg2)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// UpdateChecklistsIfUnchanged indicates an expected call of UpdateChecklistsIfUnchanged.
+func (mr *MockPlaybookStoreMockRecorder) UpdateChecklistsIfUnchanged(arg0, arg1, arg2 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateChecklistsIfUnchanged", reflect.TypeOf((*MockPlaybookStore)(nil).UpdateChecklistsIfUnchanged), arg0, arg1, arg2)
+}

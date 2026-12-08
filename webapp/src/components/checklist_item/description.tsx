@@ -21,6 +21,7 @@ interface DescriptionProps {
     onSave?: () => void;
     onSaveAndAddNew?: () => void;
     title: string;
+    disabled?: boolean;
 }
 
 const ChecklistItemDescription = (props: DescriptionProps) => {
@@ -29,6 +30,9 @@ const ChecklistItemDescription = (props: DescriptionProps) => {
     const id = useUniqueId('editabletext-markdown-textbox');
 
     const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+        if (props.disabled) {
+            return;
+        }
         if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
             e.preventDefault();
 
@@ -49,6 +53,7 @@ const ChecklistItemDescription = (props: DescriptionProps) => {
                     id={id}
                     value={props.value}
                     placeholder={placeholder}
+                    disabled={props.disabled}
                     setValue={props.onEdit}
                     autoFocus={props.value !== ''}
                     hideHelpBar={true}

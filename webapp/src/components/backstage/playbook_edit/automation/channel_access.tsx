@@ -23,6 +23,7 @@ import ChannelSelector from 'src/components/backstage/channel_selector';
 import ClearIndicator from 'src/components/backstage/playbook_edit/automation/clear_indicator';
 import MenuList from 'src/components/backstage/playbook_edit/automation/menu_list';
 import {TemplateInput} from 'src/components/backstage/playbook_edit/automation/template_input';
+import {InsertVariableButton} from 'src/components/backstage/playbook_edit/automation/template_variable_picker';
 import {getCurrentUserRunDateTimezone} from 'src/utils/template_utils';
 import {BaseInput} from 'src/components/assets/inputs';
 import CheckboxInput from 'src/components/backstage/runs_list/checkbox_input';
@@ -329,31 +330,6 @@ const LabelRow = styled.div`
     display: flex;
     align-items: center;
     justify-content: space-between;
-`;
-
-const InsertVariableButton = styled.button`
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 2px;
-    border: none;
-    border-radius: 4px;
-    background: transparent;
-    color: rgba(var(--center-channel-color-rgb), 0.56);
-    cursor: pointer;
-
-    &:hover {
-        background: rgba(var(--center-channel-color-rgb), 0.08);
-        color: var(--button-bg);
-    }
-
-    &:focus {
-        outline: none;
-    }
-
-    &.a11y--focused {
-        box-shadow: 0 0 0 2px var(--button-bg);
-    }
 `;
 
 const TemplateLockedCheckbox = styled(CheckboxInput)`

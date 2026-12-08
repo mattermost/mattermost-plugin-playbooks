@@ -333,6 +333,19 @@ func (r *PlaybookRootResolver) UpdatePlaybook(ctx context.Context, args struct {
 	// Not optimal graphql. Stopgap measure. Should be updated separately.
 	if args.Updates.Checklists != nil {
 		app.CleanUpChecklists(*args.Updates.Checklists)
+		fields, fieldsErr := c.propertyService.GetPropertyFields(args.ID)
+		if fieldsErr != nil {
+			return "", fieldsErr
+		}
+		existingCommands := app.ChecklistCommandSet(currentPlaybook.Checklists)
+		knownNames := app.SlashCommandKnownNames(fields)
+		for _, checklist := range *args.Updates.Checklists {
+			for _, item := range checklist.Items {
+				if err := app.ValidateChecklistItemCommand(item.Command, existingCommands, knownNames); err != nil {
+					return "", newGraphQLError(err)
+				}
+			}
+		}
 		if err := validateUpdateTaskActions(*args.Updates.Checklists); err != nil {
 			return "", errors.Wrapf(err, "failed to validate task actions in graphql json for playbook id: '%s'", args.ID)
 		}

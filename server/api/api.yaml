@@ -1247,7 +1247,7 @@ paths:
           $ref: "#/components/responses/500"
 
   /plugins/playbooks/api/v0/runs/{id}/checklists/{checklist}/item/{item}/run:
-    put:
+    post:
       summary: Run an item's slash command
       operationId: itemRun
       security:
@@ -1287,9 +1287,17 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/TriggerIdReturn"
+                $ref: "#/components/schemas/RunItemCommandReturn"
         400:
-          $ref: "#/components/responses/400"
+          description: The command's variables could not be substituted. The command was not run.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                    description: Why the variable was rejected. The message names the variable and the rule, never the value.
         500:
           $ref: "#/components/responses/500"
 
@@ -1830,7 +1838,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/PropertyField"
+                $ref: "#/components/schemas/PropertyFieldResponse"
         400:
           $ref: "#/components/responses/400"
         403:
@@ -2675,6 +2683,20 @@ components:
           type: string
           description: The trigger_id returned by the slash command.
           example: ceenjwsg6tgdzjpofxqemy1aio
+    RunItemCommandReturn:
+      type: object
+      required:
+        - trigger_id
+        - command
+      properties:
+        trigger_id:
+          type: string
+          description: The trigger_id returned by the slash command.
+          example: ceenjwsg6tgdzjpofxqemy1aio
+        command:
+          type: string
+          description: The slash command that was executed, after variable substitution. Equals the stored command when it had no variables.
+          example: /echo INC-00001 prod
     Playbook:
       type: object
       properties:
@@ -3083,6 +3105,18 @@ components:
               - id: "opt1"
                 name: "High"
                 color: "#ff0000"
+    PropertyFieldResponse:
+      description: A property field update. commands_rewritten reports whether the rename stored a rewrite of the previous name in checklist slash commands.
+      allOf:
+        - $ref: "#/components/schemas/PropertyField"
+        - type: object
+          required:
+            - commands_rewritten
+          properties:
+            commands_rewritten:
+              type: boolean
+              description: True when a rename stored the slash-command rewrite. False when the name was unchanged, no command matched, the compare-and-set did not land, or the checklist JSON could not be rewritten.
+              example: true
     PropertyValue:
       type: object
       properties:

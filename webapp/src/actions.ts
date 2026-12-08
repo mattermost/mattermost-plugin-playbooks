@@ -22,6 +22,7 @@ import {
     updatePlaybookPropertyField,
 } from 'src/client';
 import {Condition} from 'src/types/conditions';
+import {publishPropertyFieldRename} from 'src/property_field_rename';
 import {PropertyField, PropertyFieldInput} from 'src/types/properties';
 import {canIPostUpdateForRun, getPropertyFields, selectToggleRHS} from 'src/selectors';
 import {BackstageRHSSection, BackstageRHSViewMode} from 'src/types/backstage_rhs';
@@ -504,11 +505,21 @@ export const updatePlaybookPropertyFieldAction = (playbookId: string, fieldId: s
     try {
         const result = await updatePlaybookPropertyField(playbookId, fieldId, propertyField);
         if (result) {
+            const {commands_rewritten: commandsRewritten, ...updatedField} = result;
             dispatch({
                 type: UPDATED_PLAYBOOK_PROPERTY_FIELD,
                 playbookId,
-                propertyField: result,
+                propertyField: updatedField,
             });
+            if (originalField.name !== updatedField.name) {
+                publishPropertyFieldRename({
+                    playbookId,
+                    fieldId,
+                    oldName: originalField.name,
+                    newName: updatedField.name,
+                    commandsRewritten,
+                });
+            }
         }
     } catch (error) {
         dispatch({
