@@ -19,6 +19,7 @@ type Checklist struct {
 }
 
 type ChecklistItem struct {
+	Id                      string            `json:"id"`
 	Title                   string            `json:"title"`
 	Description             string            `json:"description"`
 	State                   string            `json:"state"`
@@ -39,6 +40,7 @@ type ChecklistItem struct {
 }
 
 type ChecklistItemUpdates struct {
+	Id                      *string                  `json:"id"`
 	Title                   string                   `json:"title"`
 	Description             string                   `json:"description"`
 	State                   string                   `json:"state"`
