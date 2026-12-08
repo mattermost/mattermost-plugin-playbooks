@@ -16,6 +16,7 @@ import (
 	"github.com/mattermost/mattermost-plugin-agents/public/mcphelper"
 	"github.com/mattermost/mattermost-plugin-playbooks/internal/playbooksmcp/tools"
 	"github.com/mattermost/mattermost-plugin-playbooks/server/api"
+	"github.com/pkg/errors"
 	"github.com/sirupsen/logrus"
 )
 
@@ -238,19 +239,12 @@ func (p *Plugin) getMCPServer() *mcphelper.Server {
 	return p.mcpServer
 }
 
-func (p *Plugin) clearMCPServer() {
-	p.mcpMu.Lock()
-	server := p.mcpServer
-	p.mcpServer = nil
-	p.mcpExposeExternal = false
-	p.mcpMu.Unlock()
-
-	if server == nil {
-		return
+func (p *Plugin) startMCPServer() error {
+	if err := p.ensureMCPServer(); err != nil {
+		return errors.Wrap(err, "failed to initialize MCP server")
 	}
-	if err := server.Unregister(); err != nil {
-		logrus.WithError(err).Warn("failed to unregister Playbooks MCP server with Agents")
-	}
+	p.registerMCPServerBestEffort()
+	return nil
 }
 
 func (p *Plugin) registerMCPServerBestEffort() {
@@ -273,27 +267,13 @@ func (p *Plugin) unregisterMCPServerBestEffort() {
 	}
 }
 
-func (p *Plugin) isMCPEnabled() bool {
-	if p.config == nil {
-		return p.getMCPServer() != nil
-	}
-	return p.config.IsExperimentalFeaturesEnabled()
-}
-
 func (p *Plugin) serveMCPIfMatch(w http.ResponseWriter, r *http.Request) bool {
 	if r.URL.Path != playbooksMCPEndpoint && !strings.HasPrefix(r.URL.Path, playbooksMCPEndpoint+"/") {
 		return false
 	}
 
 	handler := api.LogRequest(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !p.isMCPEnabled() {
-			http.NotFound(w, r)
-			return
-		}
-
-		p.mcpMu.RLock()
-		srv := p.mcpServer
-		p.mcpMu.RUnlock()
+		srv := p.getMCPServer()
 		if srv == nil {
 			http.Error(w, "MCP server unavailable", http.StatusServiceUnavailable)
 			return
