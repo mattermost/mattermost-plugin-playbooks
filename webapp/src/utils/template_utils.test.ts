@@ -7,16 +7,21 @@ import {
     SYSTEM_TOKENS,
     buildTemplatePreview,
     extractTemplateFieldNames,
+    formatRunDate,
     formatSequentialID,
+    referencesFieldOverridableToken,
     resolveTemplatePreview,
+    runDateTimezone,
+    shadowedSystemTokens,
 } from './template_utils';
 
 describe('template_utils', () => {
     describe('SYSTEM_TOKENS', () => {
-        it('should contain SEQ, OWNER, and CREATOR', () => {
+        it('should contain SEQ, OWNER, CREATOR, and RUN_DATE', () => {
             expect(SYSTEM_TOKENS.has('SEQ')).toBe(true);
             expect(SYSTEM_TOKENS.has('OWNER')).toBe(true);
             expect(SYSTEM_TOKENS.has('CREATOR')).toBe(true);
+            expect(SYSTEM_TOKENS.has('RUN_DATE')).toBe(true);
         });
 
         it('should not contain unknown tokens', () => {
@@ -59,6 +64,37 @@ describe('template_utils', () => {
         });
     });
 
+    describe('referencesFieldOverridableToken', () => {
+        it('detects RUN_DATE case-insensitively and ignoring whitespace', () => {
+            expect(referencesFieldOverridableToken('{SEQ} - {RUN_DATE}')).toBe(true);
+            expect(referencesFieldOverridableToken('x { run_date }')).toBe(true);
+        });
+
+        it('ignores plain text, attribute tokens and tokens attributes cannot override', () => {
+            expect(referencesFieldOverridableToken('')).toBe(false);
+            expect(referencesFieldOverridableToken('Run-001')).toBe(false);
+            expect(referencesFieldOverridableToken('{Severity} {Date}')).toBe(false);
+            expect(referencesFieldOverridableToken('{SEQ} {OWNER} {CREATOR}')).toBe(false);
+        });
+    });
+
+    describe('runDateTimezone', () => {
+        const tz = {automaticTimezone: 'Asia/Tokyo', manualTimezone: 'America/Los_Angeles'};
+
+        it('uses the automatic timezone unless useAutomaticTimezone is exactly "false", like the server', () => {
+            expect(runDateTimezone({...tz})).toBe('Asia/Tokyo');
+            expect(runDateTimezone({...tz, useAutomaticTimezone: ''})).toBe('Asia/Tokyo');
+            expect(runDateTimezone({...tz, useAutomaticTimezone: 'true'})).toBe('Asia/Tokyo');
+            expect(runDateTimezone({...tz, useAutomaticTimezone: 'false'})).toBe('America/Los_Angeles');
+            expect(runDateTimezone({...tz, useAutomaticTimezone: false})).toBe('America/Los_Angeles');
+        });
+
+        it('returns an empty timezone (UTC for formatRunDate) when none is set', () => {
+            expect(runDateTimezone(undefined)).toBe('');
+            expect(runDateTimezone({useAutomaticTimezone: 'false'})).toBe('');
+        });
+    });
+
     describe('extractTemplateFieldNames', () => {
         it('should return empty array for empty string', () => {
             expect(extractTemplateFieldNames('')).toEqual([]);
@@ -98,8 +134,40 @@ describe('template_utils', () => {
         });
 
         it('should handle template with only system tokens', () => {
-            const result = extractTemplateFieldNames('{SEQ}-{OWNER}-{CREATOR}');
+            const result = extractTemplateFieldNames('{SEQ}-{OWNER}-{CREATOR}-{RUN_DATE}');
             expect(result).toEqual([]);
+        });
+
+        it('should include a system token that an existing field shadows', () => {
+            expect(extractTemplateFieldNames('{SEQ} - {run_date}', ['Run_Date', 'Zone'])).toEqual(['run_date']);
+            expect(extractTemplateFieldNames('{SEQ} - {RUN_DATE}', ['Zone'])).toEqual([]);
+        });
+
+        it('should exclude tokens attributes cannot override even when an attribute has the same name', () => {
+            expect(extractTemplateFieldNames('{SEQ} - {OWNER} - {creator}', ['Seq', 'Owner', 'Creator'])).toEqual([]);
+        });
+    });
+
+    describe('formatRunDate', () => {
+        // 2026-12-03 05:30 UTC is still 2026-12-02 in America/Los_Angeles.
+        const createAt = Date.UTC(2026, 11, 3, 5, 30);
+
+        it('formats as YYYY-MM-DD in the given timezone', () => {
+            expect(formatRunDate(createAt, 'America/Los_Angeles')).toBe('2026-12-02');
+            expect(formatRunDate(createAt, 'Asia/Tokyo')).toBe('2026-12-03');
+        });
+
+        it('falls back to UTC for an empty or unknown timezone, like the server', () => {
+            expect(formatRunDate(createAt)).toBe('2026-12-03');
+            expect(formatRunDate(createAt, '')).toBe('2026-12-03');
+            expect(formatRunDate(createAt, 'Not/AZone')).toBe('2026-12-03');
+        });
+    });
+
+    describe('shadowedSystemTokens', () => {
+        it('returns system token names that fields reuse, case-insensitively', () => {
+            expect(shadowedSystemTokens(['Run_Date', 'Zone', ' owner ', 'Seq'])).toEqual(['RUN_DATE']);
+            expect(shadowedSystemTokens(['Zone'])).toEqual([]);
         });
     });
 
@@ -132,6 +200,17 @@ describe('template_utils', () => {
 
         it('should resolve CREATOR to default placeholder', () => {
             expect(resolveTemplatePreview('{CREATOR}', fields, {})).toBe("Creator's name");
+        });
+
+        it('should resolve SEQ, OWNER and CREATOR over attributes with the same name', () => {
+            const legacy = [
+                {id: 'f-owner', name: 'Owner', type: 'text', attrs: {}},
+                {id: 'f-seq', name: 'Seq', type: 'text', attrs: {}},
+                {id: 'f-creator', name: 'creator', type: 'text', attrs: {}},
+            ] as unknown as PropertyField[];
+            const values = {'f-owner': 'legacy owner', 'f-seq': 'legacy seq', 'f-creator': 'legacy creator'};
+            expect(resolveTemplatePreview('{SEQ} - {OWNER} - {CREATOR}', legacy, values, {SEQ: 'INC-00042', OWNER: 'Alice', CREATOR: 'Bob'}))
+                .toBe('INC-00042 - Alice - Bob');
         });
 
         it('should use provided systemTokens overrides', () => {
@@ -265,6 +344,41 @@ describe('template_utils', () => {
             const userMap = {'user-1': 'Alice'};
             const result = buildTemplatePreview('{SEQ}-{Project}-{OWNER}', fields, {'field-1': 'Acme'}, {prefix: 'RUN', userMap, ownerUserId: 'user-1', nextRunNumber: 7});
             expect(result).toBe('RUN-00007-Acme-Alice');
+        });
+
+        describe('RUN_DATE', () => {
+            beforeEach(() => {
+                jest.useFakeTimers();
+                jest.setSystemTime(Date.UTC(2026, 11, 3, 5, 30));
+            });
+            afterEach(() => {
+                jest.useRealTimers();
+            });
+
+            it("should resolve to today's date in the creator timezone", () => {
+                const result = buildTemplatePreview('{SEQ} - {RUN_DATE}', fields, {}, {prefix: 'INC', nextRunNumber: 42, creatorTimezone: 'America/Los_Angeles'});
+                expect(result).toBe('INC-00042 - 2026-12-02');
+            });
+
+            it('should resolve in UTC when no creator timezone is given', () => {
+                expect(buildTemplatePreview('{run_date}', fields, {})).toBe('2026-12-03');
+            });
+
+            it('should use an attribute with the same name instead of the date', () => {
+                const shadowing = [
+                    ...fields,
+                    {id: 'field-rd', name: 'Run_Date', type: 'text', group_id: 'g1', attrs: {visibility: 'always', sort_order: 1}},
+                ] as PropertyField[];
+                expect(buildTemplatePreview('{RUN_DATE}', shadowing, {'field-rd': 'Sprint 12'})).toBe('Sprint 12');
+                expect(buildTemplatePreview('{RUN_DATE}', shadowing, {})).toBe('{RUN_DATE}');
+            });
+
+            it('should match an attribute name with surrounding whitespace', () => {
+                const padded = [
+                    {id: 'field-rd', name: ' Run_Date ', type: 'text', group_id: 'g1', attrs: {visibility: 'always', sort_order: 1}},
+                ] as PropertyField[];
+                expect(buildTemplatePreview('{RUN_DATE}', padded, {'field-rd': 'Sprint 12'})).toBe('Sprint 12');
+            });
         });
     });
 });

@@ -12,13 +12,20 @@ import styled from 'styled-components';
 import {useIntl} from 'react-intl';
 
 import {SelectorWrapper} from 'src/components/backstage/playbook_edit/automation/styles';
-import {SYSTEM_TOKENS, buildTemplatePreview, extractTemplateFieldNames} from 'src/utils/template_utils';
+import {
+    SYSTEM_TOKENS,
+    buildTemplatePreview,
+    extractTemplateFieldNames,
+    shadowedSystemTokens,
+} from 'src/utils/template_utils';
 import {BaseInput} from 'src/components/assets/inputs';
+import {PropertyField} from 'src/types/properties';
 
 const TOKEN_DESCRIPTIONS: Record<string, {id: string; defaultMessage: string}> = {
     SEQ: {id: 'template_token.seq', defaultMessage: 'Sequential ID'},
     OWNER: {id: 'template_token.owner', defaultMessage: 'Run owner'},
     CREATOR: {id: 'template_token.creator', defaultMessage: 'Run creator'},
+    RUN_DATE: {id: 'template_token.run_date', defaultMessage: 'Run start date (YYYY-MM-DD)'},
 };
 
 type TokenOption = {
@@ -40,11 +47,12 @@ interface Props {
     fieldNames: string[];
     maxLength?: number;
     prefix?: string;
+    previewTimezone?: string;
     testId?: string;
     openInsertToggle?: number;
 }
 
-export const TemplateInput = ({enabled, placeholderText, input, onChange, onBlur, fieldNames, maxLength, prefix, testId, openInsertToggle}: Props) => {
+export const TemplateInput = ({enabled, placeholderText, input, onChange, onBlur, fieldNames, maxLength, prefix, previewTimezone, testId, openInsertToggle}: Props) => {
     const {formatMessage} = useIntl();
     const inputRef = useRef<HTMLInputElement>(null);
     const containerRef = useRef<HTMLDivElement>(null);
@@ -56,19 +64,28 @@ export const TemplateInput = ({enabled, placeholderText, input, onChange, onBlur
     // isInsert=true when opened via the insert button (no `{` was typed).
     const [trigger, setTrigger] = useState<TriggerState>(null);
 
-    const systemTokenOptions = useMemo<TokenOption[]>(() =>
-        [...SYSTEM_TOKENS].map((token) => ({
+    // Each name is offered once, as whatever it resolves to: an attribute that overrides a token
+    // replaces the token's option, and an attribute named like any other token is hidden by it.
+    const overriddenTokens = useMemo(() => new Set(shadowedSystemTokens(fieldNames)), [fieldNames]);
+
+    const systemTokenOptions = useMemo<TokenOption[]>(() => [...SYSTEM_TOKENS]
+        .filter((token) => !overriddenTokens.has(token))
+        .map((token) => ({
             value: token,
             description: TOKEN_DESCRIPTIONS[token] ? formatMessage(TOKEN_DESCRIPTIONS[token]) : '',
             isSystem: true,
-        })),
-    [formatMessage]);
+        })), [overriddenTokens, formatMessage]);
 
-    const fieldOptions = useMemo<TokenOption[]>(() => fieldNames.map((name) => ({
-        value: name,
-        description: '',
-        isSystem: false,
-    })), [fieldNames]);
+    const fieldOptions = useMemo<TokenOption[]>(() => fieldNames
+        .filter((name) => {
+            const upper = name.trim().toUpperCase();
+            return !SYSTEM_TOKENS.has(upper) || overriddenTokens.has(upper);
+        })
+        .map((name) => ({
+            value: name,
+            description: '',
+            isSystem: false,
+        })), [fieldNames, overriddenTokens]);
 
     const allOptions = useMemo<TokenOption[]>(() => [
         ...systemTokenOptions,
@@ -91,11 +108,16 @@ export const TemplateInput = ({enabled, placeholderText, input, onChange, onBlur
         setSelectedIndex(0);
     }, [filteredOptions]);
 
-    const fieldNamesUpperSet = useMemo(() => new Set(fieldNames.map((n) => n.toUpperCase())), [fieldNames]);
+    const fieldNamesUpperSet = useMemo(() => new Set(fieldNames.map((n) => n.trim().toUpperCase())), [fieldNames]);
 
     const unknownFields = useMemo(() => {
         return extractTemplateFieldNames(input).filter((name) => !fieldNamesUpperSet.has(name.toUpperCase()));
     }, [input, fieldNamesUpperSet]);
+
+    const shadowedTokensInUse = useMemo(() => {
+        const used = new Set(extractTemplateFieldNames(input, fieldNames).map((n) => n.toUpperCase()));
+        return [...overriddenTokens].filter((token) => used.has(token));
+    }, [input, fieldNames, overriddenTokens]);
 
     // Only warn for intentional-looking tokens — avoids false positives on bare `{` chars.
     const hasUnclosedKnownToken = useMemo(() => {
@@ -132,11 +154,14 @@ export const TemplateInput = ({enabled, placeholderText, input, onChange, onBlur
         }
         const ownerFallback = formatMessage({defaultMessage: "Owner's name"});
         const creatorFallback = formatMessage({defaultMessage: "Creator's name"});
-        return buildTemplatePreview(input, [], {}, {prefix, ownerFallback, creatorFallback})
+
+        // Value-less stand-ins so a field that shadows a system token stays a placeholder.
+        const fieldStubs = fieldNames.map((name) => ({id: name, name}) as PropertyField);
+        return buildTemplatePreview(input, fieldStubs, {}, {prefix, ownerFallback, creatorFallback, creatorTimezone: previewTimezone})
             .replace(/\{([^}]+)\}/g, (match, inner: string) =>
                 (fieldNamesUpperSet.has(inner.trim().toUpperCase()) ? `[${inner.trim()}]` : match),
             );
-    }, [input, fieldNamesUpperSet, prefix, formatMessage]);
+    }, [input, fieldNames, fieldNamesUpperSet, prefix, previewTimezone, formatMessage]);
 
     const closeSuggestions = useCallback(() => {
         setTrigger(null);
@@ -272,11 +297,13 @@ export const TemplateInput = ({enabled, placeholderText, input, onChange, onBlur
     const showSuggestions = trigger !== null && enabled && filteredOptions.length > 0;
     const suggestionsId = testId ? `${testId}-suggestions-listbox` : 'template-suggestions';
     const tid = (suffix: string) => (testId ? `${testId}-${suffix}` : undefined);
-    let feedback: 'unclosed' | 'seq' | 'unknown' | null = null;
+    let feedback: 'unclosed' | 'seq' | 'shadowed' | 'unknown' | null = null;
     if (hasUnclosedKnownToken) {
         feedback = 'unclosed';
     } else if (seqWithoutPrefix) {
         feedback = 'seq';
+    } else if (shadowedTokensInUse.length > 0) {
+        feedback = 'shadowed';
     } else if (unknownFields.length > 0) {
         feedback = 'unknown';
     }
@@ -355,6 +382,17 @@ export const TemplateInput = ({enabled, placeholderText, input, onChange, onBlur
                         >
                             {formatMessage({defaultMessage: "Without a run number prefix, '{SEQ}' will display as a bare number (e.g. 00001)"})}
                         </Warning>
+                    )}
+                    {feedback === 'shadowed' && (
+                        <Hint
+                            role='status'
+                            data-testid={tid('shadowed-token-hint')}
+                        >
+                            {formatMessage(
+                                {defaultMessage: '{tokens} uses the attribute with the same name instead of the built-in variable. Rename the attribute to use the built-in variable.'},
+                                {tokens: shadowedTokensInUse.map((token) => `{${token}}`).join(', ')},
+                            )}
+                        </Hint>
                     )}
                     {feedback === 'unknown' && (
                         <Hint

@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/assert"
@@ -2960,6 +2961,161 @@ func TestSequentialIDFrozenAtCreation(t *testing.T) {
 	refetched, err := e.PlaybooksClient.PlaybookRuns.Get(context.Background(), run.ID)
 	require.NoError(t, err)
 	require.Equal(t, originalSeqID, refetched.SequentialID, "existing run's SequentialID must be frozen — changing the playbook prefix afterwards must NOT rewrite it")
+}
+
+func TestRunDateToken(t *testing.T) {
+	e := Setup(t)
+	e.CreateBasic()
+
+	patchPlaybook := func(playbookID string, body map[string]any) *http.Response {
+		bodyBytes, err := json.Marshal(body)
+		require.NoError(t, err)
+		apiURL := fmt.Sprintf("%s/plugins/playbooks/api/v0/playbooks/%s", e.ServerAdminClient.URL, playbookID)
+		req, err := http.NewRequest(http.MethodPatch, apiURL, bytes.NewReader(bodyBytes))
+		require.NoError(t, err)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+e.ServerAdminClient.AuthToken)
+		resp, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		return resp
+	}
+
+	setTimezone := func(userID, timezone string) {
+		_, _, err := e.ServerAdminClient.PatchUser(context.Background(), userID, &model.UserPatch{
+			Timezone: model.StringMap{"useAutomaticTimezone": "false", "manualTimezone": timezone},
+		})
+		require.NoError(t, err)
+	}
+
+	runDateIn := func(run *client.PlaybookRun, timezone string) string {
+		loc, err := time.LoadLocation(timezone)
+		require.NoError(t, err)
+		return time.UnixMilli(run.CreateAt).In(loc).Format("2006-01-02")
+	}
+
+	// UTC+14 and UTC-11 are 25 hours apart, so their dates differ at any time of day.
+	const creatorTimezone = "Pacific/Kiritimati"
+	const otherCreatorTimezone = "Pacific/Pago_Pago"
+	setTimezone(e.RegularUser.Id, creatorTimezone)
+	setTimezone(e.RegularUser2.Id, otherCreatorTimezone)
+
+	pbID, err := e.PlaybooksAdminClient.Playbooks.Create(context.Background(), client.PlaybookCreateOptions{
+		Title:           "Run Date Token Test",
+		TeamID:          e.BasicTeam.Id,
+		Public:          true,
+		RunNumberPrefix: "DATE",
+	})
+	require.NoError(t, err)
+	resp := patchPlaybook(pbID, map[string]any{
+		"channel_name_template":        "{SEQ} - {RUN_DATE}",
+		"channel_name_template_locked": true,
+	})
+	resp.Body.Close()
+	require.Equal(t, http.StatusNoContent, resp.StatusCode, "{RUN_DATE} must be accepted as a system token")
+
+	createRun := func(c *client.Client, ownerUserID string) *client.PlaybookRun {
+		run, err := c.PlaybookRuns.Create(context.Background(), client.PlaybookRunCreateOptions{
+			Name:        "ignored because the template is locked",
+			OwnerUserID: ownerUserID,
+			TeamID:      e.BasicTeam.Id,
+			PlaybookID:  pbID,
+		})
+		require.NoError(t, err)
+		return run
+	}
+
+	t.Run("locked template resolves RUN_DATE in the creator's timezone", func(t *testing.T) {
+		run := createRun(e.PlaybooksClient, e.RegularUser.Id)
+		otherRun := createRun(e.PlaybooksClient2, e.RegularUser2.Id)
+
+		require.Equal(t, run.SequentialID+" - "+runDateIn(run, creatorTimezone), run.Name)
+		require.Equal(t, otherRun.SequentialID+" - "+runDateIn(otherRun, otherCreatorTimezone), otherRun.Name)
+		require.NotEqual(t, runDateIn(run, creatorTimezone), runDateIn(otherRun, otherCreatorTimezone))
+	})
+
+	t.Run("status update resolves RUN_DATE to the run's creation date", func(t *testing.T) {
+		run := createRun(e.PlaybooksClient, e.RegularUser.Id)
+
+		err := e.PlaybooksClient.PlaybookRuns.UpdateStatus(context.Background(), run.ID, "Started on {RUN_DATE}", 600)
+		require.NoError(t, err)
+
+		statusUpdates, err := e.PlaybooksClient.PlaybookRuns.GetStatusUpdates(context.Background(), run.ID)
+		require.NoError(t, err)
+		require.Len(t, statusUpdates, 1)
+		require.Equal(t, "Started on "+runDateIn(run, creatorTimezone), statusUpdates[0].Message)
+	})
+
+	t.Run("RUN_DATE is rejected as a new or renamed field name", func(t *testing.T) {
+		pbID, err := e.PlaybooksAdminClient.Playbooks.Create(context.Background(), client.PlaybookCreateOptions{
+			Title:  "Run Date Reserved Name Test",
+			TeamID: e.BasicTeam.Id,
+			Public: true,
+		})
+		require.NoError(t, err)
+
+		_, err = e.PlaybooksAdminClient.Playbooks.CreatePropertyField(context.Background(), pbID, client.PropertyFieldRequest{
+			Name: "Run_Date",
+			Type: "text",
+		})
+		requireErrorWithStatusCode(t, err, http.StatusBadRequest)
+
+		field, err := e.PlaybooksAdminClient.Playbooks.CreatePropertyField(context.Background(), pbID, client.PropertyFieldRequest{
+			Name: "Zone",
+			Type: "text",
+		})
+		require.NoError(t, err)
+		_, err = e.PlaybooksAdminClient.Playbooks.UpdatePropertyField(context.Background(), pbID, field.ID, client.PropertyFieldRequest{
+			Name: "RUN_DATE",
+			Type: "text",
+		})
+		requireErrorWithStatusCode(t, err, http.StatusBadRequest)
+	})
+
+	t.Run("import keeps a grandfathered RUN_DATE attribute", func(t *testing.T) {
+		sourceID, err := e.PlaybooksAdminClient.Playbooks.Create(context.Background(), client.PlaybookCreateOptions{
+			Title:  "Run Date Import Source",
+			TeamID: e.BasicTeam.Id,
+			Public: true,
+		})
+		require.NoError(t, err)
+		_, err = e.PlaybooksAdminClient.Playbooks.CreatePropertyField(context.Background(), sourceID, client.PropertyFieldRequest{
+			Name: "Zone",
+			Type: "text",
+		})
+		require.NoError(t, err)
+
+		exported, err := e.PlaybooksAdminClient.Playbooks.Export(context.Background(), sourceID)
+		require.NoError(t, err)
+
+		// Simulate an export from a server where a RUN_DATE field predates the token.
+		var exportData map[string]any
+		require.NoError(t, json.Unmarshal(exported, &exportData))
+		props := exportData["properties"].([]any)
+		require.Len(t, props, 1)
+		props[0].(map[string]any)["name"] = "RUN_DATE"
+		exportData["channel_name_template"] = "{SEQ} - {RUN_DATE}"
+		exportData["channel_name_template_locked"] = true
+		exported, err = json.Marshal(exportData)
+		require.NoError(t, err)
+
+		importedID, err := e.PlaybooksAdminClient.Playbooks.Import(context.Background(), exported, e.BasicTeam.Id)
+		require.NoError(t, err)
+
+		fields, err := e.PlaybooksAdminClient.Playbooks.GetPropertyFields(context.Background(), importedID)
+		require.NoError(t, err)
+		require.Len(t, fields, 1, "the RUN_DATE attribute must survive the import")
+		require.Equal(t, "RUN_DATE", fields[0].Name)
+
+		run, err := e.PlaybooksClient.PlaybookRuns.Create(context.Background(), client.PlaybookRunCreateOptions{
+			Name:           "ignored because the template is locked",
+			OwnerUserID:    e.RegularUser.Id,
+			TeamID:         e.BasicTeam.Id,
+			PlaybookID:     importedID,
+			PropertyValues: map[string]json.RawMessage{fields[0].ID: json.RawMessage(`"Sprint 12"`)},
+		})
+		require.NoError(t, err)
+		require.Equal(t, run.SequentialID+" - Sprint 12", run.Name, "the attribute, not the date, fills {RUN_DATE}")
+	})
 }
 
 func stringPtr(s string) *string {

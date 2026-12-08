@@ -50,7 +50,10 @@ func (s *propertyService) CreatePropertyField(playbookID string, propertyField P
 	if err := validateReservedFieldName(propertyField.Name); err != nil {
 		return nil, err
 	}
+	return s.ImportPropertyField(playbookID, propertyField)
+}
 
+func (s *propertyService) ImportPropertyField(playbookID string, propertyField PropertyField) (*PropertyField, error) {
 	if err := propertyField.SanitizeAndValidate(); err != nil {
 		return nil, errors.Wrap(err, "invalid property field")
 	}
@@ -159,10 +162,6 @@ func (s *propertyService) GetRunPropertyFieldsSince(runID string, updatedSince i
 }
 
 func (s *propertyService) UpdatePropertyField(playbookID string, propertyField PropertyField) (*PropertyField, error) {
-	if err := validateReservedFieldName(propertyField.Name); err != nil {
-		return nil, err
-	}
-
 	if err := propertyField.SanitizeAndValidate(); err != nil {
 		return nil, errors.Wrap(err, "invalid property field")
 	}
@@ -171,6 +170,13 @@ func (s *propertyService) UpdatePropertyField(playbookID string, propertyField P
 	existingField, err := s.api.Property.GetPropertyField(s.groupID, propertyField.ID)
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to get existing property field")
+	}
+
+	// Only renames are checked, so fields created before their name became reserved stay editable.
+	if !strings.EqualFold(strings.TrimSpace(existingField.Name), strings.TrimSpace(propertyField.Name)) {
+		if err := validateReservedFieldName(propertyField.Name); err != nil {
+			return nil, err
+		}
 	}
 	// Check if the type is changing and validate it's allowed
 	if existingField.Type != propertyField.Type {
@@ -531,9 +537,6 @@ func (s *propertyService) copyPropertyFieldForPlaybook(sourceProperty *model.Pro
 		}
 	}
 
-	if err := validateReservedFieldName(propertyField.Name); err != nil {
-		return nil, err
-	}
 	if err := propertyField.SanitizeAndValidate(); err != nil {
 		return nil, errors.Wrapf(err, "failed to validate playbook property field for %s", sourceProperty.Name)
 	}
@@ -559,9 +562,6 @@ func (s *propertyService) copyPropertyFieldForRun(playbookProperty *model.Proper
 		}
 	}
 
-	if err := validateReservedFieldName(propertyField.Name); err != nil {
-		return nil, err
-	}
 	if err := propertyField.SanitizeAndValidate(); err != nil {
 		return nil, errors.Wrapf(err, "failed to validate run property field for %s", playbookProperty.Name)
 	}
