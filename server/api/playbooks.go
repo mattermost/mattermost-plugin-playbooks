@@ -10,6 +10,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -30,6 +31,7 @@ type PlaybookHandler struct {
 	*ErrorHandler
 	playbookService app.PlaybookService
 	propertyService app.PropertyServiceReader
+	categoryService app.CategoryService
 	pluginAPI       *pluginapi.Client
 	config          config.Service
 	permissions     *app.PermissionsService
@@ -67,11 +69,12 @@ type PropertyFieldResponse struct {
 }
 
 // NewPlaybookHandler returns a new playbook api handler
-func NewPlaybookHandler(router *mux.Router, playbookService app.PlaybookService, propertyService app.PropertyServiceReader, api *pluginapi.Client, configService config.Service, permissions *app.PermissionsService, licenseChecker app.LicenseChecker) *PlaybookHandler {
+func NewPlaybookHandler(router *mux.Router, playbookService app.PlaybookService, propertyService app.PropertyServiceReader, categoryService app.CategoryService, api *pluginapi.Client, configService config.Service, permissions *app.PermissionsService, licenseChecker app.LicenseChecker) *PlaybookHandler {
 	handler := &PlaybookHandler{
 		ErrorHandler:    &ErrorHandler{},
 		playbookService: playbookService,
 		propertyService: propertyService,
+		categoryService: categoryService,
 		pluginAPI:       api,
 		config:          configService,
 		permissions:     permissions,
@@ -96,6 +99,10 @@ func NewPlaybookHandler(router *mux.Router, playbookService app.PlaybookService,
 	playbookRouter.HandleFunc("/duplicate", withContext(handler.duplicatePlaybook)).Methods(http.MethodPost)
 	playbookRouter.HandleFunc("/timing", withContext(handler.updatePlaybookTiming)).Methods(http.MethodPut)
 
+	// Favoriting only requires PlaybookView (same as GraphQL updatePlaybookFavorite).
+	playbookRouter.HandleFunc("/favorite", withContext(handler.addPlaybookFavorite)).Methods(http.MethodPut)
+	playbookRouter.HandleFunc("/favorite", withContext(handler.removePlaybookFavorite)).Methods(http.MethodDelete)
+
 	propertyFieldsRouter := playbookRouter.PathPrefix("/property_fields").Subrouter()
 	propertyFieldsRouter.HandleFunc("", withContext(handler.getPlaybookPropertyFields)).Methods(http.MethodGet)
 	propertyFieldsRouter.HandleFunc("", withContext(handler.createPlaybookPropertyField)).Methods(http.MethodPost)
@@ -109,6 +116,12 @@ func NewPlaybookHandler(router *mux.Router, playbookService app.PlaybookService,
 	autoFollowRouter := autoFollowsRouter.PathPrefix("/{userID:[A-Za-z0-9]+}").Subrouter()
 	autoFollowRouter.HandleFunc("", withContext(handler.autoFollow)).Methods(http.MethodPut)
 	autoFollowRouter.HandleFunc("", withContext(handler.autoUnfollow)).Methods(http.MethodDelete)
+
+	// Membership mirrors GraphQL addPlaybookMember / removePlaybookMember.
+	membersRouter := playbookRouter.PathPrefix("/members").Subrouter()
+	memberRouter := membersRouter.PathPrefix("/{userID:[A-Za-z0-9]+}").Subrouter()
+	memberRouter.HandleFunc("", withContext(handler.addPlaybookMember)).Methods(http.MethodPut)
+	memberRouter.HandleFunc("", withContext(handler.removePlaybookMember)).Methods(http.MethodDelete)
 
 	insightsRouter := playbooksRouter.PathPrefix("/insights").Subrouter()
 	insightsRouter.HandleFunc("/user/me", withContext(handler.getTopPlaybooksForUser)).Methods(http.MethodGet)
@@ -319,6 +332,59 @@ func playbookUpdateNeedsPropertyFields(playbook, oldPlaybook app.Playbook) bool 
 	return false
 }
 
+// addPlaybookFavorite handles PUT /playbooks/{id}/favorite (mirrors GraphQL updatePlaybookFavorite with favorite=true).
+func (h *PlaybookHandler) addPlaybookFavorite(c *Context, w http.ResponseWriter, r *http.Request) {
+	h.setPlaybookFavorite(c, w, r, true)
+}
+
+// removePlaybookFavorite handles DELETE /playbooks/{id}/favorite (mirrors GraphQL updatePlaybookFavorite with favorite=false).
+func (h *PlaybookHandler) removePlaybookFavorite(c *Context, w http.ResponseWriter, r *http.Request) {
+	h.setPlaybookFavorite(c, w, r, false)
+}
+
+func (h *PlaybookHandler) setPlaybookFavorite(c *Context, w http.ResponseWriter, r *http.Request, favorite bool) {
+	playbookID := mux.Vars(r)["id"]
+	userID := r.Header.Get("Mattermost-User-ID")
+
+	if !h.PermissionsCheck(w, c.logger, h.permissions.PlaybookView(userID, playbookID)) {
+		return
+	}
+
+	currentPlaybook, err := h.playbookService.Get(playbookID)
+	if err != nil {
+		h.HandleError(w, c.logger, err)
+		return
+	}
+
+	if currentPlaybook.DeleteAt != 0 {
+		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "archived playbooks cannot be modified", errors.New("archived playbooks cannot be modified"))
+		return
+	}
+
+	item := app.CategoryItem{ItemID: currentPlaybook.ID, Type: app.PlaybookItemType}
+
+	// REST favorite endpoints are idempotent: skip when already in the target state.
+	// (The shared category service errors in that case, which GraphQL relies on.)
+	isFavorite, err := h.categoryService.IsItemFavorite(item, currentPlaybook.TeamID, userID)
+	if err != nil {
+		h.HandleError(w, c.logger, err)
+		return
+	}
+	if isFavorite != favorite {
+		if favorite {
+			err = h.categoryService.AddFavorite(item, currentPlaybook.TeamID, userID)
+		} else {
+			err = h.categoryService.DeleteFavorite(item, currentPlaybook.TeamID, userID)
+		}
+		if err != nil {
+			h.HandleError(w, c.logger, err)
+			return
+		}
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (h *PlaybookHandler) updatePlaybook(c *Context, w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	userID := r.Header.Get("Mattermost-User-ID")
@@ -421,67 +487,6 @@ func (h *PlaybookHandler) updatePlaybook(c *Context, w http.ResponseWriter, r *h
 	}
 
 	w.WriteHeader(http.StatusOK)
-}
-
-func (h *PlaybookHandler) patchPlaybook(c *Context, w http.ResponseWriter, r *http.Request) {
-	vars := mux.Vars(r)
-	playbookID := vars["id"]
-	userID := r.Header.Get("Mattermost-User-ID")
-
-	playbook, err := h.playbookService.Get(playbookID)
-	if err != nil {
-		h.HandleError(w, c.logger, err)
-		return
-	}
-
-	if !h.PermissionsCheck(w, c.logger, h.permissions.PlaybookManageProperties(userID, playbook)) {
-		return
-	}
-
-	if playbook.DeleteAt != 0 {
-		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "Playbook cannot be modified", fmt.Errorf("playbook with id '%s' is archived", playbookID))
-		return
-	}
-
-	r.Body = http.MaxBytesReader(w, r.Body, 2<<20)
-
-	var body struct {
-		RunNumberPrefix           *string `json:"run_number_prefix"`
-		ChannelNameTemplate       *string `json:"channel_name_template"`
-		ChannelNameTemplateLocked *bool   `json:"channel_name_template_locked"`
-	}
-	dec := json.NewDecoder(r.Body)
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&body); err != nil {
-		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "unable to decode request body", err)
-		return
-	}
-
-	// These three updates are not atomic: if an earlier field succeeds but a later one fails,
-	// the earlier change is persisted. Clients that need consistency should send them
-	// in separate requests.
-	if body.RunNumberPrefix != nil {
-		if err = h.playbookService.UpdateRunNumberPrefix(playbookID, *body.RunNumberPrefix, userID); err != nil {
-			h.handlePlaybookWriteError(w, c.logger, err)
-			return
-		}
-	}
-
-	if body.ChannelNameTemplate != nil {
-		if err = h.playbookService.UpdateChannelNameTemplate(playbookID, *body.ChannelNameTemplate, userID); err != nil {
-			h.handlePlaybookWriteError(w, c.logger, err)
-			return
-		}
-	}
-
-	if body.ChannelNameTemplateLocked != nil {
-		if err = h.playbookService.UpdateChannelNameTemplateLocked(playbookID, *body.ChannelNameTemplateLocked, userID); err != nil {
-			h.handlePlaybookWriteError(w, c.logger, err)
-			return
-		}
-	}
-
-	w.WriteHeader(http.StatusNoContent)
 }
 
 func validatePreAssignment(pb app.Playbook) error {
@@ -608,7 +613,56 @@ func (h *PlaybookHandler) getPlaybooks(c *Context, w http.ResponseWriter, r *htt
 		playbookResults.HasMore = false
 	}
 
+	if r.URL.Query().Get("include_favorite") == "true" {
+		if err := h.enrichPlaybookFavorites(playbookResults.Items, teamID, userID); err != nil {
+			h.HandleError(w, c.logger, err)
+			return
+		}
+	}
+
 	ReturnJSON(w, playbookResults, http.StatusOK)
+}
+
+func (h *PlaybookHandler) enrichPlaybookFavorites(playbooks []app.Playbook, teamID, userID string) error {
+	if len(playbooks) == 0 {
+		return nil
+	}
+
+	items := make([]app.CategoryItem, len(playbooks))
+	for i, pb := range playbooks {
+		items[i] = app.CategoryItem{ItemID: pb.ID, Type: app.PlaybookItemType}
+	}
+
+	// Favorites are scoped to a team. When team_id is omitted, group by each playbook's team.
+	if teamID != "" {
+		favorites, err := h.categoryService.AreItemsFavorites(items, teamID, userID)
+		if err != nil {
+			return errors.Wrap(err, "failed to load playbook favorites")
+		}
+		for i := range playbooks {
+			playbooks[i].IsFavorite = favorites[i]
+		}
+		return nil
+	}
+
+	byTeam := map[string][]int{}
+	for i, pb := range playbooks {
+		byTeam[pb.TeamID] = append(byTeam[pb.TeamID], i)
+	}
+	for tid, indexes := range byTeam {
+		teamItems := make([]app.CategoryItem, len(indexes))
+		for j, idx := range indexes {
+			teamItems[j] = items[idx]
+		}
+		favorites, err := h.categoryService.AreItemsFavorites(teamItems, tid, userID)
+		if err != nil {
+			return errors.Wrap(err, "failed to load playbook favorites")
+		}
+		for j, idx := range indexes {
+			playbooks[idx].IsFavorite = favorites[j]
+		}
+	}
+	return nil
 }
 
 func (h *PlaybookHandler) getPlaybooksAutoComplete(c *Context, w http.ResponseWriter, r *http.Request) {
@@ -706,19 +760,93 @@ func parseGetPlaybooksOptions(u *url.URL) (app.PlaybookFilterOptions, error) {
 	if perPage < 0 {
 		return app.PlaybookFilterOptions{}, errors.Errorf("bad parameter 'per_page': it should be a positive number")
 	}
+	// Cap here. PlaybookFilterOptions.Validate also caps, but it rejects runs, last_run_at, and active_runs.
+	if perPage > app.PerPageDefault {
+		perPage = app.PerPageDefault
+	}
 
 	searchTerm := u.Query().Get("search_term")
 
 	withArchived, _ := strconv.ParseBool(u.Query().Get("with_archived"))
+	withMembershipOnly, _ := strconv.ParseBool(u.Query().Get("with_membership_only"))
 
 	return app.PlaybookFilterOptions{
-		Sort:         sortField,
-		Direction:    sortDirection,
-		Page:         page,
-		PerPage:      perPage,
-		SearchTerm:   searchTerm,
-		WithArchived: withArchived,
+		Sort:               sortField,
+		Direction:          sortDirection,
+		Page:               page,
+		PerPage:            perPage,
+		SearchTerm:         searchTerm,
+		WithArchived:       withArchived,
+		WithMembershipOnly: withMembershipOnly,
 	}, nil
+}
+
+// addPlaybookMember handles PUT /playbooks/{id}/members/{userID}.
+func (h *PlaybookHandler) addPlaybookMember(c *Context, w http.ResponseWriter, r *http.Request) {
+	playbookID := mux.Vars(r)["id"]
+	memberUserID := mux.Vars(r)["userID"]
+	userID := r.Header.Get("Mattermost-User-ID")
+
+	currentPlaybook, err := h.playbookService.Get(playbookID)
+	if err != nil {
+		h.HandleError(w, c.logger, err)
+		return
+	}
+
+	if !h.PermissionsCheck(w, c.logger, h.permissions.PlaybookEditMembers(userID, currentPlaybook, memberUserID)) {
+		return
+	}
+
+	if currentPlaybook.DeleteAt != 0 {
+		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "archived playbooks cannot be modified", errors.New("archived playbooks cannot be modified"))
+		return
+	}
+
+	// REST member add is idempotent: skip when the user is already a member.
+	// The store rejects a duplicate (PlaybookID, MemberID), which GraphQL still surfaces.
+	isMember := slices.ContainsFunc(currentPlaybook.Members, func(m app.PlaybookMember) bool {
+		return m.UserID == memberUserID
+	})
+	if !isMember {
+		if err := h.playbookService.AddPlaybookMember(playbookID, memberUserID, userID); err != nil {
+			h.HandleError(w, c.logger, err)
+			return
+		}
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// removePlaybookMember handles DELETE /playbooks/{id}/members/{userID}.
+func (h *PlaybookHandler) removePlaybookMember(c *Context, w http.ResponseWriter, r *http.Request) {
+	playbookID := mux.Vars(r)["id"]
+	memberUserID := mux.Vars(r)["userID"]
+	userID := r.Header.Get("Mattermost-User-ID")
+
+	currentPlaybook, err := h.playbookService.Get(playbookID)
+	if err != nil {
+		h.HandleError(w, c.logger, err)
+		return
+	}
+
+	if currentPlaybook.DeleteAt != 0 {
+		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "archived playbooks cannot be modified", errors.New("archived playbooks cannot be modified"))
+		return
+	}
+
+	// Leaving yourself does not require manage-members (same as GraphQL).
+	if userID != memberUserID {
+		if !h.PermissionsCheck(w, c.logger, h.permissions.PlaybookEditMembers(userID, currentPlaybook, memberUserID)) {
+			return
+		}
+	}
+
+	if err := h.playbookService.RemovePlaybookMember(playbookID, memberUserID, userID); err != nil {
+		h.HandleError(w, c.logger, err)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h *PlaybookHandler) autoFollow(c *Context, w http.ResponseWriter, r *http.Request) {

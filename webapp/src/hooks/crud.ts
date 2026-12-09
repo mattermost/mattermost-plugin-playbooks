@@ -20,11 +20,13 @@ import {
 } from 'src/client';
 import {FetchPlaybooksParams, Playbook, PlaybookWithChecklist} from 'src/types/playbook';
 import {useToaster} from 'src/components/backstage/toast_banner';
+import {useLHSRefresh} from 'src/components/backstage/lhs_navigation';
 import {Category} from 'src/types/category';
 
 import {useThing} from './general';
 
-type ParamsState = Required<Omit<FetchPlaybooksParams, 'team_id'>>;
+type ParamsState = Required<Omit<FetchPlaybooksParams, 'team_id' | 'with_membership_only' | 'include_favorite'>> &
+Pick<FetchPlaybooksParams, 'with_membership_only' | 'include_favorite'>;
 
 const searchDebounceDelayMilliseconds = 300;
 
@@ -46,6 +48,7 @@ type EditPlaybookReturn = [PlaybookWithChecklist | undefined, (update: Partial<P
 
 export function useEditPlaybook(id: Playbook['id'], callback?: () => void): EditPlaybookReturn {
     const [playbook, setPlaybook] = useState<PlaybookWithChecklist | undefined>();
+    const refreshLHS = useLHSRefresh();
     useEffect(() => {
         clientFetchPlaybook(id).then(setPlaybook);
     }, [id]);
@@ -54,7 +57,15 @@ export function useEditPlaybook(id: Playbook['id'], callback?: () => void): Edit
         if (playbook) {
             const updatedPlaybook: PlaybookWithChecklist = {...playbook, ...update};
             setPlaybook(updatedPlaybook);
-            savePlaybook(updatedPlaybook).then(callback);
+
+            // The LHS lists playbooks by title with a public/private icon.
+            const lhsChanged = updatedPlaybook.title !== playbook.title || updatedPlaybook.public !== playbook.public;
+            savePlaybook(updatedPlaybook).then(() => {
+                if (lhsChanged) {
+                    refreshLHS();
+                }
+                callback?.();
+            });
         }
     };
 

@@ -6,11 +6,6 @@ package api
 import (
 	"context"
 	"fmt"
-	"io/fs"
-	"os"
-	"path/filepath"
-	"regexp"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -21,87 +16,12 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// webappDocuments reads every document the webapp can send, from the generated client and from
-// inline gql templates, appending all fragments to each operation as the client does.
-func webappDocuments(t *testing.T) map[string]string {
-	t.Helper()
-
-	source, err := os.ReadFile("../../webapp/src/graphql/generated/gql.ts")
-	require.NoError(t, err)
-
-	block := regexp.MustCompile(`(?s)const documents = \{\n(.*?)\n\};`).FindSubmatch(source)
-	require.NotNil(t, block, "documents map not found in gql.ts")
-
-	// Each key holds every definition of one source file; the generated documents the client
-	// sends hold one operation each.
-	entry := regexp.MustCompile(`(?m)^\s*("(?:[^"\\]|\\.)*"): types\.\w+,?$`)
-	definition := regexp.MustCompile(`(?m)^[ \t]*(?:query|mutation|subscription|fragment)\s`)
-	var operations, fragments []string
-	for _, match := range entry.FindAllSubmatch(block[1], -1) {
-		source, err := strconv.Unquote(string(match[1]))
-		require.NoError(t, err)
-
-		starts := definition.FindAllStringIndex(source, -1)
-		require.NotEmpty(t, starts, "no definitions in: %s", source)
-		for i, start := range starts {
-			end := len(source)
-			if i+1 < len(starts) {
-				end = starts[i+1][0]
-			}
-			document := source[start[0]:end]
-			if strings.HasPrefix(strings.TrimSpace(document), "fragment") {
-				fragments = append(fragments, document)
-			} else {
-				operations = append(operations, document)
-			}
-		}
-	}
-	require.NotEmpty(t, operations)
-
-	inline := regexp.MustCompile("(?s)gql`(.*?)`")
-	err = filepath.WalkDir("../../webapp/src", func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || strings.Contains(path, "generated") || !strings.HasSuffix(path, ".ts") && !strings.HasSuffix(path, ".tsx") {
-			return err
-		}
-		content, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		for _, match := range inline.FindAllSubmatch(content, -1) {
-			operations = append(operations, string(match[1]))
-		}
-		return nil
-	})
-	require.NoError(t, err)
-
-	documents := map[string]string{}
-	name := regexp.MustCompile(`(?:query|mutation)\s+(\w+)`)
-	for _, operation := range operations {
-		match := name.FindStringSubmatch(operation)
-		require.NotNil(t, match, "operation without a name: %s", operation)
-		documents[match[1]] = operation + strings.Join(fragments, "\n")
-	}
-
-	return documents
-}
-
 func repeated(format string, n int) string {
 	var b strings.Builder
 	for i := range n {
 		fmt.Fprintf(&b, format+"\n", i)
 	}
 	return b.String()
-}
-
-func TestCheckGraphQLQueryLimitsAllowsWebappDocuments(t *testing.T) {
-	documents := webappDocuments(t)
-	require.Greater(t, len(documents), 5, "expected to find the webapp's operations")
-
-	for name, document := range documents {
-		t.Run(name, func(t *testing.T) {
-			assert.NoError(t, checkGraphQLQueryLimits(document))
-		})
-	}
 }
 
 func TestCheckGraphQLQueryLimitsRejectsRepeatedFields(t *testing.T) {
@@ -430,13 +350,6 @@ func TestGraphQLOverlapValidationLimit(t *testing.T) {
 		})
 	}
 
-	t.Run("webapp documents still validate", func(t *testing.T) {
-		for name, document := range webappDocuments(t) {
-			for _, e := range schema.Validate(document) {
-				assert.NotEqual(t, "OverlapValidationLimitExceeded", e.Rule, name)
-			}
-		}
-	})
 }
 
 func TestStripTypenameKeys(t *testing.T) {

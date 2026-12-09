@@ -669,6 +669,9 @@ func (p *playbookStore) GraphqlUpdate(id string, setmap map[string]interface{}) 
 		Where(sq.Eq{"ID": id}))
 
 	if err != nil {
+		if pe, ok := errors.Cause(err).(*pq.Error); ok && pe.Code == pgUniqueViolation {
+			return errors.Wrap(app.ErrDuplicateEntry, err.Error())
+		}
 		return errors.Wrapf(err, "failed to update playbook with id '%s'", id)
 	}
 

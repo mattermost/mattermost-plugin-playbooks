@@ -1,12 +1,12 @@
 // Copyright (c) 2020-present Mattermost, Inc. All Rights Reserved.
 // See LICENSE.txt for license information.
 
-import React, {useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {FormattedMessage, useIntl} from 'react-intl';
 import styled from 'styled-components';
 
 import {useAllowRetrospectiveAccess, usePlaybookAttributes} from 'src/hooks';
-import {FullPlaybook, Loaded, useUpdatePlaybook} from 'src/graphql/hooks';
+import {FullPlaybook, Loaded, useUpdatePlaybook} from 'src/hooks/playbooks';
 import {Metric, PlaybookWithChecklist} from 'src/types/playbook';
 import {SidebarBlock} from 'src/components/backstage/playbook_edit/styles';
 import Metrics from 'src/components/backstage/playbook_edit/metrics/metrics';
@@ -42,7 +42,7 @@ const convertToPlaybookWithChecklist = (playbook: FullPlaybook, propertyFields: 
 
 interface Props {
     playbook: Loaded<FullPlaybook>;
-    refetch: () => void;
+    refetch: () => void | Promise<void>;
     canEdit?: boolean;
 }
 
@@ -54,6 +54,22 @@ const SectionRetrospective = ({playbook, refetch, canEdit = true}: Props) => {
     const propertyFields = usePlaybookAttributes(playbook.id);
     const archived = playbook.delete_at !== 0;
     const inputsDisabled = !playbook.retrospective_enabled || archived || !canEdit;
+
+    // Keep the latest playbook (including optimistic metric edits) so chained
+    // savePlaybook calls do not race and overwrite each other with stale metrics.
+    const playbookRef = useRef(playbook);
+    const confirmedPlaybookRef = useRef(playbook);
+    const saveChainRef = useRef(Promise.resolve());
+    const pendingSavesRef = useRef(0);
+    const queuedUpdatesRef = useRef<Array<(base: typeof playbook) => typeof playbook>>([]);
+    useEffect(() => {
+        // Skip prop sync while saves (and their awaited refetches) are queued or in
+        // flight so an older response cannot clobber newer optimistic metrics.
+        if (pendingSavesRef.current === 0) {
+            playbookRef.current = playbook;
+            confirmedPlaybookRef.current = playbook;
+        }
+    }, [playbook]);
 
     if (!retrospectiveAccess) {
         return null;
@@ -93,10 +109,43 @@ const SectionRetrospective = ({playbook, refetch, canEdit = true}: Props) => {
                 </BackstageSubheader>
                 <Metrics
                     playbook={convertToPlaybookWithChecklist(playbook, propertyFields || [])} // TODO reduce prop scope to min-essentials
-                    setPlaybook={async (update) => {
-                        const playbookWithChecklist = convertToPlaybookWithChecklist(playbook, propertyFields || []);
-                        await savePlaybook({...playbook, ...typeof update === 'function' ? update(playbookWithChecklist) : update}); // TODO replace with graphql / useUpdatePlaybook
-                        refetch();
+                    setPlaybook={(update) => {
+                        const apply = (base: typeof playbook) => {
+                            const current = convertToPlaybookWithChecklist(base, propertyFields || []);
+                            const next = typeof update === 'function' ? update(current) : {...current, ...update};
+                            return {...base, ...next};
+                        };
+
+                        // Apply the update to the optimistic ref synchronously so a follow-up
+                        // delete/add sees the new metrics list, then serialize the PUTs.
+                        playbookRef.current = apply(playbookRef.current);
+                        queuedUpdatesRef.current.push(apply);
+                        pendingSavesRef.current += 1;
+
+                        const run = async () => {
+                            try {
+                                // Built from the last saved state so a rejected earlier edit is not carried along.
+                                const payload = apply(confirmedPlaybookRef.current);
+                                try {
+                                    await savePlaybook(payload); // TODO replace with graphql / useUpdatePlaybook
+                                } catch (err) {
+                                    queuedUpdatesRef.current.shift();
+                                    playbookRef.current = queuedUpdatesRef.current.reduce((pb, fn) => fn(pb), confirmedPlaybookRef.current);
+                                    throw err;
+                                }
+                                queuedUpdatesRef.current.shift();
+                                confirmedPlaybookRef.current = payload;
+
+                                // Only refetch after a successful PUT, and await it so the
+                                // next queued save sees server-assigned metric IDs.
+                                await refetch();
+                            } finally {
+                                pendingSavesRef.current -= 1;
+                            }
+                        };
+                        const chained = saveChainRef.current.then(run, run);
+                        saveChainRef.current = chained.then(() => undefined, () => undefined);
+                        return chained;
                     }}
                     curEditingMetric={curEditingMetric}
                     setCurEditingMetric={setCurEditingMetric}

@@ -178,6 +178,54 @@ func (s *PlaybookRunService) Update(ctx context.Context, playbookRunID string, u
 	return playbookRun, nil
 }
 
+// AddParticipants adds users as participants of a playbook run.
+func (s *PlaybookRunService) AddParticipants(ctx context.Context, playbookRunID string, opts PlaybookRunParticipantsOptions) (*PlaybookRun, error) {
+	return s.changeParticipants(ctx, http.MethodPost, playbookRunID, opts)
+}
+
+// RemoveParticipants removes users from the participants of a playbook run.
+func (s *PlaybookRunService) RemoveParticipants(ctx context.Context, playbookRunID string, userIDs []string) (*PlaybookRun, error) {
+	return s.changeParticipants(ctx, http.MethodDelete, playbookRunID, PlaybookRunParticipantsOptions{UserIDs: userIDs})
+}
+
+// AddFavorite marks the playbook run as a favorite for the current user.
+func (s *PlaybookRunService) AddFavorite(ctx context.Context, playbookRunID string) error {
+	return s.setFavorite(ctx, http.MethodPut, playbookRunID)
+}
+
+// RemoveFavorite removes the playbook run from the current user's favorites.
+func (s *PlaybookRunService) RemoveFavorite(ctx context.Context, playbookRunID string) error {
+	return s.setFavorite(ctx, http.MethodDelete, playbookRunID)
+}
+
+func (s *PlaybookRunService) setFavorite(ctx context.Context, method, playbookRunID string) error {
+	favoriteURL := fmt.Sprintf("runs/%s/favorite", playbookRunID)
+	req, err := s.client.newAPIRequest(method, favoriteURL, nil)
+	if err != nil {
+		return err
+	}
+
+	_, err = s.client.do(ctx, req, nil)
+	return err
+}
+
+func (s *PlaybookRunService) changeParticipants(ctx context.Context, method, playbookRunID string, opts PlaybookRunParticipantsOptions) (*PlaybookRun, error) {
+	participantsURL := fmt.Sprintf("runs/%s/participants", playbookRunID)
+	req, err := s.client.newAPIRequest(method, participantsURL, opts)
+	if err != nil {
+		return nil, err
+	}
+
+	playbookRun := new(PlaybookRun)
+	resp, err := s.client.do(ctx, req, playbookRun)
+	if err != nil {
+		return nil, err
+	}
+	resp.Body.Close()
+
+	return playbookRun, nil
+}
+
 func (s *PlaybookRunService) RequestUpdate(ctx context.Context, playbookRunID, userID string) error {
 	requestURL := fmt.Sprintf("runs/%s/request-update", playbookRunID)
 	req, err := s.client.newAPIRequest(http.MethodPost, requestURL, nil)
@@ -248,6 +296,24 @@ func (s *PlaybookRunService) RemoveChecklist(ctx context.Context, playbookRunID 
 func (s *PlaybookRunService) RenameChecklist(ctx context.Context, playbookRunID string, checklistNumber int, newTitle string) error {
 	createURL := fmt.Sprintf("runs/%s/checklists/%d/rename", playbookRunID, checklistNumber)
 	req, err := s.client.newAPIRequest(http.MethodPut, createURL, struct{ Title string }{newTitle})
+	if err != nil {
+		return err
+	}
+
+	_, err = s.client.do(ctx, req, nil)
+	return err
+}
+
+// SetTaskActions replaces the task actions on a checklist item.
+func (s *PlaybookRunService) SetTaskActions(ctx context.Context, playbookRunID string, checklistNumber, itemNumber int, taskActions []TaskAction) error {
+	taskActionsURL := fmt.Sprintf("runs/%s/checklists/%d/item/%d/task_actions", playbookRunID, checklistNumber, itemNumber)
+	// Normalize nil to an empty slice so clearing actions sends [] (required field), not null.
+	if taskActions == nil {
+		taskActions = []TaskAction{}
+	}
+	req, err := s.client.newAPIRequest(http.MethodPut, taskActionsURL, struct {
+		TaskActions []TaskAction `json:"task_actions"`
+	}{TaskActions: taskActions})
 	if err != nil {
 		return err
 	}

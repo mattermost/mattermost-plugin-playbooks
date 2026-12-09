@@ -30,6 +30,8 @@ import {
     FetchPlaybooksReturn,
     Playbook,
     PlaybookWithChecklist,
+    TaskAction,
+    TaskRequirement,
 } from 'src/types/playbook';
 import {AdminNotificationType} from 'src/constants';
 import {ChannelAction} from 'src/types/channel_actions';
@@ -42,7 +44,7 @@ import {PlaybookType, TimingMetric, TimingReport} from './types/timing_metrics';
 import {Category} from './types/category';
 import {InsightsResponse} from './types/insights';
 import {Condition} from './types/conditions';
-import {PropertyField, PropertyFieldInput} from './types/properties';
+import {PropertyField, PropertyFieldInput, PropertyValue} from './types/properties';
 
 let siteURL = '';
 let basePath = '';
@@ -82,6 +84,72 @@ export async function fetchPlaybookRuns(params: FetchPlaybookRunsParams) {
 export async function fetchPlaybookRun(id: string) {
     const data = await doGet(`${apiUrl}/runs/${id}`);
 
+    return data as PlaybookRun;
+}
+
+export async function addRunParticipants(runId: string, userIds: string[], forceAddToChannel = false): Promise<PlaybookRun> {
+    const data = await doPost(`${apiUrl}/runs/${runId}/participants`, JSON.stringify({
+        user_ids: userIds,
+        force_add_to_channel: forceAddToChannel,
+    }));
+    return data as PlaybookRun;
+}
+
+export async function removeRunParticipants(runId: string, userIds: string[]): Promise<PlaybookRun> {
+    const {data} = await doFetchWithResponse<PlaybookRun>(`${apiUrl}/runs/${runId}/participants`, {
+        method: 'DELETE',
+        body: JSON.stringify({user_ids: userIds}),
+    });
+    return data as PlaybookRun;
+}
+
+/** Partial run update using the GraphQL RunUpdates field names; maps to PATCH /runs/{id}. */
+export type RunUpdateFields = {
+    name?: string | null;
+    summary?: string | null;
+    channelID?: string | null;
+    createChannelMemberOnNewParticipant?: boolean | null;
+    removeChannelMemberOnRemovedParticipant?: boolean | null;
+    statusUpdateBroadcastChannelsEnabled?: boolean | null;
+    statusUpdateBroadcastWebhooksEnabled?: boolean | null;
+    broadcastChannelIDs?: string[] | null;
+    webhookOnStatusUpdateURLs?: string[] | null;
+};
+
+export async function updatePlaybookRun(runId: string, updates: RunUpdateFields): Promise<PlaybookRun> {
+    const body: Record<string, unknown> = {};
+    if (updates.name !== undefined) {
+        body.name = updates.name;
+    }
+    if (updates.summary !== undefined) {
+        body.summary = updates.summary;
+    }
+    if (updates.channelID !== undefined) {
+        body.channel_id = updates.channelID;
+    }
+    if (updates.createChannelMemberOnNewParticipant !== undefined) {
+        body.create_channel_member_on_new_participant = updates.createChannelMemberOnNewParticipant;
+    }
+    if (updates.removeChannelMemberOnRemovedParticipant !== undefined) {
+        body.remove_channel_member_on_removed_participant = updates.removeChannelMemberOnRemovedParticipant;
+    }
+    if (updates.statusUpdateBroadcastChannelsEnabled !== undefined) {
+        body.status_update_broadcast_channels_enabled = updates.statusUpdateBroadcastChannelsEnabled;
+    }
+    if (updates.statusUpdateBroadcastWebhooksEnabled !== undefined) {
+        body.status_update_broadcast_webhooks_enabled = updates.statusUpdateBroadcastWebhooksEnabled;
+    }
+    if (updates.broadcastChannelIDs !== undefined) {
+        body.broadcast_channel_ids = updates.broadcastChannelIDs;
+    }
+    if (updates.webhookOnStatusUpdateURLs !== undefined) {
+        body.webhook_on_status_update_urls = updates.webhookOnStatusUpdateURLs;
+    }
+
+    const {data} = await doFetchWithResponse<PlaybookRun>(`${apiUrl}/runs/${runId}`, {
+        method: 'PATCH',
+        body: JSON.stringify(body),
+    });
     return data as PlaybookRun;
 }
 
@@ -276,6 +344,154 @@ export async function archivePlaybook(playbookId: Playbook['id']) {
     return data;
 }
 
+/** Partial playbook update using GraphQL PlaybookUpdates field names; maps to PATCH /playbooks/{id}. */
+export type PlaybookUpdateFields = {
+    title?: string | null;
+    description?: string | null;
+    public?: boolean | null;
+    createPublicPlaybookRun?: boolean | null;
+    reminderMessageTemplate?: string | null;
+    reminderTimerDefaultSeconds?: number | null;
+    statusUpdateEnabled?: boolean | null;
+    invitedUserIDs?: string[] | null;
+    invitedGroupIDs?: string[] | null;
+    inviteUsersEnabled?: boolean | null;
+    defaultOwnerID?: string | null;
+    defaultOwnerEnabled?: boolean | null;
+    broadcastChannelIDs?: string[] | null;
+    broadcastEnabled?: boolean | null;
+    webhookOnCreationURLs?: string[] | null;
+    webhookOnCreationEnabled?: boolean | null;
+    messageOnJoin?: string | null;
+    messageOnJoinEnabled?: boolean | null;
+    retrospectiveReminderIntervalSeconds?: number | null;
+    retrospectiveTemplate?: string | null;
+    retrospectiveEnabled?: boolean | null;
+    webhookOnStatusUpdateURLs?: string[] | null;
+    webhookOnStatusUpdateEnabled?: boolean | null;
+    signalAnyKeywords?: string[] | null;
+    signalAnyKeywordsEnabled?: boolean | null;
+    categorizeChannelEnabled?: boolean | null;
+    categoryName?: string | null;
+    runSummaryTemplateEnabled?: boolean | null;
+    runSummaryTemplate?: string | null;
+    channelNameTemplate?: string | null;
+    channelNameTemplateLocked?: boolean | null;
+    createChannelMemberOnNewParticipant?: boolean | null;
+    removeChannelMemberOnRemovedParticipant?: boolean | null;
+    channelId?: string | null;
+    channelMode?: string | null;
+
+    /** GraphQL PlaybookUpdates checklist shape (camelCase item fields). Converted to snake_case for REST. */
+    checklists?: PlaybookChecklistUpdateFields[] | null;
+};
+
+/** Checklist update using GraphQL ChecklistUpdates field names. */
+export type PlaybookChecklistUpdateFields = {
+    title: string;
+    items: PlaybookChecklistItemUpdateFields[];
+};
+
+/** Checklist item update using GraphQL ChecklistItemUpdates field names. */
+export type PlaybookChecklistItemUpdateFields = {
+    id?: string;
+    title: string;
+    description?: string;
+    state?: string;
+    stateModified?: number;
+    assigneeID?: string;
+    assigneeModified?: number;
+    assigneeType?: string | null;
+    assigneePropertyFieldID?: string | null;
+    assigneeOnlyComplete?: boolean | null;
+    command?: string;
+    commandLastRun?: number;
+    dueDate?: number;
+    taskActions?: TaskAction[] | null;
+    conditionID?: string;
+    requirements?: TaskRequirement[] | null;
+};
+
+const playbookUpdateFieldMap: Record<Exclude<keyof PlaybookUpdateFields, 'checklists'>, string> = {
+    title: 'title',
+    description: 'description',
+    public: 'public',
+    createPublicPlaybookRun: 'create_public_playbook_run',
+    reminderMessageTemplate: 'reminder_message_template',
+    reminderTimerDefaultSeconds: 'reminder_timer_default_seconds',
+    statusUpdateEnabled: 'status_update_enabled',
+    invitedUserIDs: 'invited_user_ids',
+    invitedGroupIDs: 'invited_group_ids',
+    inviteUsersEnabled: 'invite_users_enabled',
+    defaultOwnerID: 'default_owner_id',
+    defaultOwnerEnabled: 'default_owner_enabled',
+    broadcastChannelIDs: 'broadcast_channel_ids',
+    broadcastEnabled: 'broadcast_enabled',
+    webhookOnCreationURLs: 'webhook_on_creation_urls',
+    webhookOnCreationEnabled: 'webhook_on_creation_enabled',
+    messageOnJoin: 'message_on_join',
+    messageOnJoinEnabled: 'message_on_join_enabled',
+    retrospectiveReminderIntervalSeconds: 'retrospective_reminder_interval_seconds',
+    retrospectiveTemplate: 'retrospective_template',
+    retrospectiveEnabled: 'retrospective_enabled',
+    webhookOnStatusUpdateURLs: 'webhook_on_status_update_urls',
+    webhookOnStatusUpdateEnabled: 'webhook_on_status_update_enabled',
+    signalAnyKeywords: 'signal_any_keywords',
+    signalAnyKeywordsEnabled: 'signal_any_keywords_enabled',
+    categorizeChannelEnabled: 'categorize_channel_enabled',
+    categoryName: 'category_name',
+    runSummaryTemplateEnabled: 'run_summary_template_enabled',
+    runSummaryTemplate: 'run_summary_template',
+    channelNameTemplate: 'channel_name_template',
+    channelNameTemplateLocked: 'channel_name_template_locked',
+    createChannelMemberOnNewParticipant: 'create_channel_member_on_new_participant',
+    removeChannelMemberOnRemovedParticipant: 'remove_channel_member_on_removed_participant',
+    channelId: 'channel_id',
+    channelMode: 'channel_mode',
+};
+
+function toRestPlaybookChecklists(checklists: PlaybookChecklistUpdateFields[]) {
+    return checklists.map((checklist) => ({
+        title: checklist.title,
+        items: (checklist.items || []).map((item) => ({
+            id: item.id ?? '',
+            title: item.title,
+            description: item.description ?? '',
+            state: item.state ?? '',
+            state_modified: item.stateModified ?? 0,
+            assignee_id: item.assigneeID ?? '',
+            assignee_modified: item.assigneeModified ?? 0,
+            assignee_type: item.assigneeType ?? '',
+            assignee_property_field_id: item.assigneePropertyFieldID ?? '',
+            assignee_only_complete: Boolean(item.assigneeOnlyComplete),
+            command: item.command ?? '',
+            command_last_run: item.commandLastRun ?? 0,
+            due_date: item.dueDate ?? 0,
+            task_actions: item.taskActions ?? [],
+            condition_id: item.conditionID ?? '',
+            requirements: item.requirements ?? [],
+        })),
+    }));
+}
+
+export async function updatePlaybook(playbookId: string, updates: PlaybookUpdateFields): Promise<PlaybookWithChecklist> {
+    const body: Record<string, unknown> = {};
+    (Object.keys(playbookUpdateFieldMap) as Array<keyof typeof playbookUpdateFieldMap>).forEach((key) => {
+        if (updates[key] !== undefined) {
+            body[playbookUpdateFieldMap[key]] = updates[key];
+        }
+    });
+    if (updates.checklists !== undefined) {
+        body.checklists = updates.checklists === null ? null : toRestPlaybookChecklists(updates.checklists);
+    }
+
+    const {data} = await doFetchWithResponse<PlaybookWithChecklist>(`${apiUrl}/playbooks/${playbookId}`, {
+        method: 'PATCH',
+        body: JSON.stringify(body),
+    });
+    return data as PlaybookWithChecklist;
+}
+
 export async function updatePlaybookRunNumberPrefix(playbookId: Playbook['id'], runNumberPrefix: string) {
     await doFetchWithoutResponse(`${apiUrl}/playbooks/${playbookId}`, {
         method: 'PATCH',
@@ -405,6 +621,18 @@ export async function setAssigneeOnlyComplete(
     } catch (error) {
         return {error};
     }
+}
+
+export async function setChecklistItemTaskActions(
+    playbookRunId: string,
+    checklistNum: number,
+    itemNum: number,
+    taskActions: TaskAction[],
+) {
+    await doFetchWithoutResponse(`${apiUrl}/runs/${playbookRunId}/checklists/${checklistNum}/item/${itemNum}/task_actions`, {
+        method: 'PUT',
+        body: JSON.stringify({task_actions: taskActions}),
+    });
 }
 
 export async function setDueDate(playbookRunId: string, checklistNum: number, itemNum: number, date?: number) {
@@ -665,6 +893,18 @@ export const autoFollowPlaybook = async (playbookId: string, userId: string) => 
     });
 };
 
+export const addPlaybookMember = async (playbookId: string, userId: string) => {
+    await doFetchWithoutResponse(`${apiUrl}/playbooks/${playbookId}/members/${userId}`, {
+        method: 'PUT',
+    });
+};
+
+export const removePlaybookMember = async (playbookId: string, userId: string) => {
+    await doFetchWithoutResponse(`${apiUrl}/playbooks/${playbookId}/members/${userId}`, {
+        method: 'DELETE',
+    });
+};
+
 export const autoUnfollowPlaybook = async (playbookId: string, userId: string) => {
     await doFetchWithoutResponse(`${apiUrl}/playbooks/${playbookId}/autofollows/${userId}`, {
         method: 'DELETE',
@@ -732,6 +972,18 @@ export const requestJoinChannel = async (playbookRunId: string) => {
 export const isFavoriteItem = async (teamID: string, itemID: string, itemType: string) => {
     const data = await doGet<void>(`${apiUrl}/my_categories/favorites?team_id=${teamID}&item_id=${itemID}&type=${itemType}`);
     return Boolean(data);
+};
+
+export const setRunFavorite = async (playbookRunId: string, favorite: boolean) => {
+    await doFetchWithoutResponse(`${apiUrl}/runs/${playbookRunId}/favorite`, {
+        method: favorite ? 'PUT' : 'DELETE',
+    });
+};
+
+export const setPlaybookFavorite = async (playbookId: string, favorite: boolean) => {
+    await doFetchWithoutResponse(`${apiUrl}/playbooks/${playbookId}/favorite`, {
+        method: favorite ? 'PUT' : 'DELETE',
+    });
 };
 
 export const fetchMyCategories = async (teamID: string): Promise<Category[]> => {
@@ -1114,6 +1366,10 @@ export async function fetchPlaybookPropertyFields(playbookId: string, updatedSin
         return [];
     }
     return data;
+}
+
+export async function setRunPropertyValue(runId: string, propertyFieldId: string, value: unknown) {
+    return doPut<PropertyValue>(`${apiUrl}/runs/${runId}/property_fields/${propertyFieldId}/value`, JSON.stringify({value}));
 }
 
 export async function createPlaybookPropertyField(playbookId: string, propertyField: PropertyFieldInput): Promise<PropertyField> {

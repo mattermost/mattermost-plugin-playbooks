@@ -2582,6 +2582,17 @@ func TestGraphqlUpdateGuards(t *testing.T) {
 		})
 		require.Error(t, err)
 	})
+	t.Run("duplicate run number prefix returns ErrDuplicateEntry", func(t *testing.T) {
+		teamID := model.NewId()
+		first, err := playbookStore.Create(NewPBBuilder().WithTitle("first").WithTeamID(teamID).ToPlaybook())
+		require.NoError(t, err)
+		second, err := playbookStore.Create(NewPBBuilder().WithTitle("second").WithTeamID(teamID).ToPlaybook())
+		require.NoError(t, err)
+
+		require.NoError(t, playbookStore.GraphqlUpdate(first, map[string]interface{}{"RunNumberPrefix": "INC"}))
+		err = playbookStore.GraphqlUpdate(second, map[string]interface{}{"RunNumberPrefix": "inc"})
+		require.ErrorIs(t, err, app.ErrDuplicateEntry)
+	})
 }
 
 func TestConcurrentRunNumberIncrement(t *testing.T) {

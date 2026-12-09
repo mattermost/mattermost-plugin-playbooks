@@ -45,7 +45,7 @@ interface Task {
 
 interface Props {
     playbook: PlaybookWithChecklist | DraftPlaybookWithChecklist;
-    setPlaybook: React.Dispatch<React.SetStateAction<PlaybookWithChecklist | DraftPlaybookWithChecklist>>;
+    setPlaybook: (update: React.SetStateAction<PlaybookWithChecklist | DraftPlaybookWithChecklist>) => void | Promise<void>;
     setChangesMade?: (b: boolean) => void;
     curEditingMetric: EditingMetric | null;
     setCurEditingMetric: React.Dispatch<React.SetStateAction<EditingMetric | null>>;
@@ -124,9 +124,27 @@ const Metrics = ({
 
         if (curEditingMetric) {
             const metric = {...curEditingMetric.metric, target};
+
+            // Kick off the persisted update immediately; section_retrospective serializes
+            // concurrent savePlaybook calls against an optimistic ref so a follow-up
+            // delete/add cannot wipe this save. Do not await here — the next edit UI
+            // must open synchronously for typing (e2e and UX).
+            const editedID = curEditingMetric.metric.id;
+            const isNew = !editedID && curEditingMetric.index >= playbook.metrics.length;
             setPlaybook((pb) => {
+                // pb can already reflect queued edits the displayed list doesn't show yet.
                 const metrics = [...pb.metrics];
-                metrics.splice(curEditingMetric.index, 1, metric);
+                if (editedID) {
+                    const index = metrics.findIndex((m) => m.id === editedID);
+                    if (index < 0) {
+                        return pb;
+                    }
+                    metrics.splice(index, 1, metric);
+                } else if (isNew) {
+                    metrics.push(metric);
+                } else {
+                    metrics.splice(curEditingMetric.index, 1, metric);
+                }
                 length = metrics.length;
 
                 return {
@@ -159,9 +177,15 @@ const Metrics = ({
     };
 
     const confirmedDelete = () => {
+        const displayed = playbook.metrics[deletingIdx];
         setPlaybook((pb) => {
+            // pb can already reflect queued edits the displayed list doesn't show yet.
+            const index = displayed?.id ? pb.metrics.findIndex((m) => m.id === displayed.id) : deletingIdx;
+            if (index < 0) {
+                return pb;
+            }
             const metrics = [...pb.metrics];
-            metrics.splice(deletingIdx, 1);
+            metrics.splice(index, 1);
 
             return {
                 ...pb,

@@ -101,6 +101,9 @@ type Playbook struct {
 	// Deprecated: preserved for backwards compatibility with v1.27
 	BroadcastEnabled             bool `json:"broadcast_enabled" export:"-"`
 	WebhookOnStatusUpdateEnabled bool `json:"webhook_on_status_update_enabled" export:"-"`
+
+	// IsFavorite is populated on list responses when requested; not persisted on the playbook row.
+	IsFavorite bool `json:"is_favorite" export:"-"`
 }
 
 const (
@@ -533,6 +536,12 @@ type PlaybookService interface {
 	// Get top playbooks for users
 	GetTopPlaybooksForUser(teamID, userID string, opts *InsightsOpts) (*PlaybooksInsightsList, error)
 
+	// AddPlaybookMember adds a user as a member to a playbook. userID is the acting user.
+	AddPlaybookMember(playbookID, memberID, userID string) error
+
+	// RemovePlaybookMember removes a user from a playbook. userID is the acting user.
+	RemovePlaybookMember(playbookID, memberID, userID string) error
+
 	// CreatePropertyField creates a property field for a playbook and bumps the playbook's updated_at
 	CreatePropertyField(playbookID string, propertyField PropertyField) (*PropertyField, error)
 
@@ -574,6 +583,15 @@ type PlaybookService interface {
 	// UpdateChannelNameTemplateLocked updates only the channel name template lock
 	// setting for a playbook.
 	UpdateChannelNameTemplateLocked(playbookID string, locked bool, userID string) error
+
+	// GraphqlUpdate applies a partial field update using a setmap (same path as the
+	// GraphQL updatePlaybook mutation and PATCH /playbooks/{id}). userID is the
+	// acting user and is recorded on the audit record.
+	GraphqlUpdate(id string, setmap map[string]interface{}, userID string) error
+
+	// ValidateRunNumberPrefixUnique returns ErrDuplicateEntry if prefix is already used by
+	// another active playbook on the team. Pass excludeID of the playbook being updated.
+	ValidateRunNumberPrefixUnique(teamID, prefix, excludeID string) error
 
 	// GetTeamPlaybookSchemeRoles returns the playbook role names the team's scheme assigns,
 	// falling back to the built-in roles when the team has no scheme.
@@ -795,6 +813,9 @@ func (o PlaybookFilterOptions) Validate() (PlaybookFilterOptions, error) {
 	options := o.Clone()
 
 	if options.PerPage <= 0 {
+		options.PerPage = PerPageDefault
+	}
+	if options.PerPage > PerPageDefault {
 		options.PerPage = PerPageDefault
 	}
 
