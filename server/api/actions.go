@@ -78,6 +78,18 @@ func (a *ActionsHandler) createChannelAction(c *Context, w http.ResponseWriter, 
 	}
 
 	id, err := a.channelActionsService.Create(channelAction)
+	var existsErr *app.ChannelActionExistsError
+	if errors.As(err, &existsErr) {
+		c.logger.WithError(err).Warn("unable to create action")
+		ReturnJSON(w, &struct {
+			Error            string `json:"error"`
+			ExistingActionID string `json:"existing_action_id"`
+		}{
+			Error:            existsErr.Error(),
+			ExistingActionID: existsErr.ExistingActionID,
+		}, http.StatusConflict)
+		return
+	}
 	if err != nil {
 		a.HandleErrorWithCode(w, c.logger, http.StatusInternalServerError, "unable to create action", err)
 		return

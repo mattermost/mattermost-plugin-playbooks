@@ -4,11 +4,14 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"net/http"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/mattermost/mattermost/server/public/model"
 
@@ -118,11 +121,39 @@ func TestActionCreation(t *testing.T) {
 		assert.NoError(t, err)
 		assert.NotEmpty(t, actionID)
 
-		// Try to create the same action again
-		_, err = e.PlaybooksClient.Actions.Create(context.Background(), channel.Id, action)
+		// Turn the action off, which keeps it in the channel
+		actions, err := e.PlaybooksClient.Actions.List(context.Background(), channel.Id, client.ChannelActionListOptions{})
+		require.NoError(t, err)
+		require.Len(t, actions, 1)
+		actions[0].Enabled = false
+		require.NoError(t, e.PlaybooksClient.Actions.Update(context.Background(), actions[0]))
 
-		// Verify that the API fails with a 500 error
-		requireErrorWithStatusCode(t, err, http.StatusInternalServerError)
+		// Try to create the same action again
+		body, err := json.Marshal(action)
+		require.NoError(t, err)
+		url := e.ServerClient.URL + "/plugins/" + manifest.Id + "/api/v0/actions/channels/" + channel.Id
+		req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, url, bytes.NewReader(body))
+		require.NoError(t, err)
+		req.Header.Set(model.HeaderAuth, e.ServerClient.AuthType+" "+e.ServerClient.AuthToken)
+		resp, err := e.ServerClient.HTTPClient.Do(req)
+		require.NoError(t, err)
+		defer resp.Body.Close()
+
+		// Verify that the API fails with a 409 that points at the existing action
+		require.Equal(t, http.StatusConflict, resp.StatusCode)
+		var result struct {
+			Error            string `json:"error"`
+			ExistingActionID string `json:"existing_action_id"`
+		}
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&result))
+		assert.Equal(t, `an action with action type "categorize_channel" and trigger type "new_member_joins" already exists in this channel`, result.Error)
+		assert.Equal(t, actionID, result.ExistingActionID)
+
+		// Verify that no second action was created
+		actions, err = e.PlaybooksClient.Actions.List(context.Background(), channel.Id, client.ChannelActionListOptions{})
+		require.NoError(t, err)
+		require.Len(t, actions, 1)
+		assert.Equal(t, actionID, actions[0].ID)
 	})
 
 	t.Run("create invalid action - wrong action type", func(t *testing.T) {
