@@ -27,10 +27,10 @@ const metaSep = "  ·  "
 func writeMetaStrip(b *bytes.Buffer, fields []report.Field) {
 	parts := make([]string, 0, len(fields))
 	for _, f := range fields {
-		if f.Value == "" {
+		if len(f.Value) == 0 {
 			continue
 		}
-		parts = append(parts, fmt.Sprintf("**%s**: %s", escapeText(f.Label), escapeText(f.Value)))
+		parts = append(parts, fmt.Sprintf("**%s**: %s", escapeText(f.Label), escapeText(f.Value.String())))
 	}
 	if len(parts) == 0 {
 		return
@@ -44,10 +44,10 @@ func writeMetaStrip(b *bytes.Buffer, fields []report.Field) {
 func writeDetails(b *bytes.Buffer, title string, fields []report.Field) {
 	fmt.Fprintf(b, "**%s**\n\n", escapeText(title))
 	for _, f := range fields {
-		if f.Value == "" {
+		if len(f.Value) == 0 {
 			continue
 		}
-		value := escapeText(f.Value)
+		value := escapeText(f.Value.String())
 		if f.URL != "" {
 			value = fmt.Sprintf("[%s](%s)", value, linkDestination(f.URL))
 		}
@@ -69,7 +69,7 @@ func writeStats(b *bytes.Buffer, stats []report.Stat) {
 		if s.Hint != "" {
 			value += " (" + s.Hint + ")"
 		}
-		fields = append(fields, report.Field{Label: s.Label, Value: value})
+		fields = append(fields, report.Field{Label: s.Label, Value: report.Text{{Text: value}}})
 	}
 	writeMetaStrip(b, fields)
 }
@@ -220,8 +220,8 @@ func writeChecklists(b *bytes.Buffer, s report.ChecklistSection) {
 			b.WriteString("\n")
 
 			var meta []string
-			if it.Assignee != "" {
-				meta = append(meta, escapeText(it.Assignee))
+			if len(it.Assignee) > 0 {
+				meta = append(meta, escapeText(it.Assignee.String()))
 			}
 			if it.Due != "" {
 				meta = append(meta, escapeText(it.Due))
@@ -229,8 +229,8 @@ func writeChecklists(b *bytes.Buffer, s report.ChecklistSection) {
 			if it.Command != "" {
 				meta = append(meta, codeSpan(it.Command))
 			}
-			if it.Completed != "" {
-				meta = append(meta, escapeText(it.Completed))
+			if len(it.Completed) > 0 {
+				meta = append(meta, escapeText(it.Completed.String()))
 			}
 			if len(meta) > 0 {
 				b.WriteString("  *(")
@@ -269,12 +269,12 @@ func writeLines(b *bytes.Buffer, text, prefix string) {
 }
 
 func postHeader(p report.Post, reply bool) string {
-	header := fmt.Sprintf("**%s** · %s", escapeText(p.Author), escapeText(p.Date))
+	header := fmt.Sprintf("**%s** · %s", escapeText(p.Author.String()), escapeText(p.Date))
 	if reply {
 		header = "↳ " + header
 	}
-	if p.ParentLabel != "" {
-		header += "  *(" + escapeText(p.ParentLabel) + ")*"
+	if len(p.ParentLabel) > 0 {
+		header += "  *(" + escapeText(p.ParentLabel.String()) + ")*"
 	}
 	return header
 }

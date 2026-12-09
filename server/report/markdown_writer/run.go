@@ -45,8 +45,8 @@ func RenderRunMarkdown(r *report.RunReport) []byte {
 			writeEmpty(&b, r.Timeline.Empty)
 		} else {
 			for _, ev := range r.Timeline.Events {
-				fmt.Fprintf(&b, "- **%s** · %s\n", escapeText(ev.Date), escapeText(ev.Headline))
-				detail := strings.TrimSpace(escapeText(ev.DetailPlain) + " " + ev.Detail)
+				fmt.Fprintf(&b, "- **%s** · %s\n", escapeText(ev.Date), escapeText(ev.Headline.String()))
+				detail := strings.TrimSpace(escapeText(ev.DetailPlain.String()) + " " + ev.Detail)
 				if detail == "" {
 					continue
 				}
@@ -65,8 +65,8 @@ func RenderRunMarkdown(r *report.RunReport) []byte {
 
 	if !r.Retrospective.Omitted {
 		writeHeading(&b, 2, r.Retrospective.Title)
-		if r.Retrospective.Note != "" {
-			writeEmpty(&b, r.Retrospective.Note)
+		if len(r.Retrospective.Note) > 0 {
+			writeEmpty(&b, r.Retrospective.Note.String())
 		} else if r.Retrospective.Body == "" && len(r.Retrospective.Metrics) == 0 {
 			writeEmpty(&b, r.Retrospective.Empty)
 		}
