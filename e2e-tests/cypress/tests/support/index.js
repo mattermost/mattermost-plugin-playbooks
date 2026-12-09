@@ -263,4 +263,10 @@ function resetUserPreference(userId) {
     cy.apiSaveStartTrialModal(userId, 'true');
     cy.apiSaveUnreadScrollPositionPreference(userId, 'start_from_left_off');
     cy.apiSaveDraftsTourTipPreference(userId, 'true');
+
+    // The helpers type into a plain textarea, which the rich text editor replaces.
+    cy.apiSaveUserPreference([
+        {user_id: userId, category: 'display_settings', name: 'wysiwyg_editor', value: 'false'},
+        {user_id: userId, category: 'wysiwyg_editor_tour_tip', name: userId, value: '1'},
+    ], userId);
 }
