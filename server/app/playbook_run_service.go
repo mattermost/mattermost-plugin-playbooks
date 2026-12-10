@@ -6428,7 +6428,7 @@ func (s *PlaybookRunServiceImpl) PostPropertyChangeMessage(userID string, run *P
 	}
 
 	// Post the message
-	_, err = s.poster.PostMessage(run.ChannelID, message)
+	_, err = s.poster.PostMessage(run.ChannelID, "%s", message)
 	if err != nil {
 		logrus.WithError(err).WithFields(logrus.Fields{
 			"user_id":           userID,
