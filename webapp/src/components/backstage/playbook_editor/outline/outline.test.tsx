@@ -28,6 +28,8 @@ interface SectionActionsProps {
     onNewChannelOnlyChange?: (u: {new_channel_only: boolean}) => void;
     autoArchiveChannel?: boolean;
     onAutoArchiveChange?: (u: {auto_archive_channel: boolean}) => void;
+    phases?: {enabled: boolean; useTaskLists: boolean; custom: Array<{id: string; title: string}>};
+    onPhasesChange?: (change: {phases_enabled?: boolean; use_checklists_as_phases?: boolean; custom_phases?: Array<{id: string; title: string}>}) => void;
 }
 let actionsProps: SectionActionsProps | null = null;
 let capturedNewChannelOnly = false;
@@ -888,5 +890,70 @@ describe('Outline — auto-archive optimistic state', () => {
         });
 
         expect(capturedAutoArchiveChannel).toBe(true);
+    });
+});
+
+// --- Tests: phase settings ---
+
+describe('Outline — phase settings saves', () => {
+    const A = {id: 'a'.repeat(26), title: 'A'};
+    const B = {id: 'b'.repeat(26), title: 'B'};
+    const C = {id: 'c'.repeat(26), title: 'C'};
+    const D = {id: 'd'.repeat(26), title: 'D'};
+
+    const renderWithPhases = () => renderer.create(
+        <Outline
+            playbook={makePlaybook()}
+            refetch={jest.fn()}
+            restPlaybook={{...makeRestPlaybook(false), phases_enabled: true, use_checklists_as_phases: false, custom_phases: [A]}}
+        />,
+    );
+    const shownPhases = () => actionsProps!.phases!.custom.map((phase) => phase.title);
+    const changePhases = async (custom: Array<{id: string; title: string}>) => {
+        await act(async () => {
+            actionsProps!.onPhasesChange!({custom_phases: custom});
+            await flush();
+        });
+    };
+
+    it('keeps a successful edit visible after the save', async () => {
+        mockSavePlaybook.mockResolvedValue({} as any);
+        renderWithPhases();
+
+        await changePhases([A, B]);
+
+        expect(mockSavePlaybook).toHaveBeenCalledWith(expect.objectContaining({custom_phases: [A, B]}));
+        expect(shownPhases()).toEqual(['A', 'B']);
+    });
+
+    it('goes back to the last confirmed phases, not the ones the page loaded with, when a save fails', async () => {
+        mockSavePlaybook.mockResolvedValue({} as any);
+        renderWithPhases();
+        await changePhases([A, B]);
+
+        // # The next save cannot read the latest playbook
+        mockClientFetchPlaybook.mockRejectedValueOnce(new Error('network error'));
+        await changePhases([A, B, C]);
+
+        // * The phases the server has are shown, not those the page loaded with
+        expect(shownPhases()).toEqual(['A', 'B']);
+
+        // # Another phase is added after the failure
+        mockSavePlaybook.mockClear();
+        await changePhases([...actionsProps!.phases!.custom, D]);
+
+        // * It is saved on top of what the server has, so B is not lost
+        expect(mockSavePlaybook).toHaveBeenCalledTimes(1);
+        expect(mockSavePlaybook).toHaveBeenCalledWith(expect.objectContaining({custom_phases: [A, B, D]}));
+        expect(shownPhases()).toEqual(['A', 'B', 'D']);
+    });
+
+    it('goes back to the loaded phases when the first save fails', async () => {
+        mockSavePlaybook.mockRejectedValue(new Error('server error'));
+        renderWithPhases();
+
+        await changePhases([A, B]);
+
+        expect(shownPhases()).toEqual(['A']);
     });
 });

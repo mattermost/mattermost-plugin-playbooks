@@ -6,7 +6,10 @@ package app
 import (
 	"cmp"
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"io"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -24,6 +27,14 @@ const (
 	maxTranscriptPosts       = 5000
 	maxTranscriptBytes int64 = 50 * 1024 * 1024
 	transcriptPageSize       = 200
+)
+
+// Profile picture caps: users beyond maxReportAvatars, and pictures larger
+// than maxAvatarBytes, are shown with a placeholder.
+const (
+	maxReportAvatars       = 100
+	avatarFetchConcurrency = 8
+	maxAvatarBytes         = 1024 * 1024
 )
 
 // ReportService assembles the sanitized RenderContext for the renderer. The
@@ -45,12 +56,15 @@ func NewReportService(playbookService PlaybookService, propertyService PropertyS
 
 // AssembleRunReportContext builds the sanitized RenderContext for a run. The
 // caller must have checked that userID can view the run; the transcript is
-// only included when userID is a member of the run's channel.
+// only included when userID is a member of the run's channel. withAvatars
+// fetches the profile pictures of the users the report shows, which only the
+// HTML report embeds.
 func (s *ReportService) AssembleRunReportContext(
 	ctx context.Context,
 	run *PlaybookRun,
 	userID string,
 	sections report.SectionFlags,
+	withAvatars bool,
 ) (report.RenderContext, error) {
 	// The run page leaves out a disabled retrospective, so the report does too.
 	sections.Retrospective = sections.Retrospective && run.RetrospectiveEnabled
@@ -151,6 +165,10 @@ func (s *ReportService) AssembleRunReportContext(
 		userIDs = append(userIDs, p.AuthorID)
 	}
 	rc.Users = s.batchResolveUsers(userIDs)
+	listedIDs := s.resolveUsernames(rc.Users, participantListUsernames(rc.TimelineEvents))
+	if withAvatars {
+		s.attachAvatars(ctx, rc.Users, shownUserIDs(run, rc, listedIDs))
+	}
 	if !s.canSeeFullNames(userID) {
 		for id, u := range rc.Users {
 			u.DisplayName = u.Username
@@ -354,6 +372,187 @@ func (s *ReportService) batchResolveUsers(ids []string) map[string]report.Render
 		out[id] = s.resolveUser(id)
 	}
 	return out
+}
+
+// participantListUsernames lists the users of the timeline's participant
+// changes of several users, which the events name only by username.
+func participantListUsernames(events []report.RenderTimelineEvent) []string {
+	var usernames []string
+	for _, ev := range events {
+		if ev.EventType != string(ParticipantsChanged) {
+			continue
+		}
+		var details struct {
+			Users []string `json:"users"`
+		}
+		if json.Unmarshal([]byte(ev.Details), &details) == nil && len(details.Users) > 1 {
+			usernames = append(usernames, details.Users...)
+		}
+	}
+	return usernames
+}
+
+// resolveUsernames adds the users with the given usernames to users, looking
+// up those it doesn't hold yet in one call, and returns the IDs of all those
+// it resolved. A username no user has any more, or a failed lookup, leaves
+// the name shown as stored, without a picture.
+func (s *ReportService) resolveUsernames(users map[string]report.RenderUser, usernames []string) []string {
+	idByUsername := make(map[string]string, len(users))
+	for id, u := range users {
+		if u.Username != "" {
+			idByUsername[u.Username] = id
+		}
+	}
+	var missing []string
+	asked := make(map[string]bool, len(usernames))
+	for _, username := range usernames {
+		if _, ok := idByUsername[username]; username != "" && !ok && !asked[username] {
+			asked[username] = true
+			missing = append(missing, username)
+		}
+	}
+	if len(missing) > 0 {
+		if found, err := s.pluginAPI.User.ListByUsernames(missing); err == nil {
+			for _, u := range found {
+				if u != nil {
+					users[u.Id] = renderUserFromModel(u)
+					idByUsername[u.Username] = u.Id
+				}
+			}
+		}
+	}
+
+	var ids []string
+	for _, username := range usernames {
+		if id, ok := idByUsername[username]; ok {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+// shownUserIDs lists the users the report's selected sections show, roughly
+// in the order the report shows them, so the picture cap keeps the ones
+// shown first. It may repeat a user. listedIDs are the users of the
+// timeline's participant lists.
+func shownUserIDs(run *PlaybookRun, rc report.RenderContext, listedIDs []string) []string {
+	ids := append([]string{run.OwnerUserID}, run.ParticipantIDs...)
+	for _, a := range rc.Attributes {
+		ids = append(ids, a.UserIDs...)
+	}
+	for _, su := range rc.StatusUpdates {
+		ids = append(ids, su.AuthorID)
+	}
+	for _, ev := range rc.TimelineEvents {
+		ids = append(ids, report.TimelineEventUserIDs(ev)...)
+	}
+	ids = append(ids, listedIDs...)
+	if rc.Sections.Retrospective {
+		ids = append(ids, rc.Retrospective.CanceledByID)
+	}
+	if rc.Sections.Checklists {
+		for _, cl := range rc.Checklists {
+			for _, it := range cl.Items {
+				ids = append(ids, it.AssigneeID, it.StateUserID)
+			}
+		}
+	}
+	// The transcript is fetched newest first; the report shows it oldest first.
+	for _, p := range slices.Backward(rc.Transcript) {
+		ids = append(ids, p.AuthorID)
+	}
+	return ids
+}
+
+// attachAvatars fetches the profile pictures of the first maxReportAvatars
+// resolved users, in the order ids names them. A user beyond the cap, or
+// whose picture can't be fetched or isn't a PNG or JPEG, gets no picture.
+// When ctx ends it returns at once with the pictures fetched so far; fetches
+// still running can't be canceled and finish in the background.
+func (s *ReportService) attachAvatars(ctx context.Context, users map[string]report.RenderUser, ids []string) {
+	var wanted []string
+	seen := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		if u, ok := users[id]; ok && u.Username != "" && !seen[id] {
+			seen[id] = true
+			wanted = append(wanted, id)
+		}
+	}
+	if len(wanted) > maxReportAvatars {
+		wanted = wanted[:maxReportAvatars]
+	}
+
+	type fetched struct {
+		id, avatar string
+	}
+	// Buffered for every fetch, so one finishing after ctx ended never blocks.
+	results := make(chan fetched, len(wanted))
+	sem := make(chan struct{}, avatarFetchConcurrency)
+	started := 0
+dispatch:
+	for _, id := range wanted {
+		if ctx.Err() != nil {
+			break
+		}
+		select {
+		case sem <- struct{}{}:
+		case <-ctx.Done():
+			break dispatch
+		}
+		started++
+		go func() {
+			defer func() { <-sem }()
+			results <- fetched{id, s.fetchAvatar(id)}
+		}()
+	}
+
+	keep := func(r fetched) {
+		if r.avatar != "" {
+			u := users[r.id]
+			u.Avatar = r.avatar
+			users[r.id] = u
+		}
+	}
+	for range started {
+		select {
+		case r := <-results:
+			keep(r)
+		case <-ctx.Done():
+			for {
+				select {
+				case r := <-results:
+					keep(r)
+				default:
+					return
+				}
+			}
+		}
+	}
+}
+
+// fetchAvatar returns a user's profile picture as a data URI, or nothing
+// when it can't be fetched or embedded.
+func (s *ReportService) fetchAvatar(id string) string {
+	r, err := s.pluginAPI.User.GetProfileImage(id)
+	if err != nil {
+		return ""
+	}
+	data, err := io.ReadAll(r)
+	if err != nil || len(data) > maxAvatarBytes {
+		return ""
+	}
+	return avatarDataURI(data)
+}
+
+// avatarDataURI embeds a PNG or JPEG picture as a data URI, judging the type
+// by the content; anything else is left out.
+func avatarDataURI(data []byte) string {
+	switch contentType := http.DetectContentType(data); contentType {
+	case "image/png", "image/jpeg":
+		return "data:" + contentType + ";base64," + base64.StdEncoding.EncodeToString(data)
+	default:
+		return ""
+	}
 }
 
 func (s *ReportService) resolveUser(id string) report.RenderUser {

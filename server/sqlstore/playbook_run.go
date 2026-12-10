@@ -72,6 +72,7 @@ type sqlPlaybookRun struct {
 	app.PlaybookRun
 	ChecklistsJSON                        json.RawMessage
 	TimingMetricsJSON                     json.RawMessage
+	CustomPhasesJSON                      json.RawMessage
 	ConcatenatedInvitedUserIDs            string
 	ConcatenatedInvitedGroupIDs           string
 	ConcatenatedParticipantIDs            string
@@ -233,7 +234,8 @@ func NewPlaybookRunStore(pluginAPI PluginAPIClient, sqlStore *SQLStore) app.Play
 			"CreateChannelMemberOnNewParticipant", "RemoveChannelMemberOnRemovedParticipant",
 			"COALESCE(CategoryName, '') CategoryName", "SummaryModifiedAt", "i.RunType AS Type",
 			"i.RunNumber", "i.SequentialID",
-			"i.ChannelCreatedByRun", "i.AutoArchivedChannel", "i.AutoArchiveChannel",
+			"i.ChannelCreatedByRun", "i.AutoArchivedChannel", "i.AutoArchiveChannel", "i.UseChecklistsAsPhases", "i.CustomPhasesJSON",
+			"i.PhaseOverrideChecklistID", "i.PhaseOverrideSetBy", "i.PhaseOverrideSetAt", "i.PhaseLedgerToken",
 			"i.TimingMetricsJSON", "i.Exercise").
 		Column(participantsCol).
 		From("IR_Incident AS i")
@@ -549,6 +551,8 @@ func (s *playbookRunStore) CreatePlaybookRun(playbookRun *app.PlaybookRun) (*app
 			"ChannelCreatedByRun":                     rawPlaybookRun.ChannelCreatedByRun,
 			"AutoArchivedChannel":                     rawPlaybookRun.AutoArchivedChannel,
 			"AutoArchiveChannel":                      rawPlaybookRun.AutoArchiveChannel,
+			"UseChecklistsAsPhases":                   rawPlaybookRun.UseChecklistsAsPhases,
+			"CustomPhasesJSON":                        rawPlaybookRun.CustomPhasesJSON,
 			"TimingMetricsJSON":                       rawPlaybookRun.TimingMetricsJSON,
 			"Exercise":                                rawPlaybookRun.Exercise,
 			// Preserved for backwards compatibility with v1.2
@@ -572,7 +576,8 @@ func (s *playbookRunStore) UpdatePlaybookRun(playbookRun *app.PlaybookRun) (*app
 
 // UpdatePlaybookRunWithStateChanges updates a playbook run and appends the checklist item state
 // changes in the same transaction. It fails with app.ErrPlaybookRunChanged when the run was updated
-// after playbookRun was loaded, so the caller can reload the run and apply its change again.
+// after playbookRun was loaded, so the caller can reload the run and apply its change again, and with
+// app.ErrPlaybookRunNotActive when the run is finished.
 func (s *playbookRunStore) UpdatePlaybookRunWithStateChanges(playbookRun *app.PlaybookRun, changes []app.ChecklistItemStateChange) (*app.PlaybookRun, error) {
 	return s.updatePlaybookRun(playbookRun, changes, true)
 }
@@ -603,11 +608,17 @@ func (s *playbookRunStore) updatePlaybookRun(playbookRun *app.PlaybookRun, chang
 	defer s.store.finalizeTransaction(tx)
 
 	if failIfChanged {
-		var storedUpdateAt int64
-		if err = tx.Get(&storedUpdateAt, "SELECT UpdateAt FROM IR_Incident WHERE ID = $1 FOR UPDATE", playbookRun.ID); err != nil {
+		var stored struct {
+			UpdateAt      int64
+			CurrentStatus string
+		}
+		if err = tx.Get(&stored, "SELECT UpdateAt, CurrentStatus FROM IR_Incident WHERE ID = $1 FOR UPDATE", playbookRun.ID); err != nil {
 			return nil, errors.Wrapf(err, "failed to lock playbook run with id '%s'", playbookRun.ID)
 		}
-		if storedUpdateAt != loadedUpdateAt {
+		if stored.CurrentStatus == app.StatusFinished {
+			return nil, app.ErrPlaybookRunNotActive
+		}
+		if stored.UpdateAt != loadedUpdateAt {
 			return nil, app.ErrPlaybookRunChanged
 		}
 	}
@@ -727,6 +738,72 @@ func (s *playbookRunStore) GetChecklistItemStateChanges(playbookRunID string) ([
 		return nil, errors.Wrapf(err, "failed to get checklist item state changes for run with id '%s'", playbookRunID)
 	}
 	return changes, nil
+}
+
+// CommitPhaseChange claims the run's phase ledger token and writes the phase change in one
+// transaction, so a reader sees either the old token without the events or the new token with them.
+func (s *playbookRunStore) CommitPhaseChange(change app.PhaseChange) ([]app.TimelineEvent, error) {
+	tx, err := s.store.db.Beginx()
+	if err != nil {
+		return nil, errors.Wrap(err, "could not begin transaction")
+	}
+	defer s.store.finalizeTransaction(tx)
+
+	var stored struct {
+		PhaseLedgerToken string
+		CurrentStatus    string
+	}
+	err = tx.Get(&stored, "SELECT PhaseLedgerToken, CurrentStatus FROM IR_Incident WHERE ID = $1 FOR UPDATE", change.PlaybookRunID)
+	if err == sql.ErrNoRows {
+		return nil, errors.Wrapf(app.ErrNotFound, "playbook run with id '%s' does not exist", change.PlaybookRunID)
+	} else if err != nil {
+		return nil, errors.Wrapf(err, "failed to lock playbook run with id '%s'", change.PlaybookRunID)
+	}
+	if stored.PhaseLedgerToken != change.ExpectedToken {
+		return nil, app.ErrPlaybookRunChanged
+	}
+	// Finishing a run does not change the token.
+	if stored.CurrentStatus == app.StatusFinished {
+		return nil, app.ErrPlaybookRunNotActive
+	}
+
+	set := map[string]interface{}{"PhaseLedgerToken": change.NextToken}
+	if change.Override != nil {
+		set["PhaseOverrideChecklistID"] = change.Override.ChecklistID
+		set["PhaseOverrideSetBy"] = change.Override.SetBy
+		set["PhaseOverrideSetAt"] = change.Override.SetAt
+	}
+	// UpdateAt is left alone: concurrent task changes are unaffected by a phase change and must not
+	// be told the run changed.
+	if _, err = s.store.execBuilder(tx, sq.Update("IR_Incident").SetMap(set).Where(sq.Eq{"ID": change.PlaybookRunID})); err != nil {
+		return nil, errors.Wrapf(err, "failed to record the phases of run with id '%s'", change.PlaybookRunID)
+	}
+
+	created := make([]app.TimelineEvent, 0, len(change.Events))
+	if len(change.Events) > 0 {
+		insert := sq.Insert("IR_TimelineEvent").
+			Columns("ID", "IncidentID", "CreateAt", "DeleteAt", "EventAt", "EventType", "Summary", "Details", "PostID", "SubjectUserID", "CreatorUserID")
+		for _, event := range change.Events {
+			if event.EventType == "" {
+				return nil, errors.New("needs event type")
+			}
+			event.ID = model.NewId()
+			event.PlaybookRunID = change.PlaybookRunID
+			if event.CreateAt == 0 {
+				event.CreateAt = model.GetMillis()
+			}
+			insert = insert.Values(event.ID, event.PlaybookRunID, event.CreateAt, event.DeleteAt, event.EventAt, string(event.EventType), event.Summary, event.Details, event.PostID, event.SubjectUserID, event.CreatorUserID)
+			created = append(created, event)
+		}
+		if _, err = s.store.execBuilder(tx, insert); err != nil {
+			return nil, errors.Wrapf(err, "failed to insert the phase events of run with id '%s'", change.PlaybookRunID)
+		}
+	}
+
+	if err = tx.Commit(); err != nil {
+		return nil, errors.Wrap(err, "could not commit transaction")
+	}
+	return created, nil
 }
 
 // GetChecklistItemStateChangesForRuns returns the state changes of each of the given runs, oldest
@@ -1324,6 +1401,12 @@ func (s *playbookRunStore) toPlaybookRun(rawPlaybookRun sqlPlaybookRun) (*app.Pl
 		return nil, errors.Wrapf(err, "failed to unmarshal checklists json for playbook run id: %s", rawPlaybookRun.ID)
 	}
 
+	if len(rawPlaybookRun.CustomPhasesJSON) > 2 {
+		if err := json.Unmarshal(rawPlaybookRun.CustomPhasesJSON, &playbookRun.CustomPhases); err != nil {
+			return nil, errors.Wrapf(err, "failed to unmarshal custom phases json for playbook run id: %s", rawPlaybookRun.ID)
+		}
+	}
+
 	if len(rawPlaybookRun.TimingMetricsJSON) > 2 {
 		if err := json.Unmarshal(rawPlaybookRun.TimingMetricsJSON, &playbookRun.TimingMetrics); err != nil {
 			return nil, errors.Wrapf(err, "failed to unmarshal timing metrics json for playbook run id: %s", rawPlaybookRun.ID)
@@ -1808,10 +1891,16 @@ func toSQLPlaybookRun(playbookRun app.PlaybookRun) (*sqlPlaybookRun, error) {
 		return nil, errors.Wrapf(err, "failed to marshal timing metrics for playbook run id '%s'", playbookRun.ID)
 	}
 
+	customPhasesJSON, err := customPhasesToJSON(playbookRun.CustomPhases)
+	if err != nil {
+		return nil, errors.Wrapf(err, "failed to marshal custom phases for playbook run id '%s'", playbookRun.ID)
+	}
+
 	return &sqlPlaybookRun{
 		PlaybookRun:                           playbookRun,
 		ChecklistsJSON:                        checklistsJSON,
 		TimingMetricsJSON:                     timingMetricsJSON,
+		CustomPhasesJSON:                      customPhasesJSON,
 		ConcatenatedInvitedUserIDs:            strings.Join(playbookRun.InvitedUserIDs, ","),
 		ConcatenatedInvitedGroupIDs:           strings.Join(playbookRun.InvitedGroupIDs, ","),
 		ConcatenatedBroadcastChannelIDs:       strings.Join(playbookRun.BroadcastChannelIDs, ","),

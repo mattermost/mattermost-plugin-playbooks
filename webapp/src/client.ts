@@ -366,6 +366,34 @@ export async function setOwner(playbookRunId: string, ownerId: string) {
     }
 }
 
+// Moves a run with phases of its own to the next phase, finishing the one it leaves unless asked not to.
+// The server refuses the move (409) when expectedCurrentPhaseId is no longer the current phase.
+export async function moveToNextPhase(playbookRunId: string, closeCurrent: boolean, expectedCurrentPhaseId: string) {
+    try {
+        const body = {close_current: closeCurrent, expected_current_phase_id: expectedCurrentPhaseId};
+        return await doPost(`${apiUrl}/runs/${playbookRunId}/phases/move`, JSON.stringify(body));
+    } catch (error) {
+        return {error};
+    }
+}
+
+// Marks a phase of a run with phases of its own done ("done"), or reopens it ("started").
+export async function setPhaseState(playbookRunId: string, phaseId: string, state: 'done' | 'started') {
+    try {
+        return await doPut(`${apiUrl}/runs/${playbookRunId}/phases/${phaseId}/state`, JSON.stringify({state}));
+    } catch (error) {
+        return {error};
+    }
+}
+
+export async function setRunPhase(playbookRunId: string, checklistId: string) {
+    try {
+        return await doPut(`${apiUrl}/runs/${playbookRunId}/phase`, JSON.stringify({checklist_id: checklistId}));
+    } catch (error) {
+        return {error};
+    }
+}
+
 async function putAssignee(playbookRunId: string, checklistNum: number, itemNum: number, body: Record<string, unknown>) {
     try {
         return await doPut(`${apiUrl}/runs/${playbookRunId}/checklists/${checklistNum}/item/${itemNum}/assignee`, JSON.stringify(body));

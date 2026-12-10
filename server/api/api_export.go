@@ -159,7 +159,7 @@ func (h *ExportHandler) exportRun(c *Context, w http.ResponseWriter, r *http.Req
 
 	ctx, cancel := context.WithTimeout(r.Context(), exportRequestTimeout)
 	defer cancel()
-	rc, asmErr := h.reportService.AssembleRunReportContext(ctx, run, userID, sections)
+	rc, asmErr := h.reportService.AssembleRunReportContext(ctx, run, userID, sections, format == formatHTML)
 	if asmErr != nil {
 		h.HandleErrorWithCode(w, logger, http.StatusInternalServerError, "render failed", asmErr)
 		return

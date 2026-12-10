@@ -607,6 +607,14 @@ func (s *stubRunService) GetPlaybookRun(playbookRunID string) (*PlaybookRun, err
 	return s.run, s.err
 }
 
+func (s *stubRunService) PopulatePhases(*PlaybookRun) {}
+
+func (s *stubRunService) SetRunPhase(_, _, _ string) error { return nil }
+
+func (s *stubRunService) MoveRunPhase(_, _ string, _ bool, _ string) error { return nil }
+
+func (s *stubRunService) SetRunPhaseDone(_, _, _ string, _ bool) error { return nil }
+
 func (s *stubRunService) GetPlaybookRuns(RequesterInfo, PlaybookRunFilterOptions) (*GetPlaybookRunsResults, error) {
 	panic("stubRunService: GetPlaybookRuns not implemented")
 }
@@ -1981,6 +1989,73 @@ func TestRunToggleRetrospective(t *testing.T) {
 
 		svc := newPermSvc(api, run)
 		require.ErrorIs(t, svc.RunToggleRetrospective(outsider, run.ID), ErrNoPermissions)
+	})
+}
+
+func TestRunSetPhase(t *testing.T) {
+	const (
+		runID     = "run-setphase-id"
+		pbID      = "playbook-id-setphase"
+		ownerID   = "owner-user-id"
+		memberID  = "member-user-id"
+		pbAdminID = "playbook-admin-user-id"
+		sysAdmin  = "system-admin-user-id"
+		outsider  = "outsider-user-id"
+	)
+
+	pb := Playbook{
+		ID:     pbID,
+		TeamID: "team-1",
+		Members: []PlaybookMember{
+			{UserID: pbAdminID, SchemeRoles: []string{PlaybookRoleAdmin, PlaybookRoleMember}},
+			{UserID: memberID, SchemeRoles: []string{PlaybookRoleMember}},
+			{UserID: ownerID, SchemeRoles: []string{PlaybookRoleMember}},
+		},
+	}
+	run := &PlaybookRun{
+		ID: runID, PlaybookID: pbID, TeamID: "team-1", OwnerUserID: ownerID,
+		ParticipantIDs: []string{ownerID, memberID}, Type: RunTypePlaybook,
+	}
+
+	tests := []struct {
+		name          string
+		userID        string
+		shouldSucceed bool
+	}{
+		{"the run owner can", ownerID, true},
+		{"a playbook admin can, even when not a participant", pbAdminID, true},
+		{"a system admin who is neither the owner nor a participant can", sysAdmin, true},
+		{"a participant who is neither cannot", memberID, false},
+		{"someone with no part in the run cannot", outsider, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := newPermissionsServiceForTest(
+				&stubRunService{run: run},
+				&stubPlaybookService{playbook: pb},
+				newPluginAPIAllowingAdmins(t, sysAdmin),
+			)
+
+			err := svc.RunSetPhase(tt.userID, runID)
+			if tt.shouldSucceed {
+				require.NoError(t, err)
+			} else {
+				require.Error(t, err)
+				assert.True(t, errors.Is(err, ErrNoPermissions), "got: %v", err)
+			}
+		})
+	}
+
+	t.Run("when the playbook was deleted, the owner and a system admin still can", func(t *testing.T) {
+		svc := newPermissionsServiceForTest(
+			&stubRunService{run: run},
+			&stubPlaybookService{err: ErrNotFound},
+			newPluginAPIAllowingAdmins(t, sysAdmin),
+		)
+
+		require.NoError(t, svc.RunSetPhase(ownerID, runID))
+		require.NoError(t, svc.RunSetPhase(sysAdmin, runID))
+		require.ErrorIs(t, svc.RunSetPhase(pbAdminID, runID), ErrNoPermissions)
 	})
 }
 

@@ -83,7 +83,7 @@ th { background: #f8f9fb; font-weight: 600; }
 .status-update__body h1, .status-update__body h2, .status-update__body h3,
 .status-update__body h4, .status-update__body h5, .status-update__body h6 { font-size: 15px; font-weight: 600; margin: 12px 0 4px; padding: 0; border: none; color: #1e1f22; }
 .status-update__byline { margin-top: 12px; font-size: 13px; color: #1e1f22; }
-.status-update__byline span { margin-left: 8px; color: #72767d; }
+.status-update__byline > span:not(.user) { margin-left: 8px; color: #72767d; }
 
 /* Boxed markdown (status update body, retro body, etc.) */
 .boxed-md { background: #f8f9fb; border-left: 3px solid #d8d8d8; border-radius: 0 4px 4px 0; padding: 12px 16px; margin: 8px 0; }
@@ -125,10 +125,17 @@ th { background: #f8f9fb; font-weight: 600; }
 .transcript-orphans-heading { font-size: 13px; font-weight: 600; color: #72767d; margin: 20px 0 4px; }
 .transcript-orphans-note { font-size: 12px; margin: 0 0 8px; }
 .msg-header { font-size: 12px; font-weight: 600; color: #1e1f22; margin-bottom: 4px; }
-.msg-header span  { font-weight: 400; color: #72767d; margin-left: 6px; }
+.msg-header > span:not(.user) { font-weight: 400; color: #72767d; margin-left: 6px; }
 .msg-body { font-size: 13px; }
 .msg-body > :first-child { margin-top: 0; }
 .msg-body > :last-child { margin-bottom: 0; }
+
+/* Profile pictures. They are inline SVG rather than CSS backgrounds,
+   which print dialogs leave out by default. Names may wrap, but a picture
+   stays on the line of the name's first word. */
+.user__lead { white-space: nowrap; }
+.avatar { display: inline-block; width: 16px; height: 16px; margin-right: 4px; vertical-align: -3px; border-radius: 50%; overflow: hidden; }
+.status-update__byline .avatar, .msg-header .avatar { width: 20px; height: 20px; margin-right: 6px; vertical-align: -6px; }
 
 /* Divider */
 .divider { border: none; border-top: 1px solid #e0e0e0; margin: 24px 0; }

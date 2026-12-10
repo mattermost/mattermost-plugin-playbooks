@@ -28,6 +28,10 @@ type stubTaskStateStore struct {
 	// races makes that many state-change writes lose to a concurrent write made by raceWrite.
 	races     int
 	raceWrite func(run *PlaybookRun)
+
+	// finished makes state-change writes find the run finished, as a run that ended after it was loaded.
+	finished bool
+	attempts int
 }
 
 func (s *stubTaskStateStore) GetPlaybookRun(_ string) (*PlaybookRun, error) {
@@ -39,6 +43,10 @@ func (s *stubTaskStateStore) UpdatePlaybookRun(run *PlaybookRun) (*PlaybookRun, 
 }
 
 func (s *stubTaskStateStore) UpdatePlaybookRunWithStateChanges(run *PlaybookRun, changes []ChecklistItemStateChange) (*PlaybookRun, error) {
+	s.attempts++
+	if s.finished {
+		return nil, ErrPlaybookRunNotActive
+	}
 	if s.races > 0 {
 		s.races--
 		if s.raceWrite != nil {
@@ -50,6 +58,10 @@ func (s *stubTaskStateStore) UpdatePlaybookRunWithStateChanges(run *PlaybookRun,
 	s.run = run.Clone()
 	s.stateChanges = append(s.stateChanges, changes...)
 	return s.run.Clone(), nil
+}
+
+func (s *stubTaskStateStore) GetPlaybookRunIDsForChannel(string) ([]string, error) {
+	return []string{s.run.ID}, nil
 }
 
 func (s *stubTaskStateStore) CreateTimelineEvent(event *TimelineEvent) (*TimelineEvent, error) {
