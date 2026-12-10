@@ -103,7 +103,10 @@ const TaskStatusMenu = ({state, disabledStates, readOnly, readOnlyReason, onSele
                 {!readOnly && <i className='icon icon-chevron-down icon-12'/>}
             </Trigger>
             {open && renderPortal(
-                <div style={style}>
+                <div
+                    ref={portalRef}
+                    style={style}
+                >
                     <PopoverMenu
                         open={open}
                         role='menu'

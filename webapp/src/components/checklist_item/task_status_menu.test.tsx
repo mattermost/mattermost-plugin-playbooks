@@ -58,7 +58,9 @@ describe('TaskStatusMenu', () => {
     it('selects a new status and closes', () => {
         const {onSelect} = renderMenu(ChecklistItemState.Open);
         fireEvent.click(trigger());
-        fireEvent.click(screen.getByTestId('task-status-option-closed'));
+        const option = screen.getByTestId('task-status-option-closed');
+        fireEvent.mouseDown(option);
+        fireEvent.click(option);
 
         expect(onSelect).toHaveBeenCalledWith(ChecklistItemState.Closed);
         expect(screen.queryByTestId('task-status-menu')).toBeNull();

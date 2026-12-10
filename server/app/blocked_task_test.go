@@ -310,3 +310,33 @@ func TestBlockedBy(t *testing.T) {
 }
 
 var _ plugin.API = (*blockedByAPI)(nil)
+
+func TestGetChecklistItemUpdates_Block(t *testing.T) {
+	open := ChecklistItem{ID: "item-1", State: ChecklistItemStateInProgress}
+	blocked := open
+	blocked.State = ChecklistItemStateBlocked
+	blocked.AssigneeID = "user-2"
+	blocked.BlockedReason = "Waiting on approval"
+	blocked.BlockedByUserIDs = []string{"user-2"}
+	blocked.BlockHandback = &BlockHandback{}
+
+	t.Run("blocking sends the reason, the users and the hand-back", func(t *testing.T) {
+		updates := GetChecklistItemUpdates([]ChecklistItem{open}, []ChecklistItem{blocked})
+		require.Len(t, updates.Updates, 1)
+		fields := updates.Updates[0].Fields
+		assert.Equal(t, "Waiting on approval", fields["blocked_reason"])
+		assert.Equal(t, []string{"user-2"}, fields["blocked_by_user_ids"])
+		assert.Equal(t, &BlockHandback{}, fields["block_handback"])
+	})
+
+	t.Run("unblocking clears them", func(t *testing.T) {
+		updates := GetChecklistItemUpdates([]ChecklistItem{blocked}, []ChecklistItem{open})
+		require.Len(t, updates.Updates, 1)
+		fields := updates.Updates[0].Fields
+		assert.Contains(t, fields, "blocked_reason")
+		assert.Contains(t, fields, "blocked_by_user_ids")
+		assert.Contains(t, fields, "block_handback")
+		assert.Empty(t, fields["blocked_reason"])
+		assert.Nil(t, fields["block_handback"])
+	})
+}

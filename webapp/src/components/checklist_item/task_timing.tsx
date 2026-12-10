@@ -45,7 +45,7 @@ const TaskTiming = ({item}: Props) => {
     const parts: string[] = [];
     if (timing && context) {
         const stillRunning = !context.runEnded;
-        if (timing.started_at && timing.finished_at) {
+        if (timing.started_at && timing.finished_at && timing.finished_at >= timing.started_at) {
             parts.push(formatMessage({defaultMessage: 'Took {duration}'}, {duration: humanize(timing.finished_at - timing.started_at)}));
         } else if (timing.started_at && !timing.finished_at && stillRunning) {
             parts.push(formatMessage({defaultMessage: 'Started {duration} ago'}, {duration: humanize(now - timing.started_at)}));

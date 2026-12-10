@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -851,6 +852,15 @@ func GetChecklistItemUpdates(previous, current []ChecklistItem) ItemChanges {
 			}
 			if prev.ConditionReason != item.ConditionReason {
 				fields["condition_reason"] = item.ConditionReason
+			}
+			if prev.BlockedReason != item.BlockedReason {
+				fields["blocked_reason"] = item.BlockedReason
+			}
+			if !slices.Equal(prev.BlockedByUserIDs, item.BlockedByUserIDs) {
+				fields["blocked_by_user_ids"] = item.BlockedByUserIDs
+			}
+			if !reflect.DeepEqual(prev.BlockHandback, item.BlockHandback) {
+				fields["block_handback"] = item.BlockHandback
 			}
 
 			// Only add update if there are changes

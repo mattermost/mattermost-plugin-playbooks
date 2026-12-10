@@ -127,7 +127,7 @@ const NeedsAttention = ({teamId}: Props) => {
 const Section = styled.section`
     display: flex;
     flex-direction: column;
-    margin: 0 0 var(--spacing-l);
+    padding: var(--spacing-l) var(--spacing-l) 0;
     gap: var(--spacing-s);
 `;
 
@@ -204,7 +204,7 @@ const More = styled.div`
 const Clear = styled.div`
     display: flex;
     align-items: center;
-    margin: 0 0 var(--spacing-m);
+    padding: var(--spacing-l) var(--spacing-l) 0;
     color: rgba(var(--center-channel-color-rgb), 0.64);
     font-size: var(--font-size-75);
     gap: var(--spacing-xxs);

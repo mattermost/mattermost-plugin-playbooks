@@ -71,6 +71,15 @@ describe('TaskTiming', () => {
         expect(text(component)).toContain('Took 25m');
     });
 
+    it('shows no duration when the task was first started after it was done', () => {
+        const component = render(item({state: ChecklistItemState.Closed}), [
+            itemTiming({started_at: NOW - (5 * MINUTE), finished_at: NOW - (30 * MINUTE), reopened: true}),
+        ]);
+
+        expect(text(component)).not.toContain('Took');
+        expect(text(component)).toContain('Reopened');
+    });
+
     it('shows the blocked reason and counts the open block up to now', () => {
         const component = render(
             item({state: ChecklistItemState.Blocked, blocked_reason: 'Waiting on legal'}),

@@ -125,8 +125,8 @@ const CardTitle = styled.div`
 
 const Stats = styled.div`
     display: grid;
-    gap: var(--spacing-s);
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--spacing-s) var(--spacing-m);
+    grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
 `;
 
 const Stat = styled.div`
@@ -139,6 +139,7 @@ const StatLabel = styled.div`
     color: rgba(var(--center-channel-color-rgb), 0.64);
     font-size: var(--font-size-75);
     line-height: var(--line-height-75);
+    white-space: nowrap;
 `;
 
 const StatValue = styled.div<{$tone?: 'good' | 'bad'}>`
