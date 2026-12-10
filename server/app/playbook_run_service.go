@@ -6428,7 +6428,7 @@ func (s *PlaybookRunServiceImpl) PostPropertyChangeMessage(userID string, run *P
 	}
 
 	// Post the message
-	_, err = s.poster.PostMessage(run.ChannelID, message)
+	_, err = s.poster.PostMessage(run.ChannelID, "%s", message)
 	if err != nil {
 		logrus.WithError(err).WithFields(logrus.Fields{
 			"user_id":           userID,
@@ -6660,10 +6660,11 @@ func collectPropertyUserItemSnapshots(checklists []Checklist, fieldIDs []string)
 	return snapshots
 }
 
-// formatPropertyValueForDisplay formats a property value for display in bot messages
+// formatPropertyValueForDisplay formats a property value for display in bot messages and timeline events,
+// resolving user and multiuser values to display names.
 // Returns the display string and a boolean indicating if the value is empty
 func (s *PlaybookRunServiceImpl) formatPropertyValueForDisplay(propertyField *PropertyField, value json.RawMessage) (string, bool) {
-	str, empty := DefaultFormatPropertyValue(propertyField, value)
+	str, empty := s.makeRunNameFormatFunc()(propertyField, value)
 	if empty {
 		return "", true
 	}

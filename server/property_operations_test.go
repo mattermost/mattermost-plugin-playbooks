@@ -10,6 +10,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/mattermost/mattermost/server/public/model"
+
 	"github.com/mattermost/mattermost-plugin-playbooks/client"
 )
 
@@ -301,5 +303,86 @@ func TestPropertyOperations(t *testing.T) {
 		require.Len(t, tagsArrayValue, 2)
 		require.Contains(t, tagsArrayValue, frontendOptionID)
 		require.Contains(t, tagsArrayValue, ciOptionID)
+	})
+
+	t.Run("user property changes show display names in the timeline", func(t *testing.T) {
+		var patchedConfig model.Config
+		patchedConfig.PrivacySettings.ShowFullName = testPtr(true)
+		_, _, err := e.ServerAdminClient.PatchConfig(context.Background(), &patchedConfig)
+		require.NoError(t, err)
+
+		pbID, err := e.PlaybooksAdminClient.Playbooks.Create(context.Background(), client.PlaybookCreateOptions{
+			Title:  "User Properties Timeline Playbook",
+			TeamID: e.BasicTeam.Id,
+			Public: true,
+			Members: []client.PlaybookMember{
+				{UserID: e.RegularUser.Id, Roles: []string{"playbook_member"}},
+			},
+		})
+		require.NoError(t, err)
+
+		_, err = e.PlaybooksClient.Playbooks.CreatePropertyField(context.Background(), pbID, client.PropertyFieldRequest{Name: "Customer Owner", Type: "user"})
+		require.NoError(t, err)
+		_, err = e.PlaybooksClient.Playbooks.CreatePropertyField(context.Background(), pbID, client.PropertyFieldRequest{Name: "Reviewers", Type: "multiuser"})
+		require.NoError(t, err)
+
+		run, err := e.PlaybooksClient.PlaybookRuns.Create(context.Background(), client.PlaybookRunCreateOptions{
+			PlaybookID:  pbID,
+			Name:        "User Properties Timeline Run",
+			OwnerUserID: e.RegularUser.Id,
+			TeamID:      e.BasicTeam.Id,
+		})
+		require.NoError(t, err)
+
+		runFields, err := e.PlaybooksClient.PlaybookRuns.GetPropertyFields(context.Background(), run.ID)
+		require.NoError(t, err)
+		fieldIDs := make(map[string]string)
+		for _, field := range runFields {
+			fieldIDs[field.Name] = field.ID
+		}
+		require.NotEmpty(t, fieldIDs["Customer Owner"])
+		require.NotEmpty(t, fieldIDs["Reviewers"])
+
+		setValue := func(fieldName, value string) {
+			t.Helper()
+			_, err := e.PlaybooksClient.PlaybookRuns.SetPropertyValue(context.Background(), run.ID, fieldIDs[fieldName], client.PropertyValueRequest{
+				Value: json.RawMessage(value),
+			})
+			require.NoError(t, err)
+		}
+		setValue("Customer Owner", `"`+e.RegularUser.Id+`"`)
+		setValue("Customer Owner", `"`+e.RegularUser2.Id+`"`)
+		setValue("Reviewers", `["`+e.RegularUser.Id+`", "`+e.RegularUser2.Id+`"]`)
+
+		run, err = e.PlaybooksClient.PlaybookRuns.Get(context.Background(), run.ID)
+		require.NoError(t, err)
+
+		type propertyChangedDetails struct {
+			OldValueDisplay *string `json:"old_value_display"`
+			NewValueDisplay *string `json:"new_value_display"`
+		}
+		var summaries []string
+		var displays []propertyChangedDetails
+		for _, event := range run.TimelineEvents {
+			if event.EventType != "property_changed" {
+				continue
+			}
+			summaries = append(summaries, event.Summary)
+			var details propertyChangedDetails
+			require.NoError(t, json.Unmarshal([]byte(event.Details), &details))
+			displays = append(displays, details)
+		}
+
+		actor := "@" + e.RegularUser.Username
+		require.Equal(t, []string{
+			actor + " set Customer Owner to First 1 Last 1",
+			actor + " updated Customer Owner from First 1 Last 1 to First 2 Last 2",
+			actor + " set Reviewers to First 1 Last 1, First 2 Last 2",
+		}, summaries)
+		require.Equal(t, []propertyChangedDetails{
+			{NewValueDisplay: testPtr("First 1 Last 1")},
+			{OldValueDisplay: testPtr("First 1 Last 1"), NewValueDisplay: testPtr("First 2 Last 2")},
+			{NewValueDisplay: testPtr("First 1 Last 1, First 2 Last 2")},
+		}, displays)
 	})
 }
