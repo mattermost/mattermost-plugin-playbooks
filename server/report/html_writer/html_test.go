@@ -4,6 +4,7 @@
 package html_writer //nolint:staticcheck
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -43,6 +44,41 @@ func TestRenderRunHTML_MaliciousMarkdownNeutralized(t *testing.T) {
 	lower := strings.ToLower(string(out))
 	for _, forbidden := range []string{"<script", "javascript:", "onerror", "<iframe", "evil.example"} {
 		assert.NotContains(t, lower, forbidden)
+	}
+}
+
+func TestRenderRunHTML_PageHeader(t *testing.T) {
+	topLeft := regexp.MustCompile(`@top-left \{ content: (.*?); vertical-align`)
+	topRight := regexp.MustCompile(`@top-right \{ content: (.*?); vertical-align`)
+
+	for _, tc := range []struct {
+		name, want string
+	}{
+		{"Tech Escalation: [ECHO-40] Playbooks DB connection exhaustion", `"Tech Escalation: [ECHO-40] Playbooks DB connection exhaustion"`},
+		{"javascript:alert(1)", `"javascript:alert(1)"`},
+		{"Acme / DB: sizing", `"Acme / DB: sizing"`},
+		{`Say "hi" \ bye`, `"Say \22 hi\22  \5c  bye"`},
+		{"Tom & Jerry <3", `"Tom \26  Jerry \3c 3"`},
+		{"</style><script>steal()</script>", `"\3c /style\3e \3c script\3e steal()\3c /script\3e "`},
+		{"Line one\nLine two", `"Line one\a Line two"`},
+		{"Ünïcödé 事故", `"Ünïcödé 事故"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rc := reporttest.TypicalRun()
+			rc.Run.Name = tc.name
+
+			out, err := RenderRunHTML(buildRun(rc))
+			require.NoError(t, err)
+			html := string(out)
+			m := topLeft.FindStringSubmatch(html)
+			require.NotNil(t, m)
+			assert.Equal(t, tc.want, m[1])
+			m = topRight.FindStringSubmatch(html)
+			require.NotNil(t, m)
+			assert.Equal(t, `"Run report"`, m[1])
+			assert.NotContains(t, html, "ZgotmplZ")
+			assert.NotContains(t, html, "<script")
+		})
 	}
 }
 

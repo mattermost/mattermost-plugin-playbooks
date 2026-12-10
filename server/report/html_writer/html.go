@@ -30,7 +30,26 @@ var runTemplate = template.Must(template.Must(template.Must(template.New("run_re
 	"markdownInline": markdownInlineToHTML,
 	"avatarURI":      avatarURI,
 	"splitName":      splitName,
+	"cssString":      cssString,
 }).Parse(stylesTmpl)).Parse(textTmpl)).Parse(runReportTmpl))
+
+// cssString quotes s as a CSS string literal, hex-escaping anything that could
+// end the string or the <style> element. html/template would filter the value
+// of "{{.}}" as a possible URL, so "Acme: outage" would become "#ZgotmplZ".
+func cssString(s string) template.CSS {
+	var b strings.Builder
+	b.WriteByte('"')
+	for _, r := range s {
+		switch {
+		case r < 0x20, r == 0x7f, r == '"', r == '\\', r == '<', r == '>', r == '&':
+			fmt.Fprintf(&b, `\%x `, r)
+		default:
+			b.WriteRune(r)
+		}
+	}
+	b.WriteByte('"')
+	return template.CSS(b.String()) //nolint:gosec
+}
 
 // splitName splits a name before its first space, so the first word can be
 // kept on one line with the picture.
