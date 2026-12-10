@@ -10,6 +10,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/mattermost/mattermost/server/public/model"
+	"github.com/mattermost/mattermost/server/public/plugin/plugintest"
+	"github.com/mattermost/mattermost/server/public/pluginapi"
 )
 
 func TestPlaybookRunServiceImpl_propertyValuesEqual(t *testing.T) {
@@ -205,6 +207,31 @@ func TestPlaybookRunServiceImpl_formatPropertyValueForDisplay(t *testing.T) {
 		// Invalid JSON falls back to raw string
 		result, isEmpty = service.formatPropertyValueForDisplay(field, json.RawMessage(`invalid`))
 		require.Equal(t, "invalid", result)
+		require.False(t, isEmpty)
+	})
+
+	t.Run("user field formatting resolves display names", func(t *testing.T) {
+		alice := &model.User{Id: model.NewId(), Username: "alice", FirstName: "Alice", LastName: "Anderson"}
+		svc := newResolveUserTestService(t, alice, model.NewPointer(true))
+		field := &PropertyField{PropertyField: model.PropertyField{Type: model.PropertyFieldTypeUser}}
+
+		result, isEmpty := svc.formatPropertyValueForDisplay(field, json.RawMessage(`"`+alice.Id+`"`))
+		require.Equal(t, "Alice Anderson", result)
+		require.False(t, isEmpty)
+	})
+
+	t.Run("multiuser field formatting resolves display names and falls back to unknown IDs", func(t *testing.T) {
+		alice := &model.User{Id: model.NewId(), Username: "alice", FirstName: "Alice", LastName: "Anderson"}
+		missingID := model.NewId()
+		mockAPI := &plugintest.API{}
+		mockAPI.On("GetUser", alice.Id).Return(alice, nil)
+		mockAPI.On("GetUser", missingID).Return(nil, model.NewAppError("GetUser", "not_found", nil, "", 404))
+		mockAPI.On("GetConfig").Return(&model.Config{PrivacySettings: model.PrivacySettings{ShowFullName: model.NewPointer(false)}})
+		svc := &PlaybookRunServiceImpl{pluginAPI: pluginapi.NewClient(mockAPI, nil)}
+		field := &PropertyField{PropertyField: model.PropertyField{Type: model.PropertyFieldTypeMultiuser}}
+
+		result, isEmpty := svc.formatPropertyValueForDisplay(field, json.RawMessage(`["`+alice.Id+`", "`+missingID+`"]`))
+		require.Equal(t, "alice, "+missingID, result)
 		require.False(t, isEmpty)
 	})
 
