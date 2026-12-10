@@ -54,7 +54,7 @@ func TestRenderRunHTML_PageHeader(t *testing.T) {
 	for _, tc := range []struct {
 		name, want string
 	}{
-		{"Tech Escalation: [ECHO-40] Playbooks DB connection exhaustion", `"Tech Escalation: [ECHO-40] Playbooks DB connection exhaustion"`},
+		{"Escalation: [INC-1] Database connection exhaustion", `"Escalation: [INC-1] Database connection exhaustion"`},
 		{"javascript:alert(1)", `"javascript:alert(1)"`},
 		{"Acme / DB: sizing", `"Acme / DB: sizing"`},
 		{`Say "hi" \ bye`, `"Say \22 hi\22  \5c  bye"`},
