@@ -123,6 +123,9 @@ func (s *stubRunStoreGetOnly) UpdatePlaybookRunWithStateChanges(_ *PlaybookRun, 
 func (s *stubRunStoreGetOnly) GetChecklistItemStateChanges(_ string) ([]ChecklistItemStateChange, error) {
 	panic("not implemented")
 }
+func (s *stubRunStoreGetOnly) CommitPhaseChange(_ PhaseChange) ([]TimelineEvent, error) {
+	panic("not implemented")
+}
 func (s *stubRunStoreGetOnly) GetChecklistItemStateChangesForRuns(_ []string) (map[string][]ChecklistItemStateChange, error) {
 	panic("not implemented")
 }
