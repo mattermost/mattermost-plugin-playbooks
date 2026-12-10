@@ -127,4 +127,31 @@ func TestHandBackFromBlocker(t *testing.T) {
 		assert.Nil(t, item.BlockHandback)
 		assert.False(t, handBackFromBlocker(&item, &PlaybookRun{}, 20))
 	})
+
+	t.Run("a property role is resolved to the property's current user", func(t *testing.T) {
+		item := ChecklistItem{AssigneeID: "userA", AssigneeType: AssigneeTypePropertyUser, AssigneePropertyFieldID: "playbook-field", BlockedByUserIDs: []string{"member1"}}
+		require.True(t, assignToBlocker(&item, 10))
+
+		field := PropertyField{}
+		field.ID = "run-field"
+		field.Attrs.ParentID = "playbook-field"
+		run := &PlaybookRun{
+			PropertyFields: []PropertyField{field},
+			PropertyValues: []PropertyValue{{FieldID: "run-field", Value: []byte(`"userC"`)}},
+		}
+		require.True(t, handBackFromBlocker(&item, run, 20))
+
+		assert.Equal(t, "userC", item.AssigneeID)
+		assert.Equal(t, AssigneeTypePropertyUser, item.AssigneeType)
+		assert.Equal(t, "playbook-field", item.AssigneePropertyFieldID)
+	})
+
+	t.Run("a property role keeps its user when the run's properties aren't loaded", func(t *testing.T) {
+		item := ChecklistItem{AssigneeID: "userA", AssigneeType: AssigneeTypePropertyUser, AssigneePropertyFieldID: "field", BlockedByUserIDs: []string{"member1"}}
+		require.True(t, assignToBlocker(&item, 10))
+
+		require.True(t, handBackFromBlocker(&item, &PlaybookRun{}, 20))
+
+		assert.Equal(t, "userA", item.AssigneeID)
+	})
 }

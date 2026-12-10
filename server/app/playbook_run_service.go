@@ -1121,7 +1121,7 @@ func (s *PlaybookRunServiceImpl) AddPostToTimeline(playbookRun *PlaybookRun, use
 }
 
 const (
-	maxManualEventSummaryRunes = 512
+	maxManualEventSummaryRunes = 256
 	maxManualEventDetailsRunes = 4000
 	maxManualEventFutureMillis = int64(5 * 60 * 1000)
 )
@@ -2575,9 +2575,7 @@ func (s *PlaybookRunServiceImpl) modifyCheckedState(playbookRunID, userID, newSt
 		return err
 	}
 	if assignedToBlocker || handedBack {
-		if err := s.createBlockAssigneeEvent(playbookRunID, userID, itemToCheck, handedBack); err != nil {
-			return err
-		}
+		s.createBlockAssigneeEvent(playbookRunID, userID, itemToCheck, handedBack)
 	}
 	if assignedToBlocker {
 		s.addAssigneeParticipantAndDM(playbookRunID, userID, itemToCheck.AssigneeID, playbookRunToModify.ParticipantIDs, playbookRunToModify.OwnerUserID, "")
@@ -3830,9 +3828,7 @@ func (s *PlaybookRunServiceImpl) skipChecklistItem(playbookRunID, userID string,
 		return err
 	}
 	if handedBack {
-		if err := s.createBlockAssigneeEvent(playbookRunID, userID, skippedItem, true); err != nil {
-			return err
-		}
+		s.createBlockAssigneeEvent(playbookRunID, userID, skippedItem, true)
 	}
 
 	// Pass a nil current run so the run is refetched and the WS payload carries the timeline event

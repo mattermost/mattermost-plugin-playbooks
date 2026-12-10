@@ -68,6 +68,10 @@ describe('runsNeedingAttention', () => {
 });
 
 describe('NeedsAttention', () => {
+    beforeEach(() => {
+        jest.mocked(fetchPlaybookRuns).mockReset();
+    });
+
     const renderStrip = async (runs: PlaybookRun[]) => {
         jest.mocked(fetchPlaybookRuns).mockResolvedValue({items: runs, total_count: runs.length, page_count: 1, has_more: false});
         await act(async () => {
@@ -100,5 +104,35 @@ describe('NeedsAttention', () => {
         await renderStrip([]);
 
         expect(jest.mocked(fetchPlaybookRuns).mock.calls[0][0]).toMatchObject({team_id: 'team1', statuses: ['InProgress']});
+    });
+
+    it('checks every page before saying nothing needs attention', async () => {
+        jest.mocked(fetchPlaybookRuns)
+            .mockResolvedValueOnce({items: [run('fine')], total_count: 2, page_count: 2, has_more: true})
+            .mockResolvedValueOnce({items: [run('blocked', {}, 1)], total_count: 2, page_count: 2, has_more: false});
+        await act(async () => {
+            render(
+                <IntlProvider locale='en'>
+                    <NeedsAttention teamId='team1'/>
+                </IntlProvider>,
+            );
+        });
+
+        expect(jest.mocked(fetchPlaybookRuns).mock.calls.map((call) => call[0].page)).toEqual([0, 1]);
+        expect(screen.getByTestId('needs-attention-card').textContent).toContain('Run blocked');
+    });
+
+    it('shows nothing when the runs cannot be fetched', async () => {
+        jest.mocked(fetchPlaybookRuns).mockRejectedValue(new Error('failed'));
+        await act(async () => {
+            render(
+                <IntlProvider locale='en'>
+                    <NeedsAttention teamId='team1'/>
+                </IntlProvider>,
+            );
+        });
+
+        expect(screen.queryByTestId('needs-attention-clear')).toBeNull();
+        expect(screen.queryByTestId('needs-attention')).toBeNull();
     });
 });

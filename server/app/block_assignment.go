@@ -6,7 +6,7 @@ package app
 import (
 	"fmt"
 
-	"github.com/pkg/errors"
+	"github.com/sirupsen/logrus"
 	stripmd "github.com/writeas/go-strip-markdown"
 )
 
@@ -40,8 +40,29 @@ func assignToBlocker(item *ChecklistItem, timestamp int64) bool {
 	return true
 }
 
-// handBackFromBlocker restores the assignment saved by assignToBlocker. Owner and creator roles
-// are resolved again in case they changed while the item was blocked.
+// currentPropertyUser is the user a run's property field names now. fieldID may be the run field
+// or the playbook field it was copied from. Returns false when the run's properties aren't loaded.
+func currentPropertyUser(run *PlaybookRun, fieldID string) (string, bool) {
+	runFieldID := ""
+	for _, field := range run.PropertyFields {
+		if field.ID == fieldID || field.Attrs.ParentID == fieldID {
+			runFieldID = field.ID
+			break
+		}
+	}
+	if runFieldID == "" {
+		return "", false
+	}
+	for _, value := range run.PropertyValues {
+		if value.FieldID == runFieldID {
+			return extractUserIDFromPropertyValue(value.Value), true
+		}
+	}
+	return "", true
+}
+
+// handBackFromBlocker restores the assignment saved by assignToBlocker. Owner, creator and
+// property roles are resolved again in case they changed while the item was blocked.
 func handBackFromBlocker(item *ChecklistItem, run *PlaybookRun, timestamp int64) bool {
 	handback := item.BlockHandback
 	if handback == nil {
@@ -57,6 +78,10 @@ func handBackFromBlocker(item *ChecklistItem, run *PlaybookRun, timestamp int64)
 		item.AssigneeID = run.OwnerUserID
 	case AssigneeTypeCreator:
 		item.AssigneeID = run.ReporterUserID
+	case AssigneeTypePropertyUser:
+		if userID, ok := currentPropertyUser(run, handback.AssigneePropertyFieldID); ok {
+			item.AssigneeID = userID
+		}
 	}
 	item.AssigneeModified = timestamp
 	return true
@@ -73,7 +98,9 @@ func (s *PlaybookRunServiceImpl) assigneeMention(userID string) string {
 	return "@" + user.Username
 }
 
-func (s *PlaybookRunServiceImpl) createBlockAssigneeEvent(playbookRunID, userID string, item ChecklistItem, handedBack bool) error {
+// createBlockAssigneeEvent records the reassignment on the timeline. The state change it follows is
+// already stored, so a failure here is logged rather than stopping the notifications after it.
+func (s *PlaybookRunServiceImpl) createBlockAssigneeEvent(playbookRunID, userID string, item ChecklistItem, handedBack bool) {
 	title := stripmd.Strip(item.Title)
 	summary := fmt.Sprintf("assigned checklist item **%s** to **%s** while it's blocked", title, s.assigneeMention(item.AssigneeID))
 	if handedBack {
@@ -89,7 +116,6 @@ func (s *PlaybookRunServiceImpl) createBlockAssigneeEvent(playbookRunID, userID 
 		SubjectUserID: userID,
 	}
 	if _, err := s.store.CreateTimelineEvent(event); err != nil {
-		return errors.Wrap(err, "failed to create timeline event")
+		logrus.WithError(err).WithField("playbook_run_id", playbookRunID).Warn("failed to record the blocked task's reassignment on the timeline")
 	}
-	return nil
 }

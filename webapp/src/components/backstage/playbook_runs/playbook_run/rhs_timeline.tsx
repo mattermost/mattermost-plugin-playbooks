@@ -1,7 +1,7 @@
 // Copyright (c) 2020-present Mattermost, Inc. All Rights Reserved.
 // See LICENSE.txt for license information.
 
-import React, {useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import styled from 'styled-components';
 
 import {getChannelsNameMapInCurrentTeam} from 'mattermost-redux/selectors/entities/channels';
@@ -17,7 +17,7 @@ import {useAppSelector} from 'src/hooks/redux';
 import {renderThumbVertical, renderTrackHorizontal, renderView} from 'src/components/rhs/rhs_shared';
 
 import TimelineEventItem from 'src/components/backstage/playbook_runs/playbook_run/retrospective/timeline_event_item';
-import {PlaybookRun} from 'src/types/playbook_run';
+import {PlaybookRun, PlaybookRunStatus} from 'src/types/playbook_run';
 import {clientRemoveTimelineEvent, clientVerifyTimeline} from 'src/client';
 import MultiCheckbox, {CheckboxOption} from 'src/components/multi_checkbox';
 import {Role} from 'src/components/backstage/playbook_runs/shared';
@@ -47,17 +47,30 @@ const RHSTimeline = ({playbookRun, role, options, selectOption, eventsFilter}: P
     const [addingEvent, setAddingEvent] = useState(false);
     const [verifying, setVerifying] = useState(false);
     const [verification, setVerification] = useState<TimelineVerification | 'error' | null>(null);
+    const currentRunId = useRef(playbookRun.id);
+
+    useEffect(() => {
+        currentRunId.current = playbookRun.id;
+        setVerification(null);
+        setVerifying(false);
+    }, [playbookRun.id]);
 
     const verify = async () => {
+        const runId = playbookRun.id;
         setVerifying(true);
+        let result: TimelineVerification | 'error';
         try {
-            setVerification((await clientVerifyTimeline(playbookRun.id)) ?? 'error');
+            result = (await clientVerifyTimeline(runId)) ?? 'error';
         } catch {
-            setVerification('error');
-        } finally {
+            result = 'error';
+        }
+        if (currentRunId.current === runId) {
+            setVerification(result);
             setVerifying(false);
         }
     };
+
+    const canAddEvent = role === Role.Participant && playbookRun.current_status !== PlaybookRunStatus.Finished;
 
     if (!team) {
         return null;
@@ -88,7 +101,7 @@ const RHSTimeline = ({playbookRun, role, options, selectOption, eventsFilter}: P
                 </FilterButton>
             </Filters>
             <Actions>
-                {role === Role.Participant && (
+                {canAddEvent && (
                     <Button
                         data-testid='timeline-add-event'
                         emphasis='tertiary'

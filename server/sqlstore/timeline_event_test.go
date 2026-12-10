@@ -232,7 +232,9 @@ func TestPlaybookRunStore_TimelineChain(t *testing.T) {
 		receipts, err := iStore.GetTimelineReceipts(run.ID)
 		require.NoError(t, err)
 		require.Len(t, receipts, 1)
-		return app.VerifyTimelineChain(events, receipts)
+		legacy, err := iStore.GetUnchainedTimelineEventCount(run.ID)
+		require.NoError(t, err)
+		return app.VerifyTimelineChain(events, receipts, legacy)
 	}
 
 	result := verify()
@@ -246,4 +248,13 @@ func TestPlaybookRunStore_TimelineChain(t *testing.T) {
 	result = verify()
 	require.False(t, result.Valid)
 	require.Equal(t, first.ID, result.BrokenAtEventID)
+
+	_, err = db.Exec("UPDATE IR_TimelineEvent SET Hash = '', PrevHash = '', ChainSeq = 0 WHERE ID = $1", second.ID)
+	require.NoError(t, err)
+	_, err = db.Exec("UPDATE IR_TimelineEvent SET Summary = 'first' WHERE ID = $1", first.ID)
+	require.NoError(t, err)
+
+	result = verify()
+	require.False(t, result.Valid)
+	require.Equal(t, second.ID, result.BrokenAtEventID)
 }

@@ -422,6 +422,29 @@ func TestPhaseTimingPoints(t *testing.T) {
 
 		assert.Equal(t, TimingMetricStatusRunning, ComputeRunTiming(run, nil, 1000+60*minute).Metrics[0].Status)
 	})
+
+	t.Run("events after the run ended are ignored", func(t *testing.T) {
+		run := phaseRun(
+			phaseTimingEvent(PhaseStarted, "contain", 1000+5*minute),
+			phaseTimingEvent(PhaseDone, "contain", 1000+20*minute+1),
+		)
+		run.EndAt = 1000 + 20*minute
+
+		assert.NotEqual(t, TimingMetricStatusMet, ComputeRunTiming(run, nil, 1000+60*minute).Metrics[0].Status)
+
+		run.TimelineEvents[1].EventAt = run.EndAt
+		assert.Equal(t, TimingMetricStatusMet, ComputeRunTiming(run, nil, 1000+60*minute).Metrics[0].Status)
+	})
+
+	t.Run("a reopening at the same moment as the done counts", func(t *testing.T) {
+		run := phaseRun(
+			phaseTimingEvent(PhaseStarted, "contain", 1000+5*minute),
+			phaseTimingEvent(PhaseReopened, "contain", 1000+20*minute),
+			phaseTimingEvent(PhaseDone, "contain", 1000+20*minute),
+		)
+
+		assert.True(t, ComputeRunTiming(run, nil, 1000+60*minute).Metrics[0].Reopened)
+	})
 }
 
 func phaseTimingEvent(eventType timelineEventType, phaseID string, at int64) TimelineEvent {

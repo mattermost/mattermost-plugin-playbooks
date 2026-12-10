@@ -255,7 +255,7 @@ func RebindTimingMetrics(metrics []TimingMetric, replaced map[string]string) {
 func computeTimingMetrics(run *PlaybookRun, items map[string]ChecklistItemTiming, itemStates map[string]string, runEnd int64) []TimingMetricResult {
 	results := make([]TimingMetricResult, 0, len(run.TimingMetrics))
 	runActive := run.EndAt == 0
-	phases := phaseTimesFromTimeline(run)
+	phases := phaseTimesFromTimeline(run, runEnd)
 
 	for _, metric := range run.TimingMetrics {
 		result := TimingMetricResult{
@@ -350,9 +350,9 @@ type phaseTimes struct {
 	reopened  bool
 }
 
-// phaseTimesFromTimeline reads the run's custom phases' times from its phase events. The first
-// phase starts with the run.
-func phaseTimesFromTimeline(run *PlaybookRun) map[string]phaseTimes {
+// phaseTimesFromTimeline reads the run's custom phases' times from its phase events up to runEnd.
+// The first phase starts with the run.
+func phaseTimesFromTimeline(run *PlaybookRun, runEnd int64) map[string]phaseTimes {
 	times := make(map[string]phaseTimes, len(run.CustomPhases))
 	if run.UseChecklistsAsPhases {
 		return times
@@ -366,9 +366,14 @@ func phaseTimesFromTimeline(run *PlaybookRun) map[string]phaseTimes {
 	}
 
 	events := slices.Clone(run.TimelineEvents)
-	sort.SliceStable(events, func(i, j int) bool { return events[i].EventAt < events[j].EventAt })
+	sort.SliceStable(events, func(i, j int) bool {
+		if events[i].EventAt != events[j].EventAt {
+			return events[i].EventAt < events[j].EventAt
+		}
+		return phaseEventRank(events[i].EventType) < phaseEventRank(events[j].EventType)
+	})
 	for _, event := range events {
-		if event.DeleteAt != 0 || !isPhaseEvent(event.EventType) {
+		if event.DeleteAt != 0 || !isPhaseEvent(event.EventType) || event.EventAt > runEnd {
 			continue
 		}
 		var details PhaseEventDetails

@@ -81,6 +81,8 @@ const Outline = ({playbook, refetch, canEdit = true, adminOnlyEdit, showAdminSet
     const timingMetrics = timingOverride?.timingMetrics ?? restPlaybook?.timing_metrics ?? [];
     const [disabledTaskStatesOverride, setDisabledTaskStatesOverride] = useState<OptionalTaskState[] | undefined>(undefined);
     const disabledTaskStates = disabledTaskStatesOverride ?? restPlaybook?.disabled_task_states ?? [];
+    const confirmedTaskStates = useRef<OptionalTaskState[] | undefined>(undefined);
+    const latestTaskStatesSave = useRef(0);
 
     // Settings are saved by fetching the latest playbook and PUTting it whole, so two saves in
     // flight at once could each overwrite the other's change. Run them one after another.
@@ -167,10 +169,20 @@ const Outline = ({playbook, refetch, canEdit = true, adminOnlyEdit, showAdminSet
         if (archived || !canEdit || !restPlaybook) {
             return;
         }
+        if (confirmedTaskStates.current === undefined) {
+            confirmedTaskStates.current = restPlaybook.disabled_task_states ?? [];
+        }
         setDisabledTaskStatesOverride(next);
+        latestTaskStatesSave.current += 1;
+        const saveID = latestTaskStatesSave.current;
         saveWithLatest(restPlaybook.id, (latest) => ({...latest, disabled_task_states: next}))
+            .then(() => {
+                confirmedTaskStates.current = next;
+            })
             .catch(() => {
-                setDisabledTaskStatesOverride(undefined);
+                if (saveID === latestTaskStatesSave.current) {
+                    setDisabledTaskStatesOverride(confirmedTaskStates.current);
+                }
                 toaster.add({
                     content: formatMessage({defaultMessage: 'Failed to save setting. Please try again.'}),
                     toastStyle: ToastStyle.Failure,

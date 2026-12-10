@@ -105,19 +105,31 @@ type TimelineVerification struct {
 }
 
 // VerifyTimelineChain checks the events' chain, in any order, and the receipts against it.
-func VerifyTimelineChain(events []TimelineEvent, receipts []TimelineReceipt) TimelineVerification {
+// legacyEvents is how many of the run's events predate the chain; any other event without a hash
+// had it removed.
+func VerifyTimelineChain(events []TimelineEvent, receipts []TimelineReceipt, legacyEvents int) TimelineVerification {
 	result := TimelineVerification{Valid: true}
 
 	chained := make([]TimelineEvent, 0, len(events))
+	var lastUnchained TimelineEvent
 	for _, event := range events {
 		if event.DeleteAt != 0 {
 			result.DeletedEvents++
 		}
 		if event.Hash == "" {
 			result.UnchainedEvents++
+			if event.CreateAt >= lastUnchained.CreateAt {
+				lastUnchained = event
+			}
 			continue
 		}
 		chained = append(chained, event)
+	}
+	if result.UnchainedEvents > legacyEvents {
+		result.Valid = false
+		result.BrokenAtEventID = lastUnchained.ID
+		result.Reason = "an event's hash was removed"
+		return result
 	}
 	sort.SliceStable(chained, func(i, j int) bool { return chained[i].ChainSeq < chained[j].ChainSeq })
 
@@ -159,15 +171,20 @@ func VerifyTimelineChain(events []TimelineEvent, receipts []TimelineReceipt) Tim
 
 // VerifyTimeline re-checks the run's timeline chain and receipts.
 func (s *PlaybookRunServiceImpl) VerifyTimeline(playbookRunID string) (*TimelineVerification, error) {
-	events, err := s.store.GetTimelineChain(playbookRunID)
-	if err != nil {
-		return nil, errors.Wrap(err, "failed to get timeline chain")
-	}
+	// Receipts first: every receipt read then points at an event that the later read includes.
 	receipts, err := s.store.GetTimelineReceipts(playbookRunID)
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to get timeline receipts")
 	}
-	result := VerifyTimelineChain(events, receipts)
+	events, err := s.store.GetTimelineChain(playbookRunID)
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to get timeline chain")
+	}
+	legacyEvents, err := s.store.GetUnchainedTimelineEventCount(playbookRunID)
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to get unchained timeline event count")
+	}
+	result := VerifyTimelineChain(events, receipts, legacyEvents)
 	result.VerifiedAt = model.GetMillis()
 	return &result, nil
 }

@@ -786,8 +786,12 @@ func (s *playbookRunStore) CommitPhaseChange(change app.PhaseChange) ([]app.Time
 
 	created := make([]app.TimelineEvent, 0, len(change.Events))
 	if len(change.Events) > 0 {
+		headSeq, headHash, lockErr := s.lockTimelineHead(tx, change.PlaybookRunID)
+		if lockErr != nil {
+			return nil, lockErr
+		}
 		insert := sq.Insert("IR_TimelineEvent").
-			Columns("ID", "IncidentID", "CreateAt", "DeleteAt", "EventAt", "EventType", "Summary", "Details", "PostID", "SubjectUserID", "CreatorUserID")
+			Columns("ID", "IncidentID", "CreateAt", "DeleteAt", "EventAt", "EventType", "Summary", "Details", "PostID", "SubjectUserID", "CreatorUserID", "ChainSeq", "PrevHash", "Hash")
 		for _, event := range change.Events {
 			if event.EventType == "" {
 				return nil, errors.New("needs event type")
@@ -797,7 +801,9 @@ func (s *playbookRunStore) CommitPhaseChange(change app.PhaseChange) ([]app.Time
 			if event.CreateAt == 0 {
 				event.CreateAt = model.GetMillis()
 			}
-			insert = insert.Values(event.ID, event.PlaybookRunID, event.CreateAt, event.DeleteAt, event.EventAt, string(event.EventType), event.Summary, event.Details, event.PostID, event.SubjectUserID, event.CreatorUserID)
+			app.ChainTimelineEvent(&event, headSeq, headHash)
+			headSeq, headHash = event.ChainSeq, event.Hash
+			insert = insert.Values(event.ID, event.PlaybookRunID, event.CreateAt, event.DeleteAt, event.EventAt, string(event.EventType), event.Summary, event.Details, event.PostID, event.SubjectUserID, event.CreatorUserID, event.ChainSeq, event.PrevHash, event.Hash)
 			created = append(created, event)
 		}
 		if _, err = s.store.execBuilder(tx, insert); err != nil {
@@ -991,6 +997,21 @@ func (s *playbookRunStore) GetTimelineChain(playbookRunID string) ([]app.Timelin
 		return nil, errors.Wrap(err, "failed to get timeline chain")
 	}
 	return events, nil
+}
+
+// GetUnchainedTimelineEventCount returns how many of the run's events predate the hash chain.
+func (s *playbookRunStore) GetUnchainedTimelineEventCount(playbookRunID string) (int, error) {
+	var count int
+	err := s.store.getBuilder(s.store.db, &count, sq.Select("UnchainedTimelineEvents").
+		From("IR_Incident").
+		Where(sq.Eq{"ID": playbookRunID}))
+	if err == sql.ErrNoRows {
+		return 0, errors.Wrapf(app.ErrNotFound, "playbook run %s not found", playbookRunID)
+	}
+	if err != nil {
+		return 0, errors.Wrap(err, "failed to get unchained timeline event count")
+	}
+	return count, nil
 }
 
 // CreateTimelineReceipt stores the run's current chain head.

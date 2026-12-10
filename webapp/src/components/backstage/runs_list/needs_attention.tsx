@@ -13,7 +13,8 @@ import {ChecklistItemState} from 'src/types/playbook';
 import {PlaybookRun, PlaybookRunStatus} from 'src/types/playbook_run';
 
 const MAX_CARDS = 6;
-const RUNS_CHECKED = 100;
+const RUNS_PER_PAGE = 100;
+const REFRESH_INTERVAL_MS = 60 * 1000;
 
 export interface AttentionItem {
     runId: string;
@@ -43,24 +44,41 @@ const NeedsAttention = ({teamId}: Props) => {
 
     useEffect(() => {
         let cancelled = false;
-        fetchPlaybookRuns({
-            team_id: teamId,
-            page: 0,
-            per_page: RUNS_CHECKED,
-            statuses: [PlaybookRunStatus.InProgress],
-            sort: 'last_status_update_at',
-            direction: 'asc',
-        }).then((result) => {
-            if (!cancelled) {
-                setItems(runsNeedingAttention(result.items, Date.now()));
+        setItems(null);
+
+        const load = async () => {
+            try {
+                const runs: PlaybookRun[] = [];
+                for (let page = 0; ; page++) {
+                    // eslint-disable-next-line no-await-in-loop
+                    const result = await fetchPlaybookRuns({
+                        team_id: teamId,
+                        page,
+                        per_page: RUNS_PER_PAGE,
+                        statuses: [PlaybookRunStatus.InProgress],
+                        sort: 'last_status_update_at',
+                        direction: 'asc',
+                    });
+                    runs.push(...result.items);
+                    if (!result.has_more || cancelled) {
+                        break;
+                    }
+                }
+                if (!cancelled) {
+                    setItems(runsNeedingAttention(runs, Date.now()));
+                }
+            } catch {
+                if (!cancelled) {
+                    setItems(null);
+                }
             }
-        }).catch(() => {
-            if (!cancelled) {
-                setItems([]);
-            }
-        });
+        };
+
+        load();
+        const interval = setInterval(load, REFRESH_INTERVAL_MS);
         return () => {
             cancelled = true;
+            clearInterval(interval);
         };
     }, [teamId]);
 

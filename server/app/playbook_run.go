@@ -1769,6 +1769,9 @@ type PlaybookRunStore interface {
 	// place in the hash chain.
 	GetTimelineChain(playbookRunID string) ([]TimelineEvent, error)
 
+	// GetUnchainedTimelineEventCount gets how many of a run's events predate the hash chain.
+	GetUnchainedTimelineEventCount(playbookRunID string) (int, error)
+
 	// CreateTimelineReceipt stores the run's current chain head in a receipt.
 	CreateTimelineReceipt(receipt TimelineReceipt) (*TimelineReceipt, error)
 

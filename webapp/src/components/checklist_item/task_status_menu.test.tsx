@@ -3,7 +3,12 @@
 
 import React from 'react';
 import {IntlProvider} from 'react-intl';
-import {fireEvent, render, screen} from '@testing-library/react';
+import {
+    act,
+    fireEvent,
+    render,
+    screen,
+} from '@testing-library/react';
 
 import {ChecklistItemState, OptionalTaskState} from 'src/types/playbook';
 
@@ -49,10 +54,38 @@ describe('TaskStatusMenu', () => {
     });
 
     it('leaves out statuses the playbook turned off, but keeps the current one', () => {
+        renderMenu(ChecklistItemState.Skip, [ChecklistItemState.InProgress, ChecklistItemState.Skip]);
+        fireEvent.click(trigger());
+
+        expect(optionLabels()).toEqual(['To do', 'Done', 'Skipped']);
+    });
+
+    it('keeps in progress for a blocked task even when starting is turned off', () => {
         renderMenu(ChecklistItemState.Blocked, [ChecklistItemState.InProgress, ChecklistItemState.Blocked]);
         fireEvent.click(trigger());
 
-        expect(optionLabels()).toEqual(['To do', 'Blocked', 'Done', 'Skipped']);
+        expect(optionLabels()).toEqual(['To do', 'In progress', 'Blocked', 'Done', 'Skipped']);
+    });
+
+    it('only offers blocked for tasks that are to do or in progress', () => {
+        renderMenu(ChecklistItemState.Closed);
+        fireEvent.click(trigger());
+
+        expect(optionLabels()).toEqual(['To do', 'In progress', 'Done', 'Skipped']);
+    });
+
+    it('moves focus through the options with the arrow keys', async () => {
+        renderMenu(ChecklistItemState.InProgress);
+        fireEvent.click(trigger());
+        await act(async () => {
+            await new Promise((resolve) => requestAnimationFrame(resolve));
+        });
+
+        expect(document.activeElement).toBe(screen.getByTestId('task-status-option-in_progress'));
+        fireEvent.keyDown(document, {key: 'ArrowDown'});
+        expect(document.activeElement).toBe(screen.getByTestId('task-status-option-blocked'));
+        fireEvent.keyDown(document, {key: 'Home'});
+        expect(document.activeElement).toBe(screen.getByTestId('task-status-option-open'));
     });
 
     it('selects a new status and closes', () => {

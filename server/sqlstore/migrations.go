@@ -1951,6 +1951,25 @@ var migrations = []Migration{
 			return nil
 		},
 	},
+	{
+		fromVersion: semver.MustParse("0.75.0"),
+		toVersion:   semver.MustParse("0.76.0"),
+		migrationFunc: func(e sqlx.Ext, sqlStore *SQLStore) error {
+			// Events without a hash are only legitimate if they predate the chain. Counting them on the
+			// run, outside the event rows, stops a cleared hash from passing as one of them.
+			if err := addColumnToPGTable(e, "IR_Incident", "UnchainedTimelineEvents", "INTEGER NOT NULL DEFAULT 0"); err != nil {
+				return errors.Wrapf(err, "failed adding column UnchainedTimelineEvents to IR_Incident")
+			}
+			if _, err := e.Exec(`
+				UPDATE IR_Incident i SET UnchainedTimelineEvents = c.n
+				FROM (SELECT IncidentID, COUNT(*) AS n FROM IR_TimelineEvent WHERE Hash = '' GROUP BY IncidentID) c
+				WHERE i.ID = c.IncidentID
+			`); err != nil {
+				return errors.Wrapf(err, "failed counting unchained timeline events")
+			}
+			return nil
+		},
+	},
 }
 
 // backfillPlaybookChecklistItemIDs gives existing playbook tasks the stable IDs timing metrics

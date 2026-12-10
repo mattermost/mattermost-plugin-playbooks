@@ -12,7 +12,7 @@ import {TextArea} from '@mattermost/compass-ui/components/text-area';
 
 import {clientAddTimelineEvent} from 'src/client';
 
-const SUMMARY_MAX_LENGTH = 512;
+const SUMMARY_MAX_LENGTH = 256;
 const DETAILS_MAX_LENGTH = 4000;
 const INPUT_FORMAT = "yyyy-MM-dd'T'HH:mm";
 
@@ -44,6 +44,12 @@ const AddTimelineEventModal = ({playbookRunId, open, onClose}: Props) => {
     const inFuture = eventAtMillis > Date.now() + (5 * 60 * 1000);
     const canSave = !saving && summary.trim() !== '' && !Number.isNaN(eventAtMillis) && !inFuture;
 
+    const close = () => {
+        if (!saving) {
+            onClose();
+        }
+    };
+
     const save = async () => {
         if (!canSave) {
             return;
@@ -63,11 +69,11 @@ const AddTimelineEventModal = ({playbookRunId, open, onClose}: Props) => {
     return (
         <ModalOverlay
             open={open}
-            onClose={onClose}
+            onClose={close}
         >
             <Modal
                 open={open}
-                onClose={onClose}
+                onClose={close}
                 size='small'
                 title={formatMessage({defaultMessage: 'Add timeline event'})}
                 subtitle={formatMessage({defaultMessage: 'Record something that happened outside the channel. You can set an earlier time.'})}
@@ -77,7 +83,8 @@ const AddTimelineEventModal = ({playbookRunId, open, onClose}: Props) => {
                     <>
                         <Button
                             emphasis='tertiary'
-                            onClick={onClose}
+                            disabled={saving}
+                            onClick={close}
                         >
                             {formatMessage({defaultMessage: 'Cancel'})}
                         </Button>

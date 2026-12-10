@@ -29,7 +29,7 @@ func receiptAt(event TimelineEvent) TimelineReceipt {
 func TestVerifyTimelineChain(t *testing.T) {
 	t.Run("an untouched chain is valid", func(t *testing.T) {
 		events := chainedEvents("a", "b", "c")
-		result := VerifyTimelineChain(events, []TimelineReceipt{receiptAt(events[1]), receiptAt(events[2])})
+		result := VerifyTimelineChain(events, []TimelineReceipt{receiptAt(events[1]), receiptAt(events[2])}, 0)
 
 		assert.True(t, result.Valid)
 		assert.Equal(t, 3, result.ChainedEvents)
@@ -40,14 +40,14 @@ func TestVerifyTimelineChain(t *testing.T) {
 	t.Run("order of the input does not matter", func(t *testing.T) {
 		events := chainedEvents("a", "b", "c")
 		events[0], events[2] = events[2], events[0]
-		assert.True(t, VerifyTimelineChain(events, nil).Valid)
+		assert.True(t, VerifyTimelineChain(events, nil, 0).Valid)
 	})
 
 	t.Run("removing an event from the timeline is not tampering", func(t *testing.T) {
 		events := chainedEvents("a", "b")
 		events[0].DeleteAt = 5
 
-		result := VerifyTimelineChain(events, nil)
+		result := VerifyTimelineChain(events, nil, 0)
 		assert.True(t, result.Valid)
 		assert.Equal(t, 1, result.DeletedEvents)
 	})
@@ -55,17 +55,28 @@ func TestVerifyTimelineChain(t *testing.T) {
 	t.Run("events from before the chain are counted, not checked", func(t *testing.T) {
 		events := append([]TimelineEvent{{ID: "legacy"}}, chainedEvents("a")...)
 
-		result := VerifyTimelineChain(events, nil)
+		result := VerifyTimelineChain(events, nil, 1)
 		assert.True(t, result.Valid)
 		assert.Equal(t, 1, result.UnchainedEvents)
 		assert.Equal(t, 1, result.ChainedEvents)
+	})
+
+	t.Run("an event whose hash was cleared breaks the chain", func(t *testing.T) {
+		events := append([]TimelineEvent{{ID: "legacy"}}, chainedEvents("a", "b")...)
+		receipts := []TimelineReceipt{receiptAt(events[1])}
+		events[2].Summary = "edited"
+		events[2].Hash, events[2].PrevHash, events[2].ChainSeq = "", "", 0
+
+		result := VerifyTimelineChain(events, receipts, 1)
+		require.False(t, result.Valid)
+		assert.Equal(t, "b", result.BrokenAtEventID)
 	})
 
 	t.Run("an edited event breaks the chain", func(t *testing.T) {
 		events := chainedEvents("a", "b", "c")
 		events[1].Summary = "edited"
 
-		result := VerifyTimelineChain(events, nil)
+		result := VerifyTimelineChain(events, nil, 0)
 		require.False(t, result.Valid)
 		assert.Equal(t, "b", result.BrokenAtEventID)
 	})
@@ -74,13 +85,13 @@ func TestVerifyTimelineChain(t *testing.T) {
 		events := chainedEvents("a", "b")
 		events[1].EventAt = 0
 
-		assert.False(t, VerifyTimelineChain(events, nil).Valid)
+		assert.False(t, VerifyTimelineChain(events, nil, 0).Valid)
 	})
 
 	t.Run("a hard deleted event breaks the chain", func(t *testing.T) {
 		events := chainedEvents("a", "b", "c")
 
-		result := VerifyTimelineChain([]TimelineEvent{events[0], events[2]}, nil)
+		result := VerifyTimelineChain([]TimelineEvent{events[0], events[2]}, nil, 0)
 		require.False(t, result.Valid)
 		assert.Equal(t, "c", result.BrokenAtEventID)
 	})
@@ -89,13 +100,13 @@ func TestVerifyTimelineChain(t *testing.T) {
 		original := chainedEvents("a", "b")
 		receipts := []TimelineReceipt{receiptAt(original[1])}
 
-		result := VerifyTimelineChain(chainedEvents("a", "rewritten"), receipts)
+		result := VerifyTimelineChain(chainedEvents("a", "rewritten"), receipts, 0)
 		assert.False(t, result.Valid)
 		assert.Equal(t, 1, result.ReceiptsMismatched)
 		assert.Empty(t, result.BrokenAtEventID)
 	})
 
 	t.Run("a receipt for an empty chain matches", func(t *testing.T) {
-		assert.True(t, VerifyTimelineChain(nil, []TimelineReceipt{{}}).Valid)
+		assert.True(t, VerifyTimelineChain(nil, []TimelineReceipt{{}}, 0).Valid)
 	})
 }

@@ -66,18 +66,56 @@ const TaskStatusMenu = ({state, disabledStates, readOnly, readOnlyReason, onSele
         if (!open) {
             return undefined;
         }
+        const menuItems = () => Array.from(portalRef.current?.querySelectorAll<HTMLElement>('[role="menuitemradio"]') ?? []);
+        const focusFrame = requestAnimationFrame(() => {
+            const items = menuItems();
+            (items.find((item) => item.getAttribute('aria-checked') === 'true') ?? items[0])?.focus();
+        });
         const onKeyDown = (e: KeyboardEvent) => {
             if (e.key === 'Escape') {
                 setOpen(false);
                 onOpenChange?.(false);
                 anchorRef.current?.focus();
+                return;
             }
+            const items = menuItems();
+            if (!items.length || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) {
+                return;
+            }
+            e.preventDefault();
+            const index = items.indexOf(document.activeElement as HTMLElement);
+            let next = 0;
+            if (e.key === 'End') {
+                next = items.length - 1;
+            } else if (e.key === 'ArrowDown') {
+                next = (index + 1) % items.length;
+            } else if (e.key === 'ArrowUp') {
+                next = index <= 0 ? items.length - 1 : index - 1;
+            }
+            items[next].focus();
         };
         document.addEventListener('keydown', onKeyDown);
-        return () => document.removeEventListener('keydown', onKeyDown);
-    }, [open, onOpenChange]);
+        return () => {
+            cancelAnimationFrame(focusFrame);
+            document.removeEventListener('keydown', onKeyDown);
+        };
+    }, [open, onOpenChange, portalRef]);
 
-    const choices = STATES.filter((s) => s === current || !isTaskStateDisabled(disabledStates, s));
+    const isAllowed = (s: ChecklistItemState) => {
+        if (s === current) {
+            return true;
+        }
+        if (s === ChecklistItemState.Blocked && current !== ChecklistItemState.Open && current !== ChecklistItemState.InProgress) {
+            return false;
+        }
+
+        // Unblocking stays possible so a task never gets stuck.
+        if (s === ChecklistItemState.InProgress && current === ChecklistItemState.Blocked) {
+            return true;
+        }
+        return !isTaskStateDisabled(disabledStates, s);
+    };
+    const choices = STATES.filter(isAllowed);
 
     return (
         <>
@@ -124,6 +162,7 @@ const TaskStatusMenu = ({state, disabledStates, readOnly, readOnlyReason, onSele
                                 trailingElement={choice === current}
                                 onClick={() => {
                                     setMenuOpen(false);
+                                    anchorRef.current?.focus();
                                     if (choice !== current) {
                                         onSelect(choice);
                                     }

@@ -243,6 +243,12 @@ func (h *PlaybookHandler) createPlaybook(c *Context, w http.ResponseWriter, r *h
 		}
 	}
 
+	// Phase IDs are normalized first so timing metrics are checked against the IDs that get stored.
+	if err := playbook.NormalizePhases(); err != nil {
+		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, err.Error(), err)
+		return
+	}
+
 	if !h.validPlaybook(w, c.logger, &playbook, nil, nil, app.SlashCommandKnownNames(nil)) {
 		return
 	}
@@ -254,11 +260,6 @@ func (h *PlaybookHandler) createPlaybook(c *Context, w http.ResponseWriter, r *h
 
 	if err := h.validateMetrics(playbook, nil); err != nil {
 		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "invalid metrics configs", err)
-		return
-	}
-
-	if err := playbook.NormalizePhases(); err != nil {
-		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, err.Error(), err)
 		return
 	}
 
@@ -942,17 +943,17 @@ func (h *PlaybookHandler) importPlaybook(c *Context, w http.ResponseWriter, r *h
 		pf.Name = epf.Name
 		importFields = append(importFields, pf)
 	}
+	if err := playbook.NormalizePhases(); err != nil {
+		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, err.Error(), err)
+		return
+	}
+
 	if !h.validPlaybook(w, c.logger, &playbook, nil, nil, app.SlashCommandKnownNames(importFields)) {
 		return
 	}
 
 	if err := h.validateMetrics(playbook, nil); err != nil {
 		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "invalid metrics configs", err)
-		return
-	}
-
-	if err := playbook.NormalizePhases(); err != nil {
-		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, err.Error(), err)
 		return
 	}
 
