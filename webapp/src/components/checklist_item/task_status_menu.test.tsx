@@ -88,6 +88,18 @@ describe('TaskStatusMenu', () => {
         expect(document.activeElement).toBe(screen.getByTestId('task-status-option-open'));
     });
 
+    it('leaves arrow keys alone once focus is outside the menu', async () => {
+        renderMenu(ChecklistItemState.InProgress);
+        fireEvent.click(trigger());
+        await act(async () => {
+            await new Promise((resolve) => requestAnimationFrame(resolve));
+        });
+
+        trigger().focus();
+        fireEvent.keyDown(document, {key: 'ArrowDown'});
+        expect(document.activeElement).toBe(trigger());
+    });
+
     it('selects a new status and closes', () => {
         const {onSelect} = renderMenu(ChecklistItemState.Open);
         fireEvent.click(trigger());

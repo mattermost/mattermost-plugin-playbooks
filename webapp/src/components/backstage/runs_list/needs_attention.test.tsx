@@ -119,6 +119,7 @@ describe('NeedsAttention', () => {
         });
 
         expect(jest.mocked(fetchPlaybookRuns).mock.calls.map((call) => call[0].page)).toEqual([0, 1]);
+        expect(jest.mocked(fetchPlaybookRuns).mock.calls[0][0]).toMatchObject({sort: 'id'});
         expect(screen.getByTestId('needs-attention-card').textContent).toContain('Run blocked');
     });
 

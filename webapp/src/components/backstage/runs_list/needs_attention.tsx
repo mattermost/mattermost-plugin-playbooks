@@ -44,8 +44,11 @@ const NeedsAttention = ({teamId}: Props) => {
 
     useEffect(() => {
         let cancelled = false;
+        let timeout: number | undefined;
         setItems(null);
 
+        // Each refresh is scheduled after the previous one finishes, so an older load never
+        // overwrites a newer one.
         const load = async () => {
             try {
                 const runs: PlaybookRun[] = [];
@@ -56,7 +59,7 @@ const NeedsAttention = ({teamId}: Props) => {
                         page,
                         per_page: RUNS_PER_PAGE,
                         statuses: [PlaybookRunStatus.InProgress],
-                        sort: 'last_status_update_at',
+                        sort: 'id',
                         direction: 'asc',
                     });
                     runs.push(...result.items);
@@ -72,13 +75,15 @@ const NeedsAttention = ({teamId}: Props) => {
                     setItems(null);
                 }
             }
+            if (!cancelled) {
+                timeout = window.setTimeout(load, REFRESH_INTERVAL_MS);
+            }
         };
 
         load();
-        const interval = setInterval(load, REFRESH_INTERVAL_MS);
         return () => {
             cancelled = true;
-            clearInterval(interval);
+            window.clearTimeout(timeout);
         };
     }, [teamId]);
 

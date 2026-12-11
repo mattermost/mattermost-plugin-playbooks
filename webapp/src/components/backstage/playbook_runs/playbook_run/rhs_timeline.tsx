@@ -53,6 +53,7 @@ const RHSTimeline = ({playbookRun, role, options, selectOption, eventsFilter}: P
         currentRunId.current = playbookRun.id;
         setVerification(null);
         setVerifying(false);
+        setAddingEvent(false);
     }, [playbookRun.id]);
 
     const verify = async () => {
@@ -130,6 +131,7 @@ const RHSTimeline = ({playbookRun, role, options, selectOption, eventsFilter}: P
                 </Notice>
             )}
             <AddTimelineEventModal
+                key={playbookRun.id}
                 playbookRunId={playbookRun.id}
                 open={addingEvent}
                 onClose={() => setAddingEvent(false)}

@@ -79,7 +79,8 @@ const TaskStatusMenu = ({state, disabledStates, readOnly, readOnlyReason, onSele
                 return;
             }
             const items = menuItems();
-            if (!items.length || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) {
+            const focusInMenu = Boolean(portalRef.current?.contains(document.activeElement));
+            if (!focusInMenu || !items.length || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) {
                 return;
             }
             e.preventDefault();
