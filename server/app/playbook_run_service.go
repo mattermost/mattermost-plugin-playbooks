@@ -842,7 +842,11 @@ func (s *PlaybookRunServiceImpl) failedInvitedUserActions(usersFailedToInvite []
 			continue
 		}
 
-		usernames = append(usernames, "@"+user.Username)
+		username := "@" + user.Username
+		if user.DeleteAt != 0 {
+			username += " (deactivated)"
+		}
+		usernames = append(usernames, username)
 	}
 
 	deletedUsersMsg := ""
@@ -5273,8 +5277,16 @@ func (s *PlaybookRunServiceImpl) AddParticipants(playbookRunID string, userIDs [
 		originalRun = playbookRun.Clone()
 	}
 
-	// Ensure new participants are team members (for team-based runs) or channel members (for DM/GM runs)
+	// Ensure new participants are active users and team members (for team-based runs) or channel members (for DM/GM runs)
+	usersByID := make(map[string]*model.User, len(userIDs))
 	for _, userID := range userIDs {
+		var user *model.User
+		user, err = s.pluginAPI.User.Get(userID)
+		if err != nil || user.DeleteAt != 0 {
+			usersFailedToInvite = append(usersFailedToInvite, userID)
+			continue
+		}
+
 		if playbookRun.TeamID == "" {
 			// For DM/GM runs, check channel membership instead of team membership
 			if _, err = s.pluginAPI.Channel.GetMember(playbookRun.ChannelID, userID); err != nil {
@@ -5290,6 +5302,7 @@ func (s *PlaybookRunServiceImpl) AddParticipants(playbookRunID string, userIDs [
 				continue
 			}
 		}
+		usersByID[userID] = user
 		usersToInvite = append(usersToInvite, userID)
 	}
 
@@ -5322,13 +5335,7 @@ func (s *PlaybookRunServiceImpl) AddParticipants(playbookRunID string, userIDs [
 
 	users := make([]*model.User, 0)
 	for _, userID := range usersToInvite {
-		user := requesterUser
-		if userID != requesterUserID {
-			user, err = s.pluginAPI.User.Get(userID)
-			if err != nil {
-				return usersToInvite, errors.Wrapf(err, "failed to get user %s", userID)
-			}
-		}
+		user := usersByID[userID]
 		users = append(users, user)
 
 		if shouldAddToChannel {
