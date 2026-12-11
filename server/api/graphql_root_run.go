@@ -251,7 +251,7 @@ func (r *RunRootResolver) UpdateRun(ctx context.Context, args struct {
 			permission = model.PermissionManagePrivateChannelProperties
 			permissionMessage = "You are not able to manage private channel properties"
 		} else if channel.IsGroupOrDirect() {
-			permission = model.PermissionReadChannel
+			permission = model.PermissionReadChannelContent
 			permissionMessage = "You do not have access to this channel"
 		}
 

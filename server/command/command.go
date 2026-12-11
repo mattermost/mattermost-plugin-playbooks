@@ -898,7 +898,7 @@ func (r *Runner) actionAdd(args []string) {
 		return
 	}
 
-	if !r.pluginAPI.User.HasPermissionToChannel(r.args.UserId, post.ChannelId, model.PermissionReadChannel) {
+	if r.permissions.ChannelContentView(r.args.UserId, post.ChannelId) != nil {
 		r.warnUserAndLogErrorf("Error no permission to post specified")
 		return
 	}

@@ -1754,7 +1754,7 @@ func TestRunViewDMGM(t *testing.T) {
 		channelID := model.NewId()
 		run := &PlaybookRun{ID: model.NewId(), TeamID: "", ChannelID: channelID}
 
-		api.On("HasPermissionToChannel", userID, channelID, model.PermissionReadChannel).Return(true)
+		api.On("HasPermissionToChannel", userID, channelID, model.PermissionReadChannelContent).Return(true)
 
 		svc := newPermSvc(api, run)
 		require.NoError(t, svc.RunView(userID, run.ID))
@@ -1768,7 +1768,7 @@ func TestRunViewDMGM(t *testing.T) {
 		channelID := model.NewId()
 		run := &PlaybookRun{ID: model.NewId(), TeamID: "", ChannelID: channelID}
 
-		api.On("HasPermissionToChannel", userID, channelID, model.PermissionReadChannel).Return(false)
+		api.On("HasPermissionToChannel", userID, channelID, model.PermissionReadChannelContent).Return(false)
 
 		svc := newPermSvc(api, run)
 		require.ErrorIs(t, svc.RunView(userID, run.ID), ErrNoPermissions)
@@ -1782,7 +1782,7 @@ func TestRunViewDMGM(t *testing.T) {
 		channelID := model.NewId()
 		run := &PlaybookRun{ID: model.NewId(), TeamID: "", ChannelID: channelID, Type: RunTypeChannelChecklist}
 
-		api.On("HasPermissionToChannel", userID, channelID, model.PermissionReadChannel).Return(true)
+		api.On("HasPermissionToChannel", userID, channelID, model.PermissionReadChannelContent).Return(true)
 
 		svc := newPermSvc(api, run)
 		require.NoError(t, svc.RunView(userID, run.ID))
@@ -1803,7 +1803,7 @@ func TestRunViewDMGM(t *testing.T) {
 		}
 
 		api.On("HasPermissionToTeam", userID, teamID, model.PermissionViewTeam).Return(true)
-		api.On("HasPermissionToChannel", userID, channelID, model.PermissionReadChannel).Return(true)
+		api.On("HasPermissionToChannel", userID, channelID, model.PermissionReadChannelContent).Return(true)
 
 		svc := newPermSvc(api, run)
 		require.NoError(t, svc.RunView(userID, run.ID))
@@ -1824,7 +1824,7 @@ func TestRunViewDMGM(t *testing.T) {
 		}
 
 		api.On("HasPermissionToTeam", userID, teamID, model.PermissionViewTeam).Return(true)
-		api.On("HasPermissionToChannel", userID, channelID, model.PermissionReadChannel).Return(false)
+		api.On("HasPermissionToChannel", userID, channelID, model.PermissionReadChannelContent).Return(false)
 
 		svc := newPermSvc(api, run)
 		require.ErrorIs(t, svc.RunView(userID, run.ID), ErrNoPermissions)
@@ -1961,7 +1961,7 @@ func TestRunToggleRetrospective(t *testing.T) {
 		defer api.AssertExpectations(t)
 
 		api.On("HasPermissionTo", ownerID, model.PermissionManageSystem).Return(false)
-		api.On("HasPermissionToChannel", ownerID, channelID, model.PermissionReadChannel).Return(true)
+		api.On("HasPermissionToChannel", ownerID, channelID, model.PermissionReadChannelContent).Return(true)
 
 		svc := newPermSvc(api, run)
 		require.NoError(t, svc.RunToggleRetrospective(ownerID, run.ID))
@@ -1973,7 +1973,7 @@ func TestRunToggleRetrospective(t *testing.T) {
 
 		nonOwner := model.NewId()
 		api.On("HasPermissionTo", nonOwner, model.PermissionManageSystem).Return(false)
-		api.On("HasPermissionToChannel", nonOwner, channelID, model.PermissionReadChannel).Return(true)
+		api.On("HasPermissionToChannel", nonOwner, channelID, model.PermissionReadChannelContent).Return(true)
 
 		svc := newPermSvc(api, run)
 		require.ErrorIs(t, svc.RunToggleRetrospective(nonOwner, run.ID), ErrNoPermissions)
@@ -1985,7 +1985,7 @@ func TestRunToggleRetrospective(t *testing.T) {
 
 		outsider := model.NewId()
 		api.On("HasPermissionTo", outsider, model.PermissionManageSystem).Return(false)
-		api.On("HasPermissionToChannel", outsider, channelID, model.PermissionReadChannel).Return(false)
+		api.On("HasPermissionToChannel", outsider, channelID, model.PermissionReadChannelContent).Return(false)
 
 		svc := newPermSvc(api, run)
 		require.ErrorIs(t, svc.RunToggleRetrospective(outsider, run.ID), ErrNoPermissions)

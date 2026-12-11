@@ -489,7 +489,7 @@ func (h *PlaybookRunHandler) addToTimelineDialog(c *Context, w http.ResponseWrit
 		return
 	}
 
-	if !h.PermissionsCheck(w, c.logger, h.permissions.ChannelView(userID, post.ChannelId)) {
+	if !h.PermissionsCheck(w, c.logger, h.permissions.ChannelContentView(userID, post.ChannelId)) {
 		return
 	}
 
@@ -616,7 +616,7 @@ func (h *PlaybookRunHandler) createPlaybookRun(playbookRun app.PlaybookRun, user
 			permission = model.PermissionManagePrivateChannelProperties
 			permissionMessage = "You are not able to manage private channel properties"
 		} else if channel.IsGroupOrDirect() {
-			permission = model.PermissionReadChannel
+			permission = model.PermissionReadChannelContent
 			permissionMessage = "You do not have access to this channel"
 		}
 
@@ -639,8 +639,8 @@ func (h *PlaybookRunHandler) createPlaybookRun(playbookRun app.PlaybookRun, user
 		if err != nil {
 			return nil, errors.Wrapf(err, "failed to get playbook run original post")
 		}
-		if !h.pluginAPI.User.HasPermissionToChannel(userID, post.ChannelId, model.PermissionReadChannel) {
-			return nil, errors.New("user does not have access to the channel containing the playbook run's original post")
+		if err = h.permissions.ChannelContentView(userID, post.ChannelId); err != nil {
+			return nil, errors.Wrap(err, "user does not have access to the channel containing the playbook run's original post")
 		}
 	}
 
@@ -1467,7 +1467,7 @@ func (h *PlaybookRunHandler) getChecklistAutocompleteItem(c *Context, w http.Res
 
 	// Verify user has access to the channel
 	// Return 404 instead of 403 to avoid leaking information about private channel existence
-	if !h.pluginAPI.User.HasPermissionToChannel(userID, channelID, model.PermissionReadChannel) {
+	if h.permissions.ChannelContentView(userID, channelID) != nil {
 		h.HandleErrorWithCode(w, c.logger, http.StatusNotFound, "Not found", nil)
 		return
 	}
@@ -1506,7 +1506,7 @@ func (h *PlaybookRunHandler) getChecklistAutocomplete(c *Context, w http.Respons
 
 	// Verify user has access to the channel
 	// Return 404 instead of 403 to avoid leaking information about private channel existence
-	if !h.pluginAPI.User.HasPermissionToChannel(userID, channelID, model.PermissionReadChannel) {
+	if h.permissions.ChannelContentView(userID, channelID) != nil {
 		h.HandleErrorWithCode(w, c.logger, http.StatusNotFound, "Not found", nil)
 		return
 	}
@@ -1545,7 +1545,7 @@ func (h *PlaybookRunHandler) getChannelRunsAutocomplete(c *Context, w http.Respo
 
 	// Verify user has access to the channel
 	// Return 404 instead of 403 to avoid leaking information about private channel existence
-	if !h.pluginAPI.User.HasPermissionToChannel(userID, channelID, model.PermissionReadChannel) {
+	if h.permissions.ChannelContentView(userID, channelID) != nil {
 		h.HandleErrorWithCode(w, c.logger, http.StatusNotFound, "Not found", nil)
 		return
 	}
