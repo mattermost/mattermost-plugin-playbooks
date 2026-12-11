@@ -243,6 +243,12 @@ func (h *PlaybookHandler) createPlaybook(c *Context, w http.ResponseWriter, r *h
 		}
 	}
 
+	// Phase IDs are normalized first so timing metrics are checked against the IDs that get stored.
+	if err := playbook.NormalizePhases(); err != nil {
+		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, err.Error(), err)
+		return
+	}
+
 	if !h.validPlaybook(w, c.logger, &playbook, nil, nil, app.SlashCommandKnownNames(nil)) {
 		return
 	}
@@ -257,10 +263,12 @@ func (h *PlaybookHandler) createPlaybook(c *Context, w http.ResponseWriter, r *h
 		return
 	}
 
-	if err := playbook.NormalizePhases(); err != nil {
+	disabledTaskStates, err := app.NormalizeDisabledTaskStates(playbook.DisabledTaskStates)
+	if err != nil {
 		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, err.Error(), err)
 		return
 	}
+	playbook.DisabledTaskStates = disabledTaskStates
 
 	app.CleanUpChecklists(playbook.Checklists)
 
@@ -374,7 +382,14 @@ func (h *PlaybookHandler) updatePlaybook(c *Context, w http.ResponseWriter, r *h
 	if _, ok := rawFields["custom_phases"]; !ok {
 		playbook.CustomPhases = oldPlaybook.CustomPhases
 	}
+	if _, ok := rawFields["disabled_task_states"]; !ok {
+		playbook.DisabledTaskStates = oldPlaybook.DisabledTaskStates
+	}
 	if err = playbook.NormalizePhases(); err != nil {
+		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, err.Error(), err)
+		return
+	}
+	if playbook.DisabledTaskStates, err = app.NormalizeDisabledTaskStates(playbook.DisabledTaskStates); err != nil {
 		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, err.Error(), err)
 		return
 	}
@@ -928,17 +943,17 @@ func (h *PlaybookHandler) importPlaybook(c *Context, w http.ResponseWriter, r *h
 		pf.Name = epf.Name
 		importFields = append(importFields, pf)
 	}
+	if err := playbook.NormalizePhases(); err != nil {
+		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, err.Error(), err)
+		return
+	}
+
 	if !h.validPlaybook(w, c.logger, &playbook, nil, nil, app.SlashCommandKnownNames(importFields)) {
 		return
 	}
 
 	if err := h.validateMetrics(playbook, nil); err != nil {
 		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "invalid metrics configs", err)
-		return
-	}
-
-	if err := playbook.NormalizePhases(); err != nil {
-		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, err.Error(), err)
 		return
 	}
 

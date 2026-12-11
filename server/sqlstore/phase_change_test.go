@@ -90,6 +90,12 @@ func TestCommitPhaseChange(t *testing.T) {
 		assert.Equal(t, app.PhaseDone, stored[1].EventType)
 		assert.Equal(t, "user1", stored[1].SubjectUserID)
 		assert.JSONEq(t, `{"checklist_id":"c1","title":"x","source":"automatic"}`, stored[1].Details)
+
+		chain, err := store.GetTimelineChain(run.ID)
+		require.NoError(t, err)
+		verification := app.VerifyTimelineChain(chain, nil, 0)
+		assert.True(t, verification.Valid, verification.Reason)
+		assert.Equal(t, len(chain), verification.ChainedEvents, "phase events are chained")
 	})
 
 	t.Run("a change planned on an old token writes nothing", func(t *testing.T) {

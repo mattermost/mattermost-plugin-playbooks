@@ -25,13 +25,12 @@ const TaskTiming = ({item}: Props) => {
     const now = useNow(30000).valueOf();
     const context = useRunTimingContext();
     const isBlocked = item.state === ChecklistItemState.Blocked;
-    const isInProgress = item.state === ChecklistItemState.InProgress;
     const timing = item.id ? context?.itemsByID.get(item.id) : undefined;
     const blockedByIds = (isBlocked && item.blocked_by_user_ids) || NO_USERS;
     useEnsureProfiles(blockedByIds);
     const blockedByNames = useFormattedUsernames(blockedByIds);
 
-    if (!isBlocked && !isInProgress && !timing) {
+    if (!isBlocked && !timing) {
         return null;
     }
 
@@ -46,7 +45,7 @@ const TaskTiming = ({item}: Props) => {
     const parts: string[] = [];
     if (timing && context) {
         const stillRunning = !context.runEnded;
-        if (timing.started_at && timing.finished_at) {
+        if (timing.started_at && timing.finished_at && timing.finished_at >= timing.started_at) {
             parts.push(formatMessage({defaultMessage: 'Took {duration}'}, {duration: humanize(timing.finished_at - timing.started_at)}));
         } else if (timing.started_at && !timing.finished_at && stillRunning) {
             parts.push(formatMessage({defaultMessage: 'Started {duration} ago'}, {duration: humanize(now - timing.started_at)}));
@@ -66,12 +65,6 @@ const TaskTiming = ({item}: Props) => {
 
     return (
         <Container data-testid='task-timing'>
-            {isInProgress && (
-                <InProgressBadge data-testid='task-in-progress'>
-                    <i className='icon-play-outline icon-12'/>
-                    <span>{formatMessage({defaultMessage: 'In progress'})}</span>
-                </InProgressBadge>
-            )}
             {isBlocked && (
                 <BlockedBadge data-testid='task-blocked-reason'>
                     <i className='icon-alert-outline icon-12'/>
@@ -105,14 +98,6 @@ const BlockedBadge = styled.div`
 
     i {
         color: var(--dnd-indicator);
-    }
-`;
-
-const InProgressBadge = styled(BlockedBadge)`
-    background: rgba(var(--button-bg-rgb), 0.08);
-
-    i {
-        color: var(--button-bg);
     }
 `;
 

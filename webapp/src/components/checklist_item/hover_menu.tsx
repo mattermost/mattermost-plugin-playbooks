@@ -17,7 +17,7 @@ import {
 } from 'src/components/checklist/collapsible_checklist_hover_menu';
 import DotMenu from 'src/components/dot_menu';
 import {ChecklistHoverMenuButton} from 'src/components/rhs/rhs_shared';
-import {ChecklistItemState} from 'src/types/playbook';
+import {ChecklistItemState, OptionalTaskState, isTaskStateDisabled} from 'src/types/playbook';
 import {DateTimeOption} from 'src/components/datetime_selector';
 import {Mode} from 'src/components/datetime_input';
 import {PropertyField} from 'src/types/properties';
@@ -71,6 +71,7 @@ export interface Props {
     requirementsDisabledReason?: string;
     itemState?: ChecklistItemState | string;
     onBlock?: () => void;
+    disabledTaskStates?: OptionalTaskState[] | null;
 }
 
 const ChecklistItemHoverMenu = (props: Props) => {
@@ -83,8 +84,9 @@ const ChecklistItemHoverMenu = (props: Props) => {
     const inRun = props.playbookRunId !== undefined && !props.isChannelChecklist;
     const isOpen = props.itemState === ChecklistItemState.Open;
     const isBlocked = props.itemState === ChecklistItemState.Blocked;
-    const canStart = inRun && isOpen;
-    const canBlock = inRun && (isOpen || props.itemState === ChecklistItemState.InProgress);
+    const canStart = inRun && isOpen && !isTaskStateDisabled(props.disabledTaskStates, ChecklistItemState.InProgress);
+    const canBlock = inRun && (isOpen || props.itemState === ChecklistItemState.InProgress) && !isTaskStateDisabled(props.disabledTaskStates, ChecklistItemState.Blocked);
+    const canSkip = props.isSkipped || !isTaskStateDisabled(props.disabledTaskStates, ChecklistItemState.Skip);
 
     return (
         <HoverMenu>
@@ -255,7 +257,7 @@ const ChecklistItemHoverMenu = (props: Props) => {
                         {formatMessage({defaultMessage: 'Unblock task'})}
                     </StyledDropdownMenuItem>
                 }
-                {props.playbookRunId !== undefined &&
+                {props.playbookRunId !== undefined && canSkip &&
                     <StyledDropdownMenuItem
                         onClick={() => props.onChange?.(props.isSkipped ? ChecklistItemState.Open : ChecklistItemState.Skip)}
                     >

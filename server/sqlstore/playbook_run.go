@@ -75,6 +75,7 @@ type sqlPlaybookRun struct {
 	CustomPhasesJSON                      json.RawMessage
 	ConcatenatedInvitedUserIDs            string
 	ConcatenatedInvitedGroupIDs           string
+	ConcatenatedDisabledTaskStates        string
 	ConcatenatedParticipantIDs            string
 	ConcatenatedBroadcastChannelIDs       string
 	ConcatenatedWebhookOnCreationURLs     string
@@ -236,7 +237,7 @@ func NewPlaybookRunStore(pluginAPI PluginAPIClient, sqlStore *SQLStore) app.Play
 			"i.RunNumber", "i.SequentialID",
 			"i.ChannelCreatedByRun", "i.AutoArchivedChannel", "i.AutoArchiveChannel", "i.UseChecklistsAsPhases", "i.CustomPhasesJSON",
 			"i.PhaseOverrideChecklistID", "i.PhaseOverrideSetBy", "i.PhaseOverrideSetAt", "i.PhaseLedgerToken",
-			"i.TimingMetricsJSON", "i.Exercise").
+			"i.TimingMetricsJSON", "i.Exercise", "i.ConcatenatedDisabledTaskStates").
 		Column(participantsCol).
 		From("IR_Incident AS i")
 
@@ -269,6 +270,9 @@ func NewPlaybookRunStore(pluginAPI PluginAPIClient, sqlStore *SQLStore) app.Play
 			"te.PostID",
 			"te.SubjectUserID",
 			"te.CreatorUserID",
+			"te.ChainSeq",
+			"te.PrevHash",
+			"te.Hash",
 		).
 		From("IR_TimelineEvent as te")
 
@@ -555,6 +559,7 @@ func (s *playbookRunStore) CreatePlaybookRun(playbookRun *app.PlaybookRun) (*app
 			"CustomPhasesJSON":                        rawPlaybookRun.CustomPhasesJSON,
 			"TimingMetricsJSON":                       rawPlaybookRun.TimingMetricsJSON,
 			"Exercise":                                rawPlaybookRun.Exercise,
+			"ConcatenatedDisabledTaskStates":          rawPlaybookRun.ConcatenatedDisabledTaskStates,
 			// Preserved for backwards compatibility with v1.2
 			"ActiveStage":      0,
 			"ActiveStageTitle": "",
@@ -781,8 +786,12 @@ func (s *playbookRunStore) CommitPhaseChange(change app.PhaseChange) ([]app.Time
 
 	created := make([]app.TimelineEvent, 0, len(change.Events))
 	if len(change.Events) > 0 {
+		headSeq, headHash, lockErr := s.lockTimelineHead(tx, change.PlaybookRunID)
+		if lockErr != nil {
+			return nil, lockErr
+		}
 		insert := sq.Insert("IR_TimelineEvent").
-			Columns("ID", "IncidentID", "CreateAt", "DeleteAt", "EventAt", "EventType", "Summary", "Details", "PostID", "SubjectUserID", "CreatorUserID")
+			Columns("ID", "IncidentID", "CreateAt", "DeleteAt", "EventAt", "EventType", "Summary", "Details", "PostID", "SubjectUserID", "CreatorUserID", "ChainSeq", "PrevHash", "Hash")
 		for _, event := range change.Events {
 			if event.EventType == "" {
 				return nil, errors.New("needs event type")
@@ -792,7 +801,9 @@ func (s *playbookRunStore) CommitPhaseChange(change app.PhaseChange) ([]app.Time
 			if event.CreateAt == 0 {
 				event.CreateAt = model.GetMillis()
 			}
-			insert = insert.Values(event.ID, event.PlaybookRunID, event.CreateAt, event.DeleteAt, event.EventAt, string(event.EventType), event.Summary, event.Details, event.PostID, event.SubjectUserID, event.CreatorUserID)
+			app.ChainTimelineEvent(&event, headSeq, headHash)
+			headSeq, headHash = event.ChainSeq, event.Hash
+			insert = insert.Values(event.ID, event.PlaybookRunID, event.CreateAt, event.DeleteAt, event.EventAt, string(event.EventType), event.Summary, event.Details, event.PostID, event.SubjectUserID, event.CreatorUserID, event.ChainSeq, event.PrevHash, event.Hash)
 			created = append(created, event)
 		}
 		if _, err = s.store.execBuilder(tx, insert); err != nil {
@@ -909,7 +920,19 @@ func (s *playbookRunStore) CreateTimelineEvent(event *app.TimelineEvent) (*app.T
 		eventType = legacyEventTypeCommanderChanged
 	}
 
-	_, err := s.store.execBuilder(s.store.db, sq.
+	tx, err := s.store.db.Beginx()
+	if err != nil {
+		return nil, errors.Wrap(err, "could not begin transaction")
+	}
+	defer s.store.finalizeTransaction(tx)
+
+	headSeq, headHash, err := s.lockTimelineHead(tx, event.PlaybookRunID)
+	if err != nil {
+		return nil, err
+	}
+	app.ChainTimelineEvent(event, headSeq, headHash)
+
+	_, err = s.store.execBuilder(tx, sq.
 		Insert("IR_TimelineEvent").
 		SetMap(map[string]interface{}{
 			"ID":            event.ID,
@@ -923,13 +946,122 @@ func (s *playbookRunStore) CreateTimelineEvent(event *app.TimelineEvent) (*app.T
 			"PostID":        event.PostID,
 			"SubjectUserID": event.SubjectUserID,
 			"CreatorUserID": event.CreatorUserID,
+			"ChainSeq":      event.ChainSeq,
+			"PrevHash":      event.PrevHash,
+			"Hash":          event.Hash,
 		}))
-
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to insert timeline event")
 	}
 
+	if err = tx.Commit(); err != nil {
+		return nil, errors.Wrap(err, "could not commit timeline event")
+	}
+
 	return event, nil
+}
+
+// lockTimelineHead serializes chain writes for the run until tx ends and returns the chain head.
+func (s *playbookRunStore) lockTimelineHead(tx *sqlx.Tx, playbookRunID string) (int64, string, error) {
+	if _, err := tx.Exec("SELECT pg_advisory_xact_lock(hashtext($1))", "IR_TimelineEvent:"+playbookRunID); err != nil {
+		return 0, "", errors.Wrap(err, "failed to lock the timeline chain")
+	}
+
+	var head struct {
+		ChainSeq int64
+		Hash     string
+	}
+	err := s.store.getBuilder(tx, &head, s.store.builder.
+		Select("ChainSeq", "Hash").
+		From("IR_TimelineEvent").
+		Where(sq.Eq{"IncidentID": playbookRunID}).
+		Where(sq.NotEq{"Hash": ""}).
+		OrderBy("ChainSeq DESC").
+		Limit(1))
+	if err == sql.ErrNoRows {
+		return 0, "", nil
+	}
+	if err != nil {
+		return 0, "", errors.Wrap(err, "failed to read the timeline chain head")
+	}
+	return head.ChainSeq, head.Hash, nil
+}
+
+// GetTimelineChain returns all of the run's timeline events, deleted ones included.
+func (s *playbookRunStore) GetTimelineChain(playbookRunID string) ([]app.TimelineEvent, error) {
+	var events []app.TimelineEvent
+	err := s.store.selectBuilder(s.store.db, &events, s.timelineEventsSelect.
+		Where(sq.Eq{"te.IncidentID": playbookRunID}).
+		OrderBy("te.ChainSeq ASC", "te.CreateAt ASC"))
+	if err != nil && err != sql.ErrNoRows {
+		return nil, errors.Wrap(err, "failed to get timeline chain")
+	}
+	return events, nil
+}
+
+// GetUnchainedTimelineEventCount returns how many of the run's events predate the hash chain.
+func (s *playbookRunStore) GetUnchainedTimelineEventCount(playbookRunID string) (int, error) {
+	var count int
+	err := s.store.getBuilder(s.store.db, &count, sq.Select("UnchainedTimelineEvents").
+		From("IR_Incident").
+		Where(sq.Eq{"ID": playbookRunID}))
+	if err == sql.ErrNoRows {
+		return 0, errors.Wrapf(app.ErrNotFound, "playbook run %s not found", playbookRunID)
+	}
+	if err != nil {
+		return 0, errors.Wrap(err, "failed to get unchained timeline event count")
+	}
+	return count, nil
+}
+
+// CreateTimelineReceipt stores the run's current chain head.
+func (s *playbookRunStore) CreateTimelineReceipt(receipt app.TimelineReceipt) (*app.TimelineReceipt, error) {
+	tx, err := s.store.db.Beginx()
+	if err != nil {
+		return nil, errors.Wrap(err, "could not begin transaction")
+	}
+	defer s.store.finalizeTransaction(tx)
+
+	receipt.ChainSeq, receipt.HeadHash, err = s.lockTimelineHead(tx, receipt.PlaybookRunID)
+	if err != nil {
+		return nil, err
+	}
+	receipt.ID = model.NewId()
+	receipt.CreateAt = model.GetMillis()
+
+	_, err = s.store.execBuilder(tx, sq.
+		Insert("IR_TimelineReceipt").
+		SetMap(map[string]interface{}{
+			"ID":          receipt.ID,
+			"RunID":       receipt.PlaybookRunID,
+			"Kind":        receipt.Kind,
+			"ChainSeq":    receipt.ChainSeq,
+			"HeadHash":    receipt.HeadHash,
+			"ActorUserID": receipt.ActorUserID,
+			"CreateAt":    receipt.CreateAt,
+		}))
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to insert timeline receipt")
+	}
+
+	if err = tx.Commit(); err != nil {
+		return nil, errors.Wrap(err, "could not commit timeline receipt")
+	}
+	return &receipt, nil
+}
+
+// GetTimelineReceipts returns the run's receipts, oldest first.
+func (s *playbookRunStore) GetTimelineReceipts(playbookRunID string) ([]app.TimelineReceipt, error) {
+	var receipts []app.TimelineReceipt
+	err := s.store.selectBuilder(s.store.db, &receipts, s.store.builder.
+		Select("ID", "RunID AS PlaybookRunID", "Kind", "ChainSeq", "HeadHash", "ActorUserID", "CreateAt").
+		From("IR_TimelineReceipt").
+		Where(sq.Eq{"RunID": playbookRunID}).
+		OrderBy("CreateAt ASC"))
+	if err != nil && err != sql.ErrNoRows {
+		return nil, errors.Wrap(err, "failed to get timeline receipts")
+	}
+	return receipts, nil
 }
 
 // UpdateTimelineEvent updates (or inserts) the timeline event
@@ -1411,6 +1543,10 @@ func (s *playbookRunStore) toPlaybookRun(rawPlaybookRun sqlPlaybookRun) (*app.Pl
 		if err := json.Unmarshal(rawPlaybookRun.TimingMetricsJSON, &playbookRun.TimingMetrics); err != nil {
 			return nil, errors.Wrapf(err, "failed to unmarshal timing metrics json for playbook run id: %s", rawPlaybookRun.ID)
 		}
+	}
+
+	if rawPlaybookRun.ConcatenatedDisabledTaskStates != "" {
+		playbookRun.DisabledTaskStates = strings.Split(rawPlaybookRun.ConcatenatedDisabledTaskStates, ",")
 	}
 
 	playbookRun.InvitedUserIDs = []string(nil)
@@ -1902,6 +2038,7 @@ func toSQLPlaybookRun(playbookRun app.PlaybookRun) (*sqlPlaybookRun, error) {
 		TimingMetricsJSON:                     timingMetricsJSON,
 		CustomPhasesJSON:                      customPhasesJSON,
 		ConcatenatedInvitedUserIDs:            strings.Join(playbookRun.InvitedUserIDs, ","),
+		ConcatenatedDisabledTaskStates:        strings.Join(playbookRun.DisabledTaskStates, ","),
 		ConcatenatedInvitedGroupIDs:           strings.Join(playbookRun.InvitedGroupIDs, ","),
 		ConcatenatedBroadcastChannelIDs:       strings.Join(playbookRun.BroadcastChannelIDs, ","),
 		ConcatenatedWebhookOnCreationURLs:     strings.Join(playbookRun.WebhookOnCreationURLs, ","),

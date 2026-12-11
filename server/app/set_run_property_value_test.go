@@ -212,6 +212,18 @@ func (s *stubRunStoreGetOnly) GetStatusPostsByIDs(_ []string) (map[string][]Stat
 func (s *stubRunStoreGetOnly) GetTimelineEventsByIDs(_ []string) ([]TimelineEvent, error) {
 	panic("not implemented")
 }
+func (s *stubRunStoreGetOnly) GetTimelineChain(_ string) ([]TimelineEvent, error) {
+	panic("not implemented")
+}
+func (s *stubRunStoreGetOnly) GetUnchainedTimelineEventCount(_ string) (int, error) {
+	panic("not implemented")
+}
+func (s *stubRunStoreGetOnly) CreateTimelineReceipt(_ TimelineReceipt) (*TimelineReceipt, error) {
+	panic("not implemented")
+}
+func (s *stubRunStoreGetOnly) GetTimelineReceipts(_ string) ([]TimelineReceipt, error) {
+	panic("not implemented")
+}
 func (s *stubRunStoreGetOnly) GetMetricsByIDs(_ []string) (map[string][]RunMetricData, error) {
 	panic("not implemented")
 }
