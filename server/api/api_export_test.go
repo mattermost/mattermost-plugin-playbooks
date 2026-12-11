@@ -4,6 +4,7 @@
 package api
 
 import (
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -39,6 +40,14 @@ func TestExport_ParseSectionsQuery(t *testing.T) {
 		_, err := parseSectionsQuery("summary,bogus")
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "bogus")
+	})
+
+	t.Run("timing and integrity", func(t *testing.T) {
+		s, err := parseSectionsQuery("timing,integrity")
+		require.NoError(t, err)
+		assert.True(t, s.Timing)
+		assert.True(t, s.Integrity)
+		assert.False(t, s.Timeline)
 	})
 
 	t.Run("token whitespace and case", func(t *testing.T) {
@@ -115,4 +124,22 @@ func TestExport_CollapseUnderscores(t *testing.T) {
 	assert.Equal(t, "a_b_c", collapseUnderscores("a___b__c"))
 	assert.Equal(t, "abc", collapseUnderscores("abc"))
 	assert.Equal(t, "_", collapseUnderscores("___"))
+}
+
+func TestExport_WriteReportResponse(t *testing.T) {
+	h := &ExportHandler{}
+
+	t.Run("attachment by default", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		h.writeReportResponse(w, formatHTML, []byte("<html></html>"), "run", report.Truncation{}, false)
+		assert.True(t, strings.HasPrefix(w.Header().Get("Content-Disposition"), "attachment;"))
+		assert.Empty(t, w.Header().Get("Content-Security-Policy"))
+	})
+
+	t.Run("inline opens sandboxed", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		h.writeReportResponse(w, formatHTML, []byte("<html></html>"), "run", report.Truncation{}, true)
+		assert.True(t, strings.HasPrefix(w.Header().Get("Content-Disposition"), "inline;"))
+		assert.True(t, strings.HasPrefix(w.Header().Get("Content-Security-Policy"), "sandbox;"))
+	})
 }

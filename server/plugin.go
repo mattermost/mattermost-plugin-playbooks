@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/MicahParks/keyfunc/v3"
+	"github.com/mattermost/mattermost-plugin-agents/public/bridgeclient"
 	"github.com/mattermost/mattermost-plugin-agents/public/mcphelper"
 	"github.com/pkg/errors"
 	"github.com/sirupsen/logrus"
@@ -285,7 +286,8 @@ func (p *Plugin) OnActivate() error {
 		p.config,
 		p.permissions,
 		p.playbookRunService,
-		app.NewReportService(p.playbookService, p.propertyService, pluginAPIClient),
+		app.NewReportService(p.playbookService, p.propertyService, p.playbookRunService, pluginAPIClient),
+		bridgeclient.NewClient(p.API),
 	)
 
 	isTestingEnabled := false

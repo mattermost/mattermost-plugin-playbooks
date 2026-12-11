@@ -58,6 +58,13 @@ type RunReport struct {
 	Tasks         ChecklistSection
 	Retrospective RetrospectiveSection
 	Transcript    TranscriptSection
+	Timing        TimingSection
+	Integrity     IntegritySection
+	Coverage      CoverageSection
+
+	// Order lists the section keys in the order they are shown.
+	Order    []string
+	Branding Branding
 
 	// Footer says when the report was generated, with the time zone.
 	Footer string
@@ -129,6 +136,51 @@ func (t Text) trimSpace() Text {
 		out = out[:len(out)-1]
 	}
 	return out
+}
+
+// Branding is the template's organization details and page markings.
+type Branding struct {
+	Organization string
+	// Logo is a validated image data URI.
+	Logo       string
+	Letterhead []string
+	Marking    string
+	Note       string
+}
+
+// Table is a grid of plain-text cells under a title.
+type Table struct {
+	Title   string
+	Headers []string
+	Rows    [][]string
+}
+
+// TimingSection is how long the run and its tasks took.
+type TimingSection struct {
+	Section
+	Stats   []Stat
+	Metrics Table
+	Tasks   Table
+}
+
+// IntegritySection says whether the run's timeline is intact and lists the
+// recorded chain heads.
+type IntegritySection struct {
+	Section
+	Valid    bool
+	Verdict  string
+	Facts    []Field
+	Receipts Table
+	// HowTo says how to check a copy of this report against the server.
+	HowTo string
+}
+
+// CoverageSection says what the report includes and what it leaves out.
+type CoverageSection struct {
+	Section
+	Included    Field
+	NotSelected Field
+	Notes       []string
 }
 
 // StatusKind styles a run's status.
@@ -205,6 +257,9 @@ type Post struct {
 	// IsReply and ParentLabel are only set in the chronological transcript.
 	IsReply     bool
 	ParentLabel Text
+	// Files lists the attached files by name and size.
+	Files      []string
+	FilesLabel string
 }
 
 // ChecklistSection lists checklists.

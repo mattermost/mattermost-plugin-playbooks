@@ -6,6 +6,8 @@ package api
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -63,6 +65,10 @@ type ExportHandler struct {
 
 	// renderSem bounds concurrent renders.
 	renderSem chan struct{}
+
+	// agents is nil when the Agents plugin bridge isn't wired.
+	agents       AgentBridge
+	assistantSem chan struct{}
 }
 
 // Report formats, selected with the ?format= query parameter.
@@ -79,6 +85,7 @@ func NewExportHandler(
 	permissions *app.PermissionsService,
 	playbookRunService app.PlaybookRunService,
 	reportService *app.ReportService,
+	agents AgentBridge,
 ) *ExportHandler {
 	handler := &ExportHandler{
 		ErrorHandler:       &ErrorHandler{},
@@ -88,9 +95,46 @@ func NewExportHandler(
 		playbookRunService: playbookRunService,
 		reportService:      reportService,
 		renderSem:          make(chan struct{}, maxConcurrentReports),
+		agents:             agents,
+		assistantSem:       make(chan struct{}, assistantMaxConcurrent),
 	}
 	router.HandleFunc("/runs/{id:[A-Za-z0-9]+}/report", withContext(handler.exportRun)).Methods(http.MethodGet)
+	router.HandleFunc("/runs/{id:[A-Za-z0-9]+}/report/assistant", withContext(handler.askReportAssistant)).Methods(http.MethodPost)
+	router.HandleFunc("/reports/templates", withContext(handler.listTemplates)).Methods(http.MethodGet)
 	return handler
+}
+
+// reportTemplateInfo is what clients need to offer a template.
+type reportTemplateInfo struct {
+	ID       string   `json:"id"`
+	Name     string   `json:"name"`
+	Default  bool     `json:"default"`
+	Sections []string `json:"sections"`
+}
+
+// listTemplates is the handler for GET /reports/templates.
+func (h *ExportHandler) listTemplates(c *Context, w http.ResponseWriter, _ *http.Request) {
+	if !h.reportsEnabled() {
+		h.HandleErrorWithCode(w, c.logger, http.StatusNotFound, "not found", nil)
+		return
+	}
+	templates, err := h.templates()
+	if err != nil {
+		h.HandleErrorWithCode(w, c.logger, http.StatusInternalServerError, "report templates are misconfigured", err)
+		return
+	}
+	out := make([]reportTemplateInfo, 0, len(templates))
+	for _, t := range templates {
+		out = append(out, reportTemplateInfo{ID: t.ID, Name: t.Name, Default: t.Default, Sections: t.Order()})
+	}
+	ReturnJSON(w, out, http.StatusOK)
+}
+
+func (h *ExportHandler) templates() ([]report.Template, error) {
+	if h.config == nil {
+		return nil, nil
+	}
+	return report.ParseTemplates(h.config.GetConfiguration().ReportTemplates)
 }
 
 // exportRun is the handler for GET /runs/{id}/report?format=md|html.
@@ -127,7 +171,24 @@ func (h *ExportHandler) exportRun(c *Context, w http.ResponseWriter, r *http.Req
 	// The executive summary and status updates are part of every run report.
 	sections.ExecutiveSummary = true
 	sections.StatusUpdates = true
+
+	templates, err := h.templates()
+	if err != nil {
+		h.HandleErrorWithCode(w, logger, http.StatusInternalServerError, "report templates are misconfigured", err)
+		return
+	}
+	tmpl, ok := report.FindTemplate(templates, r.URL.Query().Get("template"))
+	if !ok {
+		h.HandleErrorWithCode(w, logger, http.StatusBadRequest, "unknown report template", nil)
+		return
+	}
+	if tmpl.ID != "" {
+		model.AddEventParameterToAuditRec(auditRec, "template", tmpl.ID)
+	}
+	sections = tmpl.Restrict(sections)
 	model.AddEventParameterToAuditRec(auditRec, "sections", sectionsToList(sections))
+
+	inline := r.URL.Query().Get("disposition") == "inline" && format == formatHTML
 
 	location, err := parseTimeZone(r.URL.Query().Get("time_zone"))
 	if err != nil {
@@ -165,6 +226,7 @@ func (h *ExportHandler) exportRun(c *Context, w http.ResponseWriter, r *http.Req
 		return
 	}
 
+	rc.Template = tmpl
 	filename := reportFilename(rc.Run.Name, "run-"+run.ID, rc.GeneratedAtMillis)
 
 	opts := h.reportOptions(userID, location)
@@ -181,25 +243,35 @@ func (h *ExportHandler) exportRun(c *Context, w http.ResponseWriter, r *http.Req
 		h.HandleErrorWithCode(w, logger, http.StatusInternalServerError, "render failed", renderErr)
 		return
 	}
-	h.writeReportResponse(w, format, data, filename, rc.TranscriptTruncation)
+	sum := sha256.Sum256(data)
+	digest := hex.EncodeToString(sum[:])
+	w.Header().Set("X-Playbooks-Report-SHA256", digest)
+	h.writeReportResponse(w, format, data, filename, rc.TranscriptTruncation, inline)
 	auditRec.AddMeta("truncated", rc.TranscriptTruncation.Hit)
+	auditRec.AddMeta("sha256", digest)
 	auditRec.Success()
 }
 
 // ---- response writers ----
 
 // writeReportResponse emits the report as an attachment. The client either
-// downloads it or, for HTML, browser-prints it to PDF. Browsers never render
-// an attachment, so the headers only guard against sniffing and caching; the
-// HTML report carries its own Content-Security-Policy for when it's opened.
-func (h *ExportHandler) writeReportResponse(w http.ResponseWriter, format string, data []byte, filename string, trunc report.Truncation) {
+// downloads it or, for HTML, browser-prints it to PDF. The HTML report
+// carries its own Content-Security-Policy for when it's opened. An inline
+// HTML report opens in the browser, ready to print, in a sandbox with no
+// scripts and no access to the site's origin.
+func (h *ExportHandler) writeReportResponse(w http.ResponseWriter, format string, data []byte, filename string, trunc report.Truncation, inline bool) {
 	contentType := "text/html; charset=utf-8"
 	if format == formatMarkdown {
 		contentType = "text/markdown; charset=utf-8"
 	}
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
-	w.Header().Set("Content-Disposition", buildContentDisposition(filename, format))
+	disposition := buildContentDisposition(filename, format)
+	if inline {
+		disposition = "inline" + strings.TrimPrefix(disposition, "attachment")
+		w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+	}
+	w.Header().Set("Content-Disposition", disposition)
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	if trunc.Hit {
@@ -267,6 +339,8 @@ var sectionFlags = map[string]func(*report.SectionFlags){
 	"tasks":      func(s *report.SectionFlags) { s.Checklists = true },
 	"retro":      func(s *report.SectionFlags) { s.Retrospective = true },
 	"transcript": func(s *report.SectionFlags) { s.Transcript = true },
+	"timing":     func(s *report.SectionFlags) { s.Timing = true },
+	"integrity":  func(s *report.SectionFlags) { s.Integrity = true },
 }
 
 // parseSectionsQuery interprets the ?sections= query param. Empty/missing
@@ -305,6 +379,8 @@ func sectionsToList(s report.SectionFlags) []string {
 	add("tasks", s.Checklists)
 	add("retro", s.Retrospective)
 	add("transcript", s.Transcript)
+	add("timing", s.Timing)
+	add("integrity", s.Integrity)
 	sort.Strings(out)
 	return out
 }

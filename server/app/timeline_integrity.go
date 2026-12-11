@@ -101,6 +101,12 @@ type TimelineVerification struct {
 	BrokenAtEventID string `json:"broken_at_event_id,omitempty"`
 	Reason          string `json:"reason,omitempty"`
 
+	// HeadSeq and HeadHash identify the last verified event.
+	HeadSeq  int64  `json:"head_seq,omitempty"`
+	HeadHash string `json:"head_hash,omitempty"`
+
+	Receipts []TimelineReceipt `json:"receipts,omitempty"`
+
 	VerifiedAt int64 `json:"verified_at"`
 }
 
@@ -154,6 +160,7 @@ func VerifyTimelineChain(events []TimelineEvent, receipts []TimelineReceipt, leg
 		prevHash = event.Hash
 		hashBySeq[event.ChainSeq] = event.Hash
 		result.ChainedEvents++
+		result.HeadSeq, result.HeadHash = event.ChainSeq, event.Hash
 	}
 
 	for _, receipt := range receipts {
@@ -185,6 +192,7 @@ func (s *PlaybookRunServiceImpl) VerifyTimeline(playbookRunID string) (*Timeline
 		return nil, errors.Wrap(err, "failed to get unchained timeline event count")
 	}
 	result := VerifyTimelineChain(events, receipts, legacyEvents)
+	result.Receipts = receipts
 	result.VerifiedAt = model.GetMillis()
 	return &result, nil
 }

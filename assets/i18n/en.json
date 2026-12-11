@@ -136,12 +136,168 @@
     "translation": "Channel"
   },
   {
+    "id": "app.report.run.coverage.deleted_events",
+    "translation": {
+      "one": "{{.Count}} event removed from the timeline is left out.",
+      "other": "{{.Count}} events removed from the timeline are left out."
+    }
+  },
+  {
+    "id": "app.report.run.coverage.edited_messages",
+    "translation": {
+      "one": "{{.Count}} message was edited; only its latest version is shown.",
+      "other": "{{.Count}} messages were edited; only their latest versions are shown."
+    }
+  },
+  {
+    "id": "app.report.run.coverage.files",
+    "translation": {
+      "one": "{{.Count}} attached file is listed by name; its contents are not included.",
+      "other": "{{.Count}} attached files are listed by name; their contents are not included."
+    }
+  },
+  {
+    "id": "app.report.run.coverage.files_unreadable",
+    "translation": {
+      "one": "{{.Count}} attached file could not be read.",
+      "other": "{{.Count}} attached files could not be read."
+    }
+  },
+  {
+    "id": "app.report.run.coverage.hidden_attributes",
+    "translation": {
+      "one": "{{.Count}} hidden attribute is left out.",
+      "other": "{{.Count}} hidden attributes are left out."
+    }
+  },
+  {
+    "id": "app.report.run.coverage.hidden_tasks",
+    "translation": {
+      "one": "{{.Count}} task hidden by a condition is left out.",
+      "other": "{{.Count}} tasks hidden by conditions are left out."
+    }
+  },
+  {
+    "id": "app.report.run.coverage.included",
+    "translation": "Included"
+  },
+  {
+    "id": "app.report.run.coverage.not_selected",
+    "translation": "Not included"
+  },
+  {
+    "id": "app.report.run.coverage.nothing_left_out",
+    "translation": "Nothing else was left out."
+  },
+  {
+    "id": "app.report.run.coverage.system_messages",
+    "translation": {
+      "one": "{{.Count}} system message, such as a user joining the channel, is left out of the chat history.",
+      "other": "{{.Count}} system messages, such as users joining the channel, are left out of the chat history."
+    }
+  },
+  {
+    "id": "app.report.run.coverage.title",
+    "translation": "What this report covers"
+  },
+  {
+    "id": "app.report.run.coverage.unreadable_updates",
+    "translation": {
+      "one": "{{.Count}} status update could not be loaded and is shown without its message.",
+      "other": "{{.Count}} status updates could not be loaded and are shown without their messages."
+    }
+  },
+  {
     "id": "app.report.run.details.title",
     "translation": "Run details"
   },
   {
     "id": "app.report.run.ended",
     "translation": "Ended"
+  },
+  {
+    "id": "app.report.run.integrity.chained",
+    "translation": "Verified events"
+  },
+  {
+    "id": "app.report.run.integrity.deleted",
+    "translation": "Events removed from the timeline"
+  },
+  {
+    "id": "app.report.run.integrity.empty",
+    "translation": "The timeline could not be verified."
+  },
+  {
+    "id": "app.report.run.integrity.head",
+    "translation": "Chain head"
+  },
+  {
+    "id": "app.report.run.integrity.how_to",
+    "translation": "Each timeline event is hashed together with the one before it, and the chain head is written to the server audit log at every status update, when the run finishes and when the retrospective is published. The SHA-256 of this file is written to the audit log when it is exported, so a copy can be checked against the server."
+  },
+  {
+    "id": "app.report.run.integrity.kind.retrospective_published",
+    "translation": "Retrospective published"
+  },
+  {
+    "id": "app.report.run.integrity.kind.run_finished",
+    "translation": "Run finished"
+  },
+  {
+    "id": "app.report.run.integrity.kind.status_update",
+    "translation": "Status update"
+  },
+  {
+    "id": "app.report.run.integrity.receipt_by",
+    "translation": "By"
+  },
+  {
+    "id": "app.report.run.integrity.receipt_head",
+    "translation": "Chain head"
+  },
+  {
+    "id": "app.report.run.integrity.receipt_kind",
+    "translation": "Recorded at"
+  },
+  {
+    "id": "app.report.run.integrity.receipt_when",
+    "translation": "When"
+  },
+  {
+    "id": "app.report.run.integrity.receipts",
+    "translation": "Recorded chain heads"
+  },
+  {
+    "id": "app.report.run.integrity.receipts_title",
+    "translation": "Recorded chain heads"
+  },
+  {
+    "id": "app.report.run.integrity.receipts_value",
+    "translation": "{{.Checked}} checked, {{.Mismatched}} mismatched"
+  },
+  {
+    "id": "app.report.run.integrity.title",
+    "translation": "Timeline integrity"
+  },
+  {
+    "id": "app.report.run.integrity.unchained",
+    "translation": "Events recorded before integrity checks"
+  },
+  {
+    "id": "app.report.run.integrity.verdict_broken",
+    "translation": "Verification failed: {{.Reason}}."
+  },
+  {
+    "id": "app.report.run.integrity.verdict_unchained",
+    "translation": "No events could be verified: this run's timeline was recorded before integrity checks."
+  },
+  {
+    "id": "app.report.run.integrity.verdict_valid",
+    "translation": "Verified: no timeline event was changed, removed or reordered after it was recorded."
+  },
+  {
+    "id": "app.report.run.integrity.verified_at",
+    "translation": "Verified"
   },
   {
     "id": "app.report.run.kind",
@@ -256,8 +412,119 @@
     "translation": "Timeline"
   },
   {
+    "id": "app.report.run.timing.blocked",
+    "translation": "Blocked"
+  },
+  {
+    "id": "app.report.run.timing.blocked_now",
+    "translation": "Blocked tasks"
+  },
+  {
+    "id": "app.report.run.timing.blocked_times",
+    "translation": {
+      "one": "Once, {{.Duration}}",
+      "other": "{{.Count}} times, {{.Duration}}"
+    }
+  },
+  {
+    "id": "app.report.run.timing.duration",
+    "translation": "Run duration"
+  },
+  {
+    "id": "app.report.run.timing.empty",
+    "translation": "Timing could not be measured for this run."
+  },
+  {
+    "id": "app.report.run.timing.finished",
+    "translation": "Finished"
+  },
+  {
+    "id": "app.report.run.timing.measured",
+    "translation": "Measured"
+  },
+  {
+    "id": "app.report.run.timing.metric",
+    "translation": "Metric"
+  },
+  {
+    "id": "app.report.run.timing.metrics_title",
+    "translation": "Timing metrics"
+  },
+  {
+    "id": "app.report.run.timing.reopened",
+    "translation": "reopened"
+  },
+  {
+    "id": "app.report.run.timing.result",
+    "translation": "Result"
+  },
+  {
+    "id": "app.report.run.timing.started",
+    "translation": "Started"
+  },
+  {
+    "id": "app.report.run.timing.status.done",
+    "translation": "Done"
+  },
+  {
+    "id": "app.report.run.timing.status.met",
+    "translation": "Met target"
+  },
+  {
+    "id": "app.report.run.timing.status.missed",
+    "translation": "Missed target"
+  },
+  {
+    "id": "app.report.run.timing.status.not_started",
+    "translation": "Not started"
+  },
+  {
+    "id": "app.report.run.timing.status.running",
+    "translation": "Running"
+  },
+  {
+    "id": "app.report.run.timing.still_blocked",
+    "translation": "still blocked"
+  },
+  {
+    "id": "app.report.run.timing.target",
+    "translation": "Target"
+  },
+  {
+    "id": "app.report.run.timing.task",
+    "translation": "Task"
+  },
+  {
+    "id": "app.report.run.timing.tasks_title",
+    "translation": "Task timing"
+  },
+  {
+    "id": "app.report.run.timing.title",
+    "translation": "Timing"
+  },
+  {
+    "id": "app.report.run.timing.took",
+    "translation": "Took"
+  },
+  {
+    "id": "app.report.run.timing.waiting",
+    "translation": "Time blocked"
+  },
+  {
+    "id": "app.report.run.timing.waiting_hint",
+    "translation": "While any task was blocked"
+  },
+  {
     "id": "app.report.run.transcript.empty",
     "translation": "No transcript."
+  },
+  {
+    "id": "app.report.run.transcript.file_unreadable",
+    "translation": "A file that could not be read"
+  },
+  {
+    "id": "app.report.run.transcript.files",
+    "translation": "Attachments"
   },
   {
     "id": "app.report.run.transcript.no_channel",

@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"slices"
@@ -29,6 +30,12 @@ const (
 	transcriptPageSize       = 200
 )
 
+// ReportRunData is what the report needs from the run service beyond the run.
+type ReportRunData interface {
+	GetRunTiming(playbookRunID string) (*RunTiming, error)
+	VerifyTimeline(playbookRunID string) (*TimelineVerification, error)
+}
+
 // Profile picture caps: users beyond maxReportAvatars, and pictures larger
 // than maxAvatarBytes, are shown with a placeholder.
 const (
@@ -42,14 +49,16 @@ const (
 type ReportService struct {
 	playbookService PlaybookService
 	propertyService PropertyService
+	runData         ReportRunData
 	pluginAPI       *pluginapi.Client
 }
 
 // NewReportService constructs a ReportService.
-func NewReportService(playbookService PlaybookService, propertyService PropertyService, pluginAPI *pluginapi.Client) *ReportService {
+func NewReportService(playbookService PlaybookService, propertyService PropertyService, runData ReportRunData, pluginAPI *pluginapi.Client) *ReportService {
 	return &ReportService{
 		playbookService: playbookService,
 		propertyService: propertyService,
+		runData:         runData,
 		pluginAPI:       pluginAPI,
 	}
 }
@@ -111,13 +120,21 @@ func (s *ReportService) AssembleRunReportContext(
 	}
 
 	if sections.StatusUpdates {
-		rc.StatusUpdates = s.buildStatusUpdates(run)
+		rc.StatusUpdates, rc.Coverage.UnreadableUpdates = s.buildStatusUpdates(run)
 	}
 	if sections.Timeline {
 		rc.TimelineEvents = buildTimelineEvents(run)
+		rc.Coverage.DeletedTimelineEvents = len(run.TimelineEvents) - len(rc.TimelineEvents)
 	}
 	// The summary counts the tasks even when the task outline is left out.
 	rc.Checklists = buildChecklists(run.Checklists, taskStateUsers(run.TimelineEvents))
+	rc.Coverage.HiddenTasks = countHiddenTasks(run.Checklists)
+	if sections.Timing {
+		rc.Timing = s.buildTiming(run)
+	}
+	if sections.Integrity {
+		rc.Integrity = s.buildIntegrity(run.ID)
+	}
 	// The metrics are the headline figures even when the retrospective
 	// section is left out.
 	if run.RetrospectiveEnabled {
@@ -136,7 +153,7 @@ func (s *ReportService) AssembleRunReportContext(
 			if _, err := s.pluginAPI.Channel.GetMember(run.ChannelID, userID); err != nil {
 				rc.TranscriptOmittedReason = report.TranscriptOmittedNotMember
 			} else {
-				posts, truncation, err := s.fetchTranscript(ctx, run.ChannelID, run.CreateAt, run.EndAt)
+				posts, truncation, err := s.fetchTranscript(ctx, run.ChannelID, run.CreateAt, run.EndAt, &rc.Coverage)
 				// When ctx ends, the posts read so far make a truncated
 				// transcript rather than a failed export.
 				if err != nil && ctx.Err() == nil {
@@ -148,11 +165,12 @@ func (s *ReportService) AssembleRunReportContext(
 		}
 	}
 
-	attributes, err := s.buildAttributes(run.ID)
+	attributes, hidden, err := s.buildAttributes(run.ID)
 	if err != nil {
 		return report.RenderContext{}, errors.Wrap(err, "failed to load run attributes")
 	}
 	rc.Attributes = attributes
+	rc.Coverage.HiddenAttributes = hidden
 
 	userIDs := collectRunUserIDs(run)
 	for _, a := range rc.Attributes {
@@ -163,6 +181,11 @@ func (s *ReportService) AssembleRunReportContext(
 	}
 	for _, p := range rc.Transcript {
 		userIDs = append(userIDs, p.AuthorID)
+	}
+	if rc.Integrity != nil {
+		for _, r := range rc.Integrity.Receipts {
+			userIDs = append(userIDs, r.ActorID)
+		}
 	}
 	rc.Users = s.batchResolveUsers(userIDs)
 	listedIDs := s.resolveUsernames(rc.Users, participantListUsernames(rc.TimelineEvents))
@@ -185,21 +208,21 @@ func (s *ReportService) AssembleRunReportContext(
 	return rc, nil
 }
 
-// buildAttributes lists the run's attributes in their playbook order. Hidden
-// attributes are left out, and so are unset ones unless they are always
-// shown. Picked options are named; an option that no longer exists is
-// dropped.
-func (s *ReportService) buildAttributes(runID string) ([]report.RenderAttribute, error) {
+// buildAttributes lists the run's attributes in their playbook order, and
+// counts the hidden ones it leaves out. Unset attributes are left out too
+// unless they are always shown. Picked options are named; an option that no
+// longer exists is dropped.
+func (s *ReportService) buildAttributes(runID string) ([]report.RenderAttribute, int, error) {
 	if s.propertyService == nil {
-		return nil, nil
+		return nil, 0, nil
 	}
 	fields, err := s.propertyService.GetRunPropertyFields(runID)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	values, err := s.propertyService.GetRunPropertyValues(runID)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	byField := make(map[string]json.RawMessage, len(values))
 	for _, v := range values {
@@ -210,9 +233,14 @@ func (s *ReportService) buildAttributes(runID string) ([]report.RenderAttribute,
 	slices.SortStableFunc(fields, func(a, b PropertyField) int { return cmp.Compare(a.Attrs.SortOrder, b.Attrs.SortOrder) })
 
 	var out []report.RenderAttribute
+	hidden := 0
 	for _, f := range fields {
 		visibility := cmp.Or(f.Attrs.Visibility, PropertyFieldVisibilityDefault)
-		if f.DeleteAt != 0 || visibility == PropertyFieldVisibilityHidden {
+		if f.DeleteAt != 0 {
+			continue
+		}
+		if visibility == PropertyFieldVisibilityHidden {
+			hidden++
 			continue
 		}
 		a := attributeValue(f, byField[f.ID])
@@ -221,7 +249,7 @@ func (s *ReportService) buildAttributes(runID string) ([]report.RenderAttribute,
 		}
 		out = append(out, a)
 	}
-	return out, nil
+	return out, hidden, nil
 }
 
 // attributeValue decodes an attribute's stored value; a value that doesn't
@@ -279,8 +307,8 @@ func optionNames(f PropertyField, ids []string) []string {
 // (startMs, endMs], newest first, leaving out system messages and edit
 // history. It stops at the transcript caps and says so in the Truncation.
 // When ctx ends it returns the posts read so far, truncated for "timeout",
-// with ctx's error.
-func (s *ReportService) fetchTranscript(ctx context.Context, channelID string, startMs, endMs int64) ([]report.RenderPost, report.Truncation, error) {
+// with ctx's error. It counts the system and edited messages in cov.
+func (s *ReportService) fetchTranscript(ctx context.Context, channelID string, startMs, endMs int64, cov *report.RenderCoverage) ([]report.RenderPost, report.Truncation, error) {
 	var (
 		posts []report.RenderPost
 		bytes int64
@@ -310,32 +338,194 @@ func (s *ReportService) fetchTranscript(ctx context.Context, channelID string, s
 				continue
 			}
 			seen[post.Id] = true
-			if post.OriginalId != "" || post.Type != "" || (endMs > 0 && post.CreateAt > endMs) {
+			if post.OriginalId != "" || (endMs > 0 && post.CreateAt > endMs) {
 				continue
 			}
 			if post.CreateAt < startMs {
 				lastPage = true
 				continue
 			}
+			if post.Type != "" {
+				cov.SystemMessages++
+				continue
+			}
 
 			if len(posts) >= maxTranscriptPosts {
 				return posts, report.Truncation{Hit: true, Reason: "posts"}, nil
 			}
-			if bytes += int64(len(post.Message)); bytes > maxTranscriptBytes {
+			message := withAttachmentText(post)
+			if bytes += int64(len(message)); bytes > maxTranscriptBytes {
 				return posts, report.Truncation{Hit: true, Reason: "bytes"}, nil
+			}
+			if post.EditAt > 0 {
+				cov.EditedMessages++
 			}
 			posts = append(posts, report.RenderPost{
 				PostID:   post.Id,
 				AuthorID: post.UserId,
 				CreateAt: post.CreateAt,
-				Message:  post.Message,
+				Message:  message,
 				RootID:   post.RootId,
+				Files:    s.postFiles(post),
 			})
 		}
 		if lastPage {
 			return posts, report.Truncation{}, nil
 		}
 	}
+}
+
+// postFiles names a post's attached files, from its metadata when the post
+// carries it.
+func (s *ReportService) postFiles(post *model.Post) []report.RenderFile {
+	if len(post.FileIds) == 0 {
+		return nil
+	}
+	known := make(map[string]*model.FileInfo)
+	if post.Metadata != nil {
+		for _, f := range post.Metadata.Files {
+			if f != nil {
+				known[f.Id] = f
+			}
+		}
+	}
+	files := make([]report.RenderFile, 0, len(post.FileIds))
+	for _, id := range post.FileIds {
+		info := known[id]
+		if info == nil {
+			info, _ = s.pluginAPI.File.GetInfo(id)
+		}
+		if info == nil || info.DeleteAt != 0 {
+			files = append(files, report.RenderFile{Unreadable: true})
+			continue
+		}
+		files = append(files, report.RenderFile{Name: info.Name, Size: info.Size})
+	}
+	return files
+}
+
+// withAttachmentText appends the text of a post's message attachments, the
+// cards integrations post, to its message.
+func withAttachmentText(post *model.Post) string {
+	attachments := post.Attachments()
+	if len(attachments) == 0 {
+		return post.Message
+	}
+	parts := []string{post.Message}
+	for _, a := range attachments {
+		if a == nil {
+			continue
+		}
+		var lines []string
+		for _, text := range []string{a.Pretext, a.Title, a.Text} {
+			if text = strings.TrimSpace(text); text != "" {
+				lines = append(lines, text)
+			}
+		}
+		for _, f := range a.Fields {
+			if f == nil {
+				continue
+			}
+			if value := strings.TrimSpace(fmt.Sprint(f.Value)); f.Title != "" || value != "" {
+				lines = append(lines, fmt.Sprintf("**%s**: %s", f.Title, value))
+			}
+		}
+		if len(lines) == 0 && strings.TrimSpace(a.Fallback) != "" {
+			lines = append(lines, a.Fallback)
+		}
+		if len(lines) > 0 {
+			parts = append(parts, "> "+strings.Join(lines, "\n>\n> "))
+		}
+	}
+	return strings.TrimSpace(strings.Join(parts, "\n\n"))
+}
+
+// buildTiming measures the run's timing, naming each task that has any.
+func (s *ReportService) buildTiming(run *PlaybookRun) *report.RenderTiming {
+	if s.runData == nil {
+		return nil
+	}
+	timing, err := s.runData.GetRunTiming(run.ID)
+	if err != nil || timing == nil {
+		return nil
+	}
+	titles := make(map[string]string)
+	for _, cl := range run.Checklists {
+		for _, item := range cl.Items {
+			if item.ConditionAction != ConditionActionHidden {
+				titles[item.ID] = item.Title
+			}
+		}
+	}
+	out := &report.RenderTiming{
+		DurationMs:   timing.DurationMillis,
+		WaitingMs:    timing.WaitingMillis,
+		BlockedTasks: timing.BlockedItems,
+	}
+	for _, m := range timing.Metrics {
+		out.Metrics = append(out.Metrics, report.RenderTimingMetric{
+			Name:         m.Name,
+			IndustryName: m.IndustryName,
+			TargetMs:     m.TargetMillis,
+			ValueMs:      m.ValueMillis,
+			Status:       m.Status,
+			Reopened:     m.Reopened,
+		})
+	}
+	for _, it := range timing.Items {
+		title, ok := titles[it.ItemID]
+		if !ok || (it.StartedAt == 0 && it.FinishedAt == 0 && it.BlockCount == 0) {
+			continue
+		}
+		out.Tasks = append(out.Tasks, report.RenderTaskTiming{
+			Title:      title,
+			StartedAt:  it.StartedAt,
+			FinishedAt: it.FinishedAt,
+			BlockedMs:  it.BlockedMillis,
+			BlockCount: it.BlockCount,
+			Reopened:   it.Reopened,
+			BlockedNow: it.BlockedSince > 0,
+		})
+	}
+	return out
+}
+
+func (s *ReportService) buildIntegrity(runID string) *report.RenderIntegrity {
+	if s.runData == nil {
+		return nil
+	}
+	v, err := s.runData.VerifyTimeline(runID)
+	if err != nil || v == nil {
+		return nil
+	}
+	out := &report.RenderIntegrity{
+		Valid:              v.Valid,
+		Reason:             v.Reason,
+		ChainedEvents:      v.ChainedEvents,
+		UnchainedEvents:    v.UnchainedEvents,
+		DeletedEvents:      v.DeletedEvents,
+		ReceiptsChecked:    v.ReceiptsChecked,
+		ReceiptsMismatched: v.ReceiptsMismatched,
+		HeadSeq:            v.HeadSeq,
+		HeadHash:           v.HeadHash,
+		VerifiedAt:         v.VerifiedAt,
+	}
+	for _, r := range v.Receipts {
+		out.Receipts = append(out.Receipts, report.RenderReceipt{Kind: r.Kind, Seq: r.ChainSeq, HeadHash: r.HeadHash, At: r.CreateAt, ActorID: r.ActorUserID})
+	}
+	return out
+}
+
+func countHiddenTasks(checklists []Checklist) int {
+	n := 0
+	for _, c := range checklists {
+		for _, it := range c.Items {
+			if it.ConditionAction == ConditionActionHidden {
+				n++
+			}
+		}
+	}
+	return n
 }
 
 // batchResolveUsers fetches RenderUser DTOs for a set of user IDs. Duplicates
@@ -609,8 +799,8 @@ func collectRunUserIDs(run *PlaybookRun) []string {
 // bodies are fetched on demand because StatusPost only persists the postID.
 // The playbooks bot posts every update, so the author comes from the
 // update's status_updated timeline event, or else from the post's
-// authorUsername prop.
-func (s *ReportService) buildStatusUpdates(run *PlaybookRun) []report.RenderStatusUpdate {
+// authorUsername prop. It also counts the updates whose post can't be read.
+func (s *ReportService) buildStatusUpdates(run *PlaybookRun) ([]report.RenderStatusUpdate, int) {
 	authors := make(map[string]string)
 	for _, ev := range run.TimelineEvents {
 		if ev.EventType == StatusUpdated && ev.PostID != "" {
@@ -619,6 +809,7 @@ func (s *ReportService) buildStatusUpdates(run *PlaybookRun) []report.RenderStat
 	}
 
 	out := make([]report.RenderStatusUpdate, 0, len(run.StatusPosts))
+	unreadable := 0
 	for _, sp := range run.StatusPosts {
 		if sp.DeleteAt != 0 {
 			continue
@@ -626,6 +817,7 @@ func (s *ReportService) buildStatusUpdates(run *PlaybookRun) []report.RenderStat
 		post, err := s.pluginAPI.Post.GetPost(sp.ID)
 		if err != nil || post == nil {
 			out = append(out, report.RenderStatusUpdate{AuthorID: authors[sp.ID], CreateAt: sp.CreateAt})
+			unreadable++
 			continue
 		}
 		authorID := authors[sp.ID]
@@ -640,7 +832,7 @@ func (s *ReportService) buildStatusUpdates(run *PlaybookRun) []report.RenderStat
 			Message:  post.Message,
 		})
 	}
-	return out
+	return out, unreadable
 }
 
 func buildTimelineEvents(run *PlaybookRun) []report.RenderTimelineEvent {

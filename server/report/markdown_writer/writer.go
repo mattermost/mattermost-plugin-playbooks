@@ -248,15 +248,21 @@ func writeChecklists(b *bytes.Buffer, s report.ChecklistSection) {
 
 // writeQuotedPost writes a transcript post as a block quote: a header line,
 // then the body with each line prefixed by bodyPrefix.
-func writeQuotedPost(b *bytes.Buffer, header string, body string, bodyPrefix string) {
+func writeQuotedPost(b *bytes.Buffer, header string, p report.Post, bodyPrefix string) {
 	b.WriteString("> ")
 	b.WriteString(header)
 	b.WriteString("\n")
-	if body == "" {
-		return
+	if p.Body != "" {
+		// bodyPrefix is a quote marker and the space after it, then the indent.
+		writeLines(b, closeFences(p.Body, len(bodyPrefix)-len("> ")), bodyPrefix)
 	}
-	// bodyPrefix is a quote marker and the space after it, then the indent.
-	writeLines(b, closeFences(body, len(bodyPrefix)-len("> ")), bodyPrefix)
+	if len(p.Files) > 0 {
+		files := make([]string, len(p.Files))
+		for i, f := range p.Files {
+			files[i] = escapeText(f)
+		}
+		fmt.Fprintf(b, "%s*%s: %s*\n", bodyPrefix, escapeText(p.FilesLabel), strings.Join(files, ", "))
+	}
 }
 
 // writeLines writes each line of text after prefix.
@@ -293,7 +299,7 @@ func writeTranscript(b *bytes.Buffer, s report.TranscriptSection) {
 			if i > 0 {
 				b.WriteString(">\n")
 			}
-			writeQuotedPost(b, postHeader(p, p.IsReply), p.Body, "> ")
+			writeQuotedPost(b, postHeader(p, p.IsReply), p, "> ")
 		}
 		b.WriteString("\n")
 	default:
@@ -301,9 +307,9 @@ func writeTranscript(b *bytes.Buffer, s report.TranscriptSection) {
 			if i > 0 {
 				b.WriteString(">\n")
 			}
-			writeQuotedPost(b, postHeader(t.Post, false), t.Body, "> ")
+			writeQuotedPost(b, postHeader(t.Post, false), t.Post, "> ")
 			for _, reply := range t.Replies {
-				writeQuotedPost(b, postHeader(reply, true), reply.Body, ">   ")
+				writeQuotedPost(b, postHeader(reply, true), reply, ">   ")
 			}
 		}
 		if len(s.Orphans) > 0 {
@@ -316,7 +322,7 @@ func writeTranscript(b *bytes.Buffer, s report.TranscriptSection) {
 				if i > 0 {
 					b.WriteString(">\n")
 				}
-				writeQuotedPost(b, postHeader(p, true), p.Body, ">   ")
+				writeQuotedPost(b, postHeader(p, true), p, ">   ")
 			}
 		}
 		b.WriteString("\n")

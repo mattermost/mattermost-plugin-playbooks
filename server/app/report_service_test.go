@@ -139,11 +139,13 @@ func TestReportServiceBuildStatusUpdates(t *testing.T) {
 		},
 	}
 
+	updates, unreadable := newTestReportService(api).buildStatusUpdates(run)
 	require.Equal(t, []report.RenderStatusUpdate{
 		{AuthorID: aliceID, CreateAt: 10, Message: "first"},
 		{AuthorID: bobID, CreateAt: 20, Message: "second"},
 		{AuthorID: aliceID, CreateAt: 30},
-	}, newTestReportService(api).buildStatusUpdates(run))
+	}, updates)
+	require.Equal(t, 1, unreadable)
 }
 
 func TestReportServiceBuildRetrospective(t *testing.T) {
@@ -280,8 +282,9 @@ func TestReportServiceBuildAttributes(t *testing.T) {
 		},
 	}}
 
-	attrs, err := svc.buildAttributes("run1")
+	attrs, hidden, err := svc.buildAttributes("run1")
 	require.NoError(t, err)
+	require.Equal(t, 1, hidden)
 	require.Equal(t, []report.RenderAttribute{
 		{Name: "Severity", Text: []string{"Sev 2"}},
 		{Name: "Tags", Text: []string{"network", "db"}},
@@ -426,12 +429,46 @@ func TestReportServiceFetchTranscript(t *testing.T) {
 			},
 		}, nil)
 
-		posts, truncation, err := newTestReportService(api).fetchTranscript(context.Background(), channelID, 10, 100)
+		posts, truncation, err := newTestReportService(api).fetchTranscript(context.Background(), channelID, 10, 100, &report.RenderCoverage{})
 		require.NoError(t, err)
 		require.False(t, truncation.Hit)
 		require.Len(t, posts, 2)
 		require.Equal(t, "keep", posts[0].PostID)
 		require.Equal(t, "dupshared", posts[1].PostID)
+	})
+
+	t.Run("lists files and integration cards and counts what it leaves out", func(t *testing.T) {
+		api := &plugintest.API{}
+		defer api.AssertExpectations(t)
+		card := &model.Post{Id: "card", UserId: userID, CreateAt: 40}
+		card.AddProp(model.PostPropsAttachments, []*model.MessageAttachment{{
+			Title:  "JIRA-1 created",
+			Text:   "Login fails",
+			Fields: []*model.MessageAttachmentField{{Title: "Priority", Value: "High"}},
+		}})
+		api.On("GetPostsForChannel", channelID, 0, transcriptPageSize).Return(&model.PostList{
+			Order: []string{"files", "card", "system"},
+			Posts: map[string]*model.Post{
+				"files": {
+					Id: "files", UserId: userID, Message: "logs", CreateAt: 50, EditAt: 60,
+					FileIds:  []string{"f1", "f2", "f3"},
+					Metadata: &model.PostMetadata{Files: []*model.FileInfo{{Id: "f1", Name: "app.log", Size: 2048}}},
+				},
+				"card":   card,
+				"system": {Id: "system", UserId: userID, Type: model.PostTypeJoinChannel, CreateAt: 30},
+			},
+		}, nil)
+		api.On("GetPostsForChannel", channelID, 1, transcriptPageSize).Return(&model.PostList{}, nil)
+		api.On("GetFileInfo", "f2").Return(&model.FileInfo{Id: "f2", Name: "shot.png", Size: 10}, nil)
+		api.On("GetFileInfo", "f3").Return(nil, model.NewAppError("GetFileInfo", "not_found", nil, "", 404))
+
+		var cov report.RenderCoverage
+		posts, _, err := newTestReportService(api).fetchTranscript(context.Background(), channelID, 10, 100, &cov)
+		require.NoError(t, err)
+		require.Len(t, posts, 2)
+		require.Equal(t, []report.RenderFile{{Name: "app.log", Size: 2048}, {Name: "shot.png", Size: 10}, {Unreadable: true}}, posts[0].Files)
+		require.Equal(t, "> JIRA-1 created\n>\n> Login fails\n>\n> **Priority**: High", posts[1].Message)
+		require.Equal(t, report.RenderCoverage{SystemMessages: 1, EditedMessages: 1}, cov)
 	})
 
 	t.Run("reads past pages from after the run", func(t *testing.T) {
@@ -453,7 +490,7 @@ func TestReportServiceFetchTranscript(t *testing.T) {
 			},
 		}, nil)
 
-		posts, _, err := newTestReportService(api).fetchTranscript(context.Background(), channelID, 10, 100)
+		posts, _, err := newTestReportService(api).fetchTranscript(context.Background(), channelID, 10, 100, &report.RenderCoverage{})
 		require.NoError(t, err)
 		require.Len(t, posts, 1)
 		require.Equal(t, "during", posts[0].PostID)
@@ -464,7 +501,7 @@ func TestReportServiceFetchTranscript(t *testing.T) {
 		defer api.AssertExpectations(t)
 		api.On("GetPostsForChannel", channelID, 0, transcriptPageSize).Return(&model.PostList{}, nil)
 
-		posts, truncation, err := newTestReportService(api).fetchTranscript(context.Background(), channelID, 0, 0)
+		posts, truncation, err := newTestReportService(api).fetchTranscript(context.Background(), channelID, 0, 0, &report.RenderCoverage{})
 		require.NoError(t, err)
 		require.False(t, truncation.Hit)
 		require.Empty(t, posts)
@@ -489,7 +526,7 @@ func TestReportServiceFetchTranscript(t *testing.T) {
 		api := &plugintest.API{}
 		api.On("GetPostsForChannel", channelID, mock.Anything, transcriptPageSize).Return(pages(1))
 
-		posts, truncation, err := newTestReportService(api).fetchTranscript(context.Background(), channelID, 0, 0)
+		posts, truncation, err := newTestReportService(api).fetchTranscript(context.Background(), channelID, 0, 0, &report.RenderCoverage{})
 		require.NoError(t, err)
 		require.Equal(t, report.Truncation{Hit: true, Reason: "posts"}, truncation)
 		require.Len(t, posts, maxTranscriptPosts)
@@ -499,7 +536,7 @@ func TestReportServiceFetchTranscript(t *testing.T) {
 		api := &plugintest.API{}
 		api.On("GetPostsForChannel", channelID, mock.Anything, transcriptPageSize).Return(pages(1024 * 1024))
 
-		posts, truncation, err := newTestReportService(api).fetchTranscript(context.Background(), channelID, 0, 0)
+		posts, truncation, err := newTestReportService(api).fetchTranscript(context.Background(), channelID, 0, 0, &report.RenderCoverage{})
 		require.NoError(t, err)
 		require.Equal(t, report.Truncation{Hit: true, Reason: "bytes"}, truncation)
 		require.Len(t, posts, int(maxTranscriptBytes/(1024*1024)))
@@ -513,7 +550,7 @@ func TestReportServiceFetchTranscript(t *testing.T) {
 		api.On("GetPostsForChannel", channelID, 1, transcriptPageSize).Run(func(mock.Arguments) { cancel() }).
 			Return(nil, model.NewAppError("GetPostsForChannel", "canceled", nil, "", 500))
 
-		posts, truncation, err := newTestReportService(api).fetchTranscript(ctx, channelID, 0, 0)
+		posts, truncation, err := newTestReportService(api).fetchTranscript(ctx, channelID, 0, 0, &report.RenderCoverage{})
 		require.ErrorIs(t, err, context.Canceled)
 		require.Equal(t, report.Truncation{Hit: true, Reason: "timeout"}, truncation)
 		require.Len(t, posts, transcriptPageSize)
@@ -522,7 +559,7 @@ func TestReportServiceFetchTranscript(t *testing.T) {
 	t.Run("stops when the context ends", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
-		_, truncation, err := newTestReportService(&plugintest.API{}).fetchTranscript(ctx, channelID, 0, 0)
+		_, truncation, err := newTestReportService(&plugintest.API{}).fetchTranscript(ctx, channelID, 0, 0, &report.RenderCoverage{})
 		require.ErrorIs(t, err, context.Canceled)
 		require.Equal(t, report.Truncation{Hit: true, Reason: "timeout"}, truncation)
 	})

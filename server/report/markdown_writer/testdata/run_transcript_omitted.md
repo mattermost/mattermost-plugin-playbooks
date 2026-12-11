@@ -92,9 +92,58 @@ _No tasks._
 - [x] Close incident
   *(Assigned to Carol Chen · Checked off by Bob Builder on November 15, 2023, 12:13 AM UTC)*
 
+## Timing
+
+**Run duration**: 2h 15m  ·  **Time blocked**: 20m 0s (While any task was blocked)  ·  **Blocked tasks**: 0
+
+**Timing metrics**
+
+| Metric | Target | Measured | Result |
+| --- | --- | --- | --- |
+| Time to acknowledge (MTTA) | 15m 0s | 10m 0s | Met target |
+| Time to resolve (MTTR) | 2h 0m | 2h 0m | Missed target · reopened |
+| Time to retro | \- | \- | Not started |
+
+**Task timing**
+
+| Task | Started | Finished | Took | Blocked |
+| --- | --- | --- | --- | --- |
+| Page on-call | November 14, 2023, 10:15 PM UTC | November 14, 2023, 10:23 PM UTC | 8m 0s | \- |
+| Notify stakeholders | November 14, 2023, 10:25 PM UTC | \- | \- | Once, 20m 0s |
+| Close incident | November 14, 2023, 11:13 PM UTC | November 15, 2023, 12:13 AM UTC · reopened | 1h 0m | \- |
+
+## Timeline integrity
+
+**Verified: no timeline event was changed, removed or reordered after it was recorded.**
+
+- **Verified**: November 15, 2023, 1:13 AM UTC
+- **Verified events**: 10
+- **Events recorded before integrity checks**: 0
+- **Events removed from the timeline**: 0
+- **Recorded chain heads**: 2 checked, 0 mismatched
+- **Chain head**: \#10 · 9f2c4e1b7a3d5f60c8e2b4a6d1f3e5c7a9b0d2f4e6c8a1b3d5f7e9c0a2b4d6f8
+
+**Recorded chain heads**
+
+| When | Recorded at | By | Chain head |
+| --- | --- | --- | --- |
+| November 14, 2023, 10:58 PM UTC | Status update | Bob Builder | \#6 · 4b7e1c9a2d5f8e3b6c0a1d4f7e2b5c8a9d3f6e1b4c7a0d2f5e8b1c4a7d0e3f6b |
+| November 15, 2023, 12:28 AM UTC | Run finished | Alice Admin | \#10 · 9f2c4e1b7a3d5f60c8e2b4a6d1f3e5c7a9b0d2f4e6c8a1b3d5f7e9c0a2b4d6f8 |
+
+_Each timeline event is hashed together with the one before it, and the chain head is written to the server audit log at every status update, when the run finishes and when the retrospective is published. The SHA-256 of this file is written to the audit log when it is exported, so a copy can be checked against the server._
+
 ## Chat history
 
 _Transcript omitted because you are not a member of the run's channel._
+
+## What this report covers
+
+- **Included**: Executive summary, Status updates, Timeline, Retrospective, Task outline, Timing, Timeline integrity, Chat history
+
+- 2 system messages, such as users joining the channel, are left out of the chat history.
+- 1 message was edited; only its latest version is shown.
+- Transcript omitted because you are not a member of the run's channel.
+- 1 task hidden by a condition is left out.
 
 ---
 

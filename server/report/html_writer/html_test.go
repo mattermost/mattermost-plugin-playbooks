@@ -46,6 +46,11 @@ func TestRenderRunHTML_MaliciousMarkdownNeutralized(t *testing.T) {
 	}
 }
 
+func TestCSSString(t *testing.T) {
+	assert.Equal(t, `"Incident\3a  login \28 SSO\29 "`, string(cssString("Incident: login (SSO)")))
+	assert.Equal(t, `"x\22 \3b  \7d "`, string(cssString(`x"; }`)))
+}
+
 func TestRenderRunHTML_Avatars(t *testing.T) {
 	out, err := RenderRunHTML(buildRun(reporttest.TypicalRun()))
 	require.NoError(t, err)

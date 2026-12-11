@@ -908,7 +908,42 @@ export type ReportSections = {
     checklists?: boolean;
     retrospective?: boolean;
     transcript?: boolean;
+    timing?: boolean;
+    integrity?: boolean;
 };
+
+// ReportTemplate is an admin-configured report layout; sections lists its section keys in order.
+export type ReportTemplate = {
+    id: string;
+    name: string;
+    default: boolean;
+    sections: string[];
+};
+
+export const fetchReportTemplates = () => doGet<ReportTemplate[]>(`${apiUrl}/reports/templates`);
+
+export type ReportAssistantMessage = {
+    role: 'user' | 'assistant';
+    message: string;
+};
+
+// ReportAssistantSuggestion is a set of export options the server has already checked.
+export type ReportAssistantSuggestion = {
+    template: string;
+    sections: string[];
+    format: ReportFormat;
+    transcript_mode: TranscriptMode;
+};
+
+export type ReportAssistantReply = {
+    reply: string;
+    suggestion: ReportAssistantSuggestion | null;
+    agent: {id: string; display_name: string; username: string};
+};
+
+export const askReportAssistant = (runID: string, messages: ReportAssistantMessage[]) => (
+    doPost<ReportAssistantReply>(`${apiUrl}/runs/${runID}/report/assistant`, JSON.stringify({messages}))
+);
 
 export class ReportExportError extends Error {
     status: number;
@@ -938,6 +973,18 @@ const SECTION_KEY_TO_PARAM: Record<keyof ReportSections, string> = {
     checklists: 'tasks',
     retrospective: 'retro',
     transcript: 'transcript',
+    timing: 'timing',
+    integrity: 'integrity',
+};
+
+export const reportSectionParam = (key: keyof ReportSections) => SECTION_KEY_TO_PARAM[key];
+
+export const reportSectionsFromParams = (params: string[]): ReportSections => {
+    const sections: ReportSections = {};
+    (Object.keys(SECTION_KEY_TO_PARAM) as (keyof ReportSections)[]).forEach((key) => {
+        sections[key] = params.includes(SECTION_KEY_TO_PARAM[key]);
+    });
+    return sections;
 };
 
 const sectionsToQueryString = (sections: ReportSections): string => {
@@ -964,9 +1011,12 @@ export type RunReportOptions = {
 
     // timeZone is the IANA time zone the report's times are shown in; empty means the user's own.
     timeZone?: string;
+
+    // template is a report template ID; empty means the default template, if any.
+    template?: string;
 };
 
-export const exportRunReport = async (runID: string, format: ReportFormat, sections: ReportSections, {transcriptMode, timeZone}: RunReportOptions = {}): Promise<ReportExport> => {
+export const exportRunReport = async (runID: string, format: ReportFormat, sections: ReportSections, {transcriptMode, timeZone, template}: RunReportOptions = {}): Promise<ReportExport> => {
     const serverFormat = format === 'md' ? 'md' : 'html';
     const params = new URLSearchParams({format: serverFormat});
     const list = sectionsToQueryString(sections);
@@ -978,6 +1028,9 @@ export const exportRunReport = async (runID: string, format: ReportFormat, secti
     }
     if (timeZone) {
         params.set('time_zone', timeZone);
+    }
+    if (template) {
+        params.set('template', template);
     }
 
     // The intent is recorded in the server's audit log for HTML exports.

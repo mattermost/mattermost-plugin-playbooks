@@ -27,14 +27,17 @@ body { font-size: 14px; line-height: 1.5; color: #1e1f22; background: #fff; padd
 @page {
   size: A4;
   margin: 30mm 16mm 20mm;
-  @top-left { content: "Database outage #42"; vertical-align: bottom; margin-bottom: 8mm; padding-bottom: 3mm; border-bottom: 1px solid #e0e0e0; font-family: "Open Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif; font-size: 9pt; color: #72767d; }
-  @top-center { content: ""; vertical-align: bottom; margin-bottom: 8mm; border-bottom: 1px solid #e0e0e0; }
+  @top-left { content: "Database outage \23 42"; vertical-align: bottom; margin-bottom: 8mm; padding-bottom: 3mm; border-bottom: 1px solid #e0e0e0; font-family: "Open Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif; font-size: 9pt; color: #72767d; }
+  @top-center { content: ""; vertical-align: bottom; margin-bottom: 8mm; padding-bottom: 3mm; border-bottom: 1px solid #e0e0e0; font-family: "Open Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif; font-size: 9pt; font-weight: 700; color: #d24b4e; }
   @top-right { content: "Run report"; vertical-align: bottom; margin-bottom: 8mm; padding-bottom: 3mm; border-bottom: 1px solid #e0e0e0; font-family: "Open Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif; font-size: 9pt; color: #72767d; }
   @bottom-center { content: counter(page); vertical-align: top; padding-top: 6mm; font-family: "Open Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif; font-size: 9pt; color: #72767d; }
+  @bottom-left { content: ""; vertical-align: top; padding-top: 6mm; font-family: "Open Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif; font-size: 9pt; font-weight: 700; color: #d24b4e; }
+  @bottom-right { content: ""; vertical-align: top; padding-top: 6mm; font-family: "Open Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif; font-size: 8pt; color: #72767d; text-align: right; }
 }
+ 
 @page :first {
   @top-left { content: ""; border: none; }
-  @top-center { content: ""; border: none; }
+  @top-center { border: none; }
   @top-right { content: ""; border: none; }
   @bottom-center { content: ""; }
 }
@@ -63,6 +66,14 @@ th { background: #f8f9fb; font-weight: 600; }
 .cover__title { font-size: 32px; line-height: 1.25; margin-bottom: 0; }
 .cover__kind { font-size: 18px; font-weight: 600; color: #3f4350; margin: 12px 0; }
 .cover__date { color: #72767d; }
+.cover__logo { display: block; max-width: 200px; max-height: 80px; margin: 0 auto 16px; }
+.cover__org { font-size: 16px; font-weight: 600; color: #3f4350; margin: 0; }
+.cover__letterhead { font-size: 13px; color: #72767d; margin: 0; }
+.cover__letterhead:last-of-type { margin-bottom: 40px; }
+
+ 
+.marking-banner { margin: 0 0 16px; padding: 4px 8px; border: 1px solid #d24b4e; border-radius: 4px; color: #d24b4e; font-size: 12px; font-weight: 700; letter-spacing: .5px; text-align: center; }
+.marking-banner--bottom { margin: 16px 0 0; }
 
  
 .summary { color: #3f4350; }
@@ -146,6 +157,15 @@ th { background: #f8f9fb; font-weight: 600; }
 .msg-body > :last-child { margin-bottom: 0; }
 
  
+.data-table { width: 100%; font-size: 13px; }
+.data-table td, .facts td { vertical-align: top; overflow-wrap: anywhere; }
+.verdict { padding: 10px 14px; border-radius: 4px; font-weight: 600; }
+.verdict--ok { background: #e8f5e8; color: #1f6b35; }
+.verdict--broken { background: #fdecec; color: #b3261e; }
+.coverage-notes { color: #3f4350; }
+.msg-files { margin-top: 4px; font-size: 12px; color: #72767d; }
+.msg-files span { font-weight: 600; }
+ 
 .user__lead { white-space: nowrap; }
 .avatar { display: inline-block; width: 16px; height: 16px; margin-right: 4px; vertical-align: -3px; border-radius: 50%; overflow: hidden; }
 .status-update__byline .avatar, .msg-header .avatar { width: 20px; height: 20px; margin-right: 6px; vertical-align: -6px; }
@@ -165,6 +185,7 @@ th { background: #f8f9fb; font-weight: 600; }
   .section { break-before: page; }
   .section > h2:first-child { margin-top: 0; }
   .boxed-md, .transcript-thread { break-inside: avoid; }
+  .marking-banner { display: none; }
 }
 </style>
 
@@ -189,7 +210,6 @@ th { background: #f8f9fb; font-weight: 600; }
     <span class="status-pill status-pill--finished">Finished</span>
     <p class="cover__date">November 15, 2023, 1:13 AM UTC</p>
   </section>
-
   <section class="section">
   <h2>Executive summary</h2>
   <div class="summary"><p>Primary DB failed over. <strong>Resolved</strong> by @alice.</p>
@@ -261,6 +281,7 @@ th { background: #f8f9fb; font-weight: 600; }
   </div>
   
   </section>
+
   <section class="section">
   <h2>Timeline</h2>
   <div class="timeline">
@@ -337,6 +358,7 @@ th { background: #f8f9fb; font-weight: 600; }
     </div>
   </div>
   </section>
+
   <section class="section">
   <h2>Retrospective</h2>
   <div class="boxed-md"><h2 id="what-went-well">What went well</h2>
@@ -353,6 +375,7 @@ alert to ack</span></p>
   <p><strong>Time to resolve:</strong> not set</p>
   <p><strong>Time to escalate:</strong> 0s</p>
   </section>
+
   <section class="section">
   <h2>Task outline</h2>
   <div class="checklist">
@@ -426,6 +449,68 @@ Share with @carol.</p>
   </div>
   
   </section>
+
+  <section class="section">
+  <h2>Timing</h2>
+  <div class="stat-grid">
+    <div class="stat-card">
+      <div class="stat-card__label">Run duration</div>
+      <div class="stat-card__value">2h 15m</div>
+      
+    </div>
+    <div class="stat-card">
+      <div class="stat-card__label">Time blocked</div>
+      <div class="stat-card__value">20m 0s</div>
+      <div class="stat-card__hint">While any task was blocked</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-card__label">Blocked tasks</div>
+      <div class="stat-card__value">0</div>
+      
+    </div>
+  </div>
+  <h3>Timing metrics</h3>
+  <table class="data-table">
+    <thead><tr><th>Metric</th><th>Target</th><th>Measured</th><th>Result</th></tr></thead>
+    <tbody>
+      <tr><td>Time to acknowledge (MTTA)</td><td>15m 0s</td><td>10m 0s</td><td>Met target</td></tr>
+      <tr><td>Time to resolve (MTTR)</td><td>2h 0m</td><td>2h 0m</td><td>Missed target · reopened</td></tr>
+      <tr><td>Time to retro</td><td>-</td><td>-</td><td>Not started</td></tr>
+    </tbody>
+  </table>
+  <h3>Task timing</h3>
+  <table class="data-table">
+    <thead><tr><th>Task</th><th>Started</th><th>Finished</th><th>Took</th><th>Blocked</th></tr></thead>
+    <tbody>
+      <tr><td>Page on-call</td><td>November 14, 2023, 10:15 PM UTC</td><td>November 14, 2023, 10:23 PM UTC</td><td>8m 0s</td><td>-</td></tr>
+      <tr><td>Notify stakeholders</td><td>November 14, 2023, 10:25 PM UTC</td><td>-</td><td>-</td><td>Once, 20m 0s</td></tr>
+      <tr><td>Close incident</td><td>November 14, 2023, 11:13 PM UTC</td><td>November 15, 2023, 12:13 AM UTC · reopened</td><td>1h 0m</td><td>-</td></tr>
+    </tbody>
+  </table>
+  </section>
+  <section class="section">
+  <h2>Timeline integrity</h2>
+  <p class="verdict verdict--ok">Verified: no timeline event was changed, removed or reordered after it was recorded.</p>
+  <div class="details">
+    <table class="facts">
+      <tr><th>Verified</th><td>November 15, 2023, 1:13 AM UTC</td></tr>
+      <tr><th>Verified events</th><td>10</td></tr>
+      <tr><th>Events recorded before integrity checks</th><td>0</td></tr>
+      <tr><th>Events removed from the timeline</th><td>0</td></tr>
+      <tr><th>Recorded chain heads</th><td>2 checked, 0 mismatched</td></tr>
+      <tr><th>Chain head</th><td>#10 · 9f2c4e1b7a3d5f60c8e2b4a6d1f3e5c7a9b0d2f4e6c8a1b3d5f7e9c0a2b4d6f8</td></tr>
+    </table>
+  </div>
+  <h3>Recorded chain heads</h3>
+  <table class="data-table">
+    <thead><tr><th>When</th><th>Recorded at</th><th>By</th><th>Chain head</th></tr></thead>
+    <tbody>
+      <tr><td>November 14, 2023, 10:58 PM UTC</td><td>Status update</td><td>Bob Builder</td><td>#6 · 4b7e1c9a2d5f8e3b6c0a1d4f7e2b5c8a9d3f6e1b4c7a0d2f5e8b1c4a7d0e3f6b</td></tr>
+      <tr><td>November 15, 2023, 12:28 AM UTC</td><td>Run finished</td><td>Alice Admin</td><td>#10 · 9f2c4e1b7a3d5f60c8e2b4a6d1f3e5c7a9b0d2f4e6c8a1b3d5f7e9c0a2b4d6f8</td></tr>
+    </tbody>
+  </table>
+  <p class="muted">Each timeline event is hashed together with the one before it, and the chain head is written to the server audit log at every status update, when the run finishes and when the retrospective is published. The SHA-256 of this file is written to the audit log when it is exported, so a copy can be checked against the server.</p>
+  </section>
   <section class="section">
   <h2>Chat history</h2>
     <div class="transcript-thread">
@@ -443,9 +528,26 @@ Share with @carol.</p>
       <div class="msg-body"><p>Dashboards are red:</p>
 <pre><code>error rate 40%
 </code></pre>
-</div>
+</div><div class="msg-files"><span>Attachments:</span> dashboard.png (240 KB), A file that could not be read</div>
     </div>
   <p class="muted">Transcript truncated (3 posts shown).</p>
+  </section>
+
+  <section class="section">
+  <h2>What this report covers</h2>
+  <div class="details">
+    <table class="facts">
+      <tr><th>Included</th><td>Executive summary, Status updates, Timeline, Retrospective, Task outline, Timing, Timeline integrity, Chat history</td></tr>
+    </table>
+  </div>
+  <ul class="coverage-notes">
+    <li>1 attached file is listed by name; its contents are not included.</li>
+    <li>1 attached file could not be read.</li>
+    <li>2 system messages, such as users joining the channel, are left out of the chat history.</li>
+    <li>1 message was edited; only its latest version is shown.</li>
+    <li>Transcript truncated (3 posts shown).</li>
+    <li>1 task hidden by a condition is left out.</li>
+  </ul>
   </section>
   <hr class="divider">
   <p class="muted">Generated November 15, 2023, 1:13 AM UTC.</p>

@@ -12,14 +12,17 @@ body { font-size: 14px; line-height: 1.5; color: #1e1f22; background: #fff; padd
 @page {
   size: A4;
   margin: 30mm 16mm 20mm;
-  @top-left { content: "{{.Title}}"; vertical-align: bottom; margin-bottom: 8mm; padding-bottom: 3mm; border-bottom: 1px solid #e0e0e0; font-family: "Open Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif; font-size: 9pt; color: #72767d; }
-  @top-center { content: ""; vertical-align: bottom; margin-bottom: 8mm; border-bottom: 1px solid #e0e0e0; }
-  @top-right { content: "{{.Kind}}"; vertical-align: bottom; margin-bottom: 8mm; padding-bottom: 3mm; border-bottom: 1px solid #e0e0e0; font-family: "Open Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif; font-size: 9pt; color: #72767d; }
+  @top-left { content: {{cssString .Title}}; vertical-align: bottom; margin-bottom: 8mm; padding-bottom: 3mm; border-bottom: 1px solid #e0e0e0; font-family: "Open Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif; font-size: 9pt; color: #72767d; }
+  @top-center { content: {{cssString .Branding.Marking}}; vertical-align: bottom; margin-bottom: 8mm; padding-bottom: 3mm; border-bottom: 1px solid #e0e0e0; font-family: "Open Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif; font-size: 9pt; font-weight: 700; color: #d24b4e; }
+  @top-right { content: {{cssString .Kind}}; vertical-align: bottom; margin-bottom: 8mm; padding-bottom: 3mm; border-bottom: 1px solid #e0e0e0; font-family: "Open Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif; font-size: 9pt; color: #72767d; }
   @bottom-center { content: counter(page); vertical-align: top; padding-top: 6mm; font-family: "Open Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif; font-size: 9pt; color: #72767d; }
+  @bottom-left { content: {{cssString .Branding.Marking}}; vertical-align: top; padding-top: 6mm; font-family: "Open Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif; font-size: 9pt; font-weight: 700; color: #d24b4e; }
+  @bottom-right { content: {{cssString .Branding.Note}}; vertical-align: top; padding-top: 6mm; font-family: "Open Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif; font-size: 8pt; color: #72767d; text-align: right; }
 }
+/* Markings stay on the cover. */
 @page :first {
   @top-left { content: ""; border: none; }
-  @top-center { content: ""; border: none; }
+  @top-center { border: none; }
   @top-right { content: ""; border: none; }
   @bottom-center { content: ""; }
 }
@@ -48,6 +51,14 @@ th { background: #f8f9fb; font-weight: 600; }
 .cover__title { font-size: 32px; line-height: 1.25; margin-bottom: 0; }
 .cover__kind { font-size: 18px; font-weight: 600; color: #3f4350; margin: 12px 0; }
 .cover__date { color: #72767d; }
+.cover__logo { display: block; max-width: 200px; max-height: 80px; margin: 0 auto 16px; }
+.cover__org { font-size: 16px; font-weight: 600; color: #3f4350; margin: 0; }
+.cover__letterhead { font-size: 13px; color: #72767d; margin: 0; }
+.cover__letterhead:last-of-type { margin-bottom: 40px; }
+
+/* Template markings, repeated in the page margins when printed */
+.marking-banner { margin: 0 0 16px; padding: 4px 8px; border: 1px solid #d24b4e; border-radius: 4px; color: #d24b4e; font-size: 12px; font-weight: 700; letter-spacing: .5px; text-align: center; }
+.marking-banner--bottom { margin: 16px 0 0; }
 
 /* Details table (label / value rows) */
 .summary { color: #3f4350; }
@@ -130,6 +141,15 @@ th { background: #f8f9fb; font-weight: 600; }
 .msg-body > :first-child { margin-top: 0; }
 .msg-body > :last-child { margin-bottom: 0; }
 
+/* Data tables (timing, receipts) */
+.data-table { width: 100%; font-size: 13px; }
+.data-table td, .facts td { vertical-align: top; overflow-wrap: anywhere; }
+.verdict { padding: 10px 14px; border-radius: 4px; font-weight: 600; }
+.verdict--ok { background: #e8f5e8; color: #1f6b35; }
+.verdict--broken { background: #fdecec; color: #b3261e; }
+.coverage-notes { color: #3f4350; }
+.msg-files { margin-top: 4px; font-size: 12px; color: #72767d; }
+.msg-files span { font-weight: 600; }
 /* Profile pictures. They are inline SVG rather than CSS backgrounds,
    which print dialogs leave out by default. Names may wrap, but a picture
    stays on the line of the name's first word. */
@@ -153,6 +173,7 @@ th { background: #f8f9fb; font-weight: 600; }
   .section { break-before: page; }
   .section > h2:first-child { margin-top: 0; }
   .boxed-md, .transcript-thread { break-inside: avoid; }
+  .marking-banner { display: none; }
 }
 </style>
 {{end}}

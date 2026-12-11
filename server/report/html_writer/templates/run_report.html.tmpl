@@ -31,7 +31,19 @@ code, pre { font-family: var(--font-mono); }
     <symbol id="icon-clock" viewBox="0 0 24 24"><path d="M12,20c4.4,0,8-3.6,8-8s-3.6-8-8-8s-8,3.6-8,8S7.6,20,12,20 M12,2c5.5,0,10,4.5,10,10s-4.5,10-10,10S2,17.5,2,12S6.5,2,12,2 M15.535,16.949L11,12.414V7h2v4.586l3.949,3.949L15.535,16.949z"/></symbol>
     {{- template "avatar_symbols" .Avatars}}
   </svg>
+  {{- if .Branding.Marking}}
+  <div class="marking-banner">{{.Branding.Marking}}</div>
+  {{- end}}
   <section class="cover">
+    {{- if .Branding.Logo}}
+    <img class="cover__logo" src="{{logo .Branding.Logo}}" alt="{{.Branding.Organization}}">
+    {{- end}}
+    {{- if .Branding.Organization}}
+    <p class="cover__org">{{.Branding.Organization}}</p>
+    {{- end}}
+    {{- range .Branding.Letterhead}}
+    <p class="cover__letterhead">{{.}}</p>
+    {{- end}}
     <h1 class="cover__title">{{.Title}}</h1>
     <p class="cover__kind">{{.Kind}}</p>
     {{- if .Status.Value}}
@@ -40,6 +52,33 @@ code, pre { font-family: var(--font-mono); }
     {{if .Generated}}<p class="cover__date">{{.Generated}}</p>{{end}}
   </section>
 
+
+  {{- range .Order}}
+  {{- if eq . "summary"}}{{template "summary" $}}
+  {{- else if eq . "updates"}}{{template "updates" $}}
+  {{- else if eq . "timeline"}}{{template "timeline" $}}
+  {{- else if eq . "retro"}}{{template "retro" $}}
+  {{- else if eq . "tasks"}}{{template "tasks" $}}
+  {{- else if eq . "timing"}}{{template "timing" $}}
+  {{- else if eq . "integrity"}}{{template "integrity" $}}
+  {{- else if eq . "transcript"}}{{template "transcript" $}}
+  {{- else if eq . "coverage"}}{{template "coverage" $}}
+  {{- end}}
+  {{- end}}
+
+  {{- if .Footer}}
+  <hr class="divider">
+  <p class="muted">{{.Footer}}</p>
+  {{- end}}
+  {{- if .Branding.Note}}
+  <p class="muted">{{.Branding.Note}}</p>
+  {{- end}}
+  {{- if .Branding.Marking}}
+  <div class="marking-banner marking-banner--bottom">{{.Branding.Marking}}</div>
+  {{- end}}
+</body>
+</html>
+{{define "summary"}}
   <section class="section">
   <h2>{{.Summary.Title}}</h2>
   {{if .Summary.Body}}<div class="summary">{{markdown .Summary.Body}}</div>
@@ -64,7 +103,8 @@ code, pre { font-family: var(--font-mono); }
     </table>
   </div>
   </section>
-
+{{end -}}
+{{define "updates"}}
   <section class="section">
   <h2>{{.StatusUpdates.Title}}</h2>
   {{- range .StatusUpdates.Updates}}
@@ -74,7 +114,8 @@ code, pre { font-family: var(--font-mono); }
   </div>
   {{else}}<p class="muted">{{.StatusUpdates.Empty}}</p>{{end}}
   </section>
-
+{{end -}}
+{{define "timeline"}}
   {{- if not .Timeline.Omitted}}
   <section class="section">
   <h2>{{.Timeline.Title}}</h2>
@@ -98,7 +139,8 @@ code, pre { font-family: var(--font-mono); }
   {{- end}}
   </section>
   {{- end}}
-
+{{end -}}
+{{define "retro"}}
   {{- if not .Retrospective.Omitted}}
   <section class="section">
   <h2>{{.Retrospective.Title}}</h2>
@@ -115,7 +157,8 @@ code, pre { font-family: var(--font-mono); }
   {{- end}}
   </section>
   {{- end}}
-
+{{end -}}
+{{define "tasks"}}
   {{- if not .Tasks.Omitted}}
   <section class="section">
   <h2>{{.Tasks.Title}}</h2>
@@ -140,7 +183,8 @@ code, pre { font-family: var(--font-mono); }
   {{else}}<p class="muted">{{.Tasks.Empty}}</p>{{end}}
   </section>
   {{- end}}
-
+{{end -}}
+{{define "transcript"}}
   {{- with .Transcript}}{{if not .Omitted}}
   <section class="section">
   <h2>{{.Title}}</h2>
@@ -150,18 +194,18 @@ code, pre { font-family: var(--font-mono); }
     {{- range .Posts}}
     <div class="{{if .IsReply}}transcript-reply{{else}}transcript-thread{{end}}">
       <div class="msg-header">{{if .IsReply}}↳ {{end}}{{template "text" .Author}}<span>{{.Date}}{{if .ParentLabel}} · {{template "text" .ParentLabel}}{{end}}</span></div>
-      {{if .Body}}<div class="msg-body">{{markdown .Body}}</div>{{end}}
+      {{if .Body}}<div class="msg-body">{{markdown .Body}}</div>{{end}}{{template "files" .}}
     </div>
     {{- end}}
   {{- else}}
     {{- range .Threads}}
     <div class="transcript-thread">
       <div class="msg-header">{{template "text" .Author}}<span>{{.Date}}</span></div>
-      {{if .Body}}<div class="msg-body">{{markdown .Body}}</div>{{end}}
+      {{if .Body}}<div class="msg-body">{{markdown .Body}}</div>{{end}}{{template "files" .}}
       {{- range .Replies}}
       <div class="transcript-reply">
         <div class="msg-header">↳ {{template "text" .Author}}<span>{{.Date}}</span></div>
-        {{if .Body}}<div class="msg-body">{{markdown .Body}}</div>{{end}}
+        {{if .Body}}<div class="msg-body">{{markdown .Body}}</div>{{end}}{{template "files" .}}
       </div>
       {{- end}}
     </div>
@@ -172,7 +216,7 @@ code, pre { font-family: var(--font-mono); }
     {{- range .Orphans}}
     <div class="transcript-reply transcript-reply--orphan">
       <div class="msg-header">↳ {{template "text" .Author}}<span>{{.Date}}</span></div>
-      {{if .Body}}<div class="msg-body">{{markdown .Body}}</div>{{end}}
+      {{if .Body}}<div class="msg-body">{{markdown .Body}}</div>{{end}}{{template "files" .}}
     </div>
     {{- end}}
     {{- end}}
@@ -182,10 +226,79 @@ code, pre { font-family: var(--font-mono); }
   {{- end}}
   </section>
   {{- end}}{{end}}
-
-  {{- if .Footer}}
-  <hr class="divider">
-  <p class="muted">{{.Footer}}</p>
+{{end -}}
+{{define "timing"}}{{with .Timing}}{{if not .Omitted}}
+  <section class="section">
+  <h2>{{.Title}}</h2>
+  {{- if .Stats}}
+  <div class="stat-grid">
+    {{- range .Stats}}
+    <div class="stat-card">
+      <div class="stat-card__label">{{.Label}}</div>
+      <div class="stat-card__value">{{.Value}}</div>
+      {{if .Hint}}<div class="stat-card__hint">{{.Hint}}</div>{{end}}
+    </div>
+    {{- end}}
+  </div>
+  {{- template "table" .Metrics}}
+  {{- template "table" .Tasks}}
+  {{- else}}
+  <p class="muted">{{.Empty}}</p>
   {{- end}}
-</body>
-</html>
+  </section>
+{{- end}}{{end}}{{end -}}
+{{define "integrity"}}{{with .Integrity}}{{if not .Omitted}}
+  <section class="section">
+  <h2>{{.Title}}</h2>
+  {{- if .Verdict}}
+  <p class="verdict verdict--{{if .Valid}}ok{{else}}broken{{end}}">{{.Verdict}}</p>
+  <div class="details">
+    <table class="facts">
+      {{- range .Facts}}
+      <tr><th>{{.Label}}</th><td>{{template "text" .Value}}</td></tr>
+      {{- end}}
+    </table>
+  </div>
+  {{- template "table" .Receipts}}
+  <p class="muted">{{.HowTo}}</p>
+  {{- else}}
+  <p class="muted">{{.Empty}}</p>
+  {{- end}}
+  </section>
+{{- end}}{{end}}{{end -}}
+{{define "coverage"}}{{with .Coverage}}
+  <section class="section">
+  <h2>{{.Title}}</h2>
+  <div class="details">
+    <table class="facts">
+      {{- if .Included.Value}}
+      <tr><th>{{.Included.Label}}</th><td>{{template "text" .Included.Value}}</td></tr>
+      {{- end}}
+      {{- if .NotSelected.Value}}
+      <tr><th>{{.NotSelected.Label}}</th><td>{{template "text" .NotSelected.Value}}</td></tr>
+      {{- end}}
+    </table>
+  </div>
+  {{- if .Notes}}
+  <ul class="coverage-notes">
+    {{- range .Notes}}
+    <li>{{.}}</li>
+    {{- end}}
+  </ul>
+  {{- else}}
+  <p class="muted">{{.Empty}}</p>
+  {{- end}}
+  </section>
+{{- end}}{{end -}}
+{{define "table"}}{{if .Rows}}
+  <h3>{{.Title}}</h3>
+  <table class="data-table">
+    <thead><tr>{{range .Headers}}<th>{{.}}</th>{{end}}</tr></thead>
+    <tbody>
+      {{- range .Rows}}
+      <tr>{{range .}}<td>{{.}}</td>{{end}}</tr>
+      {{- end}}
+    </tbody>
+  </table>
+{{- end}}{{end -}}
+{{define "files"}}{{if .Files}}<div class="msg-files"><span>{{.FilesLabel}}:</span> {{range $i, $f := .Files}}{{if $i}}, {{end}}{{$f}}{{end}}</div>{{end}}{{end -}}
