@@ -711,6 +711,9 @@ func TestCreateRunWithDeactivatedInvitedUser(t *testing.T) {
 
 	_, _, err = e.ServerAdminClient.GetChannelMember(context.Background(), run.ChannelID, e.RegularUser2.Id, "")
 	require.NoError(t, err, "active invitee must still be added to the run channel")
+	_, resp, err := e.ServerAdminClient.GetChannelMember(context.Background(), run.ChannelID, deactivatedUser.Id, "")
+	require.Error(t, err)
+	assert.Equal(t, http.StatusNotFound, resp.StatusCode, "deactivated invitee must not be a run channel member")
 
 	metadata, err := e.PlaybooksClient.PlaybookRuns.GetMetadata(context.Background(), run.ID)
 	require.NoError(t, err)
