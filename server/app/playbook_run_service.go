@@ -272,6 +272,11 @@ func NewPlaybookRunService(
 	return service
 }
 
+// GetPlaybookRunsSummaries returns the ID, name, channel and team of the runs matching the options.
+func (s *PlaybookRunServiceImpl) GetPlaybookRunsSummaries(requesterInfo RequesterInfo, options PlaybookRunFilterOptions) ([]PlaybookRunSummary, error) {
+	return s.store.GetPlaybookRunsSummaries(requesterInfo, options)
+}
+
 // GetPlaybookRuns returns filtered playbook runs and the total count before paging.
 func (s *PlaybookRunServiceImpl) GetPlaybookRuns(requesterInfo RequesterInfo, options PlaybookRunFilterOptions) (*GetPlaybookRunsResults, error) {
 	results, err := s.store.GetPlaybookRuns(requesterInfo, options)
@@ -939,12 +944,12 @@ func (s *PlaybookRunServiceImpl) OpenAddToTimelineDialog(requesterInfo Requester
 		PerPage:       PerPageDefault,
 	}
 
-	result, err := s.GetPlaybookRuns(requesterInfo, options)
+	runs, err := s.store.GetPlaybookRunsSummaries(requesterInfo, options)
 	if err != nil {
 		return errors.Wrap(err, "Error retrieving the playbook runs: %v")
 	}
 
-	dialog, err := s.newAddToTimelineDialog(result.Items, postID, requesterInfo.UserID)
+	dialog, err := s.newAddToTimelineDialog(runs, postID, requesterInfo.UserID)
 	if err != nil {
 		return errors.Wrap(err, "failed to create add to timeline dialog")
 	}
@@ -4545,7 +4550,7 @@ func (s *PlaybookRunServiceImpl) newUpdatePlaybookRunDialog(description, message
 	}, nil
 }
 
-func (s *PlaybookRunServiceImpl) newAddToTimelineDialog(playbookRuns []PlaybookRun, postID, userID string) (*model.Dialog, error) {
+func (s *PlaybookRunServiceImpl) newAddToTimelineDialog(playbookRuns []PlaybookRunSummary, postID, userID string) (*model.Dialog, error) {
 	user, err := s.pluginAPI.User.Get(userID)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to to resolve user %s", userID)

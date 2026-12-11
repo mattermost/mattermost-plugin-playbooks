@@ -1194,6 +1194,14 @@ type TimelineEvent struct {
 	CreatorUserID string `json:"creator_user_id"`
 }
 
+// PlaybookRunSummary is the minimal view of a run returned by GetPlaybookRunsSummaries.
+type PlaybookRunSummary struct {
+	ID        string
+	Name      string
+	TeamID    string
+	ChannelID string
+}
+
 // GetPlaybookRunsResults collects the results of the GetPlaybookRuns call: the list of PlaybookRuns matching
 // the HeaderFilterOptions, and the TotalCount of the matching playbook runs before paging was applied.
 type GetPlaybookRunsResults struct {
@@ -1330,6 +1338,10 @@ type RunSlashCommandResult struct {
 type PlaybookRunService interface {
 	// GetPlaybookRuns returns filtered playbook runs and the total count before paging.
 	GetPlaybookRuns(requesterInfo RequesterInfo, options PlaybookRunFilterOptions) (*GetPlaybookRunsResults, error)
+
+	// GetPlaybookRunsSummaries returns the ID, name, channel and team of the runs matching the options,
+	// with the same filtering, permissions, sorting and paging as GetPlaybookRuns, without the total count.
+	GetPlaybookRunsSummaries(requesterInfo RequesterInfo, options PlaybookRunFilterOptions) ([]PlaybookRunSummary, error)
 
 	// CreatePlaybookRun persists a new playbook run. When a Playbook is provided, callers should
 	// call ResolveRunCreationParams first so template errors surface before a run number is consumed.
@@ -1603,6 +1615,10 @@ type PlaybookRunService interface {
 type PlaybookRunStore interface {
 	// GetPlaybookRuns returns filtered playbook runs and the total count before paging.
 	GetPlaybookRuns(requesterInfo RequesterInfo, options PlaybookRunFilterOptions) (*GetPlaybookRunsResults, error)
+
+	// GetPlaybookRunsSummaries returns the ID, name, channel and team of the runs matching the options,
+	// with the same filtering, permissions, sorting and paging as GetPlaybookRuns, without the total count.
+	GetPlaybookRunsSummaries(requesterInfo RequesterInfo, options PlaybookRunFilterOptions) ([]PlaybookRunSummary, error)
 
 	// CreatePlaybookRun creates a new playbook run. If playbook run has an ID, that ID will be used.
 	CreatePlaybookRun(playbookRun *PlaybookRun) (*PlaybookRun, error)
