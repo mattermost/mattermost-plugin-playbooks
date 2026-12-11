@@ -861,6 +861,48 @@ func TestRunRetrieval(t *testing.T) {
 		err = e.PlaybooksAdminClient.PlaybookRuns.Finish(context.Background(), otherRun.ID)
 		require.NoError(t, err)
 	})
+
+	t.Run("channel checklist is not listed after removal from private channel", func(t *testing.T) {
+		privateChannel, _, err := e.ServerAdminClient.CreateChannel(context.Background(), &model.Channel{
+			DisplayName: "checklist private",
+			Name:        "checklist-private-" + model.NewId()[:8],
+			Type:        model.ChannelTypePrivate,
+			TeamId:      e.BasicTeam.Id,
+		})
+		require.NoError(t, err)
+		_, _, err = e.ServerAdminClient.AddChannelMember(context.Background(), privateChannel.Id, e.RegularUser.Id)
+		require.NoError(t, err)
+
+		checklist, err := e.PlaybooksClient.PlaybookRuns.Create(context.Background(), client.PlaybookRunCreateOptions{
+			Name:        "Private channel checklist",
+			OwnerUserID: e.RegularUser.Id,
+			TeamID:      e.BasicTeam.Id,
+			ChannelID:   privateChannel.Id,
+		})
+		require.NoError(t, err)
+		require.Equal(t, app.RunTypeChannelChecklist, checklist.Type)
+
+		listContains := func(t *testing.T, runID string) bool {
+			t.Helper()
+			list, listErr := e.PlaybooksClient.PlaybookRuns.List(context.Background(), 0, 100, client.PlaybookRunListOptions{})
+			require.NoError(t, listErr)
+			for _, run := range list.Items {
+				if run.ID == runID {
+					return true
+				}
+			}
+			return false
+		}
+
+		require.True(t, listContains(t, checklist.ID))
+
+		_, err = e.ServerAdminClient.RemoveUserFromChannel(context.Background(), privateChannel.Id, e.RegularUser.Id)
+		require.NoError(t, err)
+
+		_, err = e.PlaybooksClient.PlaybookRuns.Get(context.Background(), checklist.ID)
+		requireErrorWithStatusCode(t, err, http.StatusForbidden)
+		assert.False(t, listContains(t, checklist.ID))
+	})
 }
 
 func TestRunPostStatusUpdateDialog(t *testing.T) {
