@@ -1270,53 +1270,49 @@ func (s *playbookRunStore) buildPermissionsExpr(info app.RequesterInfo) sq.Sqliz
 		return nil
 	}
 
+	// Must stay in sync with PermissionsService.RunViewIsChannelScoped: channel-scoped runs
+	// (channel checklists and DM/GM runs) are visible only through channel membership, so a
+	// stale participant row or playbook access must not grant access to them.
+	channelScoped := sq.Expr(`(i.RunType = ? OR COALESCE(i.TeamID, '') = '')`, app.RunTypeChannelChecklist)
+	notChannelScoped := sq.Expr(`(i.RunType IS DISTINCT FROM ? AND COALESCE(i.TeamID, '') != '')`, app.RunTypeChannelChecklist)
+	isChannelMember := sq.Expr(`
+		EXISTS(SELECT 1
+				FROM ChannelMembers as cm
+				WHERE cm.ChannelId = i.ChannelID
+				  AND cm.UserId = ?)
+	`, info.UserID)
+	isParticipant := sq.Expr(`
+		EXISTS(SELECT 1
+				FROM IR_Run_Participants as rp
+				WHERE rp.IncidentID = i.ID
+				  AND rp.UserId = ?
+				  AND rp.IsParticipant = true)
+	`, info.UserID)
+
 	// Guests must be participants
 	if info.IsGuest {
-		return sq.Expr(`
-			  EXISTS(SELECT 1
-						 FROM IR_Run_Participants as rp
-						 WHERE rp.IncidentID = i.ID
-						   AND rp.UserId = ?
-						   AND rp.IsParticipant = true
-					   )
-		`, info.UserID)
+		return sq.And{
+			isParticipant,
+			sq.Or{notChannelScoped, isChannelMember},
+		}
 	}
 
-	// 1. Is the user a participant of the run?
-	// 2. Is the playbook open to everyone on the team, or is the user a member of the playbook?
-	//    If so, they have permission to view the run.
-	// 3. For channelChecklists (runs without a playbook), is the user a member of the channel?
-	return sq.Expr(`
-        ((
-			EXISTS (
-                    SELECT 1
-						FROM IR_Run_Participants as rp
-						WHERE rp.IncidentID = i.ID
-						  AND rp.UserId = ?
-						  AND rp.IsParticipant = true
-					  )
-			) OR (
-				-- Playbook-based runs: check playbook permissions
-				(i.PlaybookID != '' AND i.PlaybookID IS NOT NULL) AND (
-					(SELECT Public
-						FROM IR_Playbook
-						WHERE ID = i.PlaybookID)
-					  OR EXISTS(
-							SELECT 1
-								FROM IR_PlaybookMember
-								WHERE PlaybookID = i.PlaybookID
-								  AND MemberID = ?)
-				)
-			) OR (
-				-- channelChecklists: check channel membership
-				(i.RunType = ? AND (i.PlaybookID = '' OR i.PlaybookID IS NULL)) AND
-				EXISTS(
-					SELECT 1
-					FROM ChannelMembers as cm
-					WHERE cm.ChannelId = i.ChannelID
-					  AND cm.UserId = ?
-				)
-		))`, info.UserID, info.UserID, app.RunTypeChannelChecklist, info.UserID)
+	hasPlaybookAccess := sq.Expr(`
+		(i.PlaybookID != '' AND i.PlaybookID IS NOT NULL) AND (
+			(SELECT Public
+				FROM IR_Playbook
+				WHERE ID = i.PlaybookID)
+			OR EXISTS(SELECT 1
+					FROM IR_PlaybookMember
+					WHERE PlaybookID = i.PlaybookID
+					  AND MemberID = ?)
+		)
+	`, info.UserID)
+
+	return sq.Or{
+		sq.And{channelScoped, isChannelMember},
+		sq.And{notChannelScoped, sq.Or{isParticipant, hasPlaybookAccess}},
+	}
 }
 
 // Table alias constants - these are the only allowed values for buildTeamLimitExpr
