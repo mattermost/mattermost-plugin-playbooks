@@ -56,8 +56,9 @@ func LogRequest(next http.Handler) http.Handler {
 
 		endMilis := time.Now().UnixNano() / int64(time.Millisecond)
 		logger.WithFields(logrus.Fields{
-			"time":   endMilis - startMilis,
-			"status": recorder.statusCode,
+			// Not "time": log shippers such as fluent-bit parse that key as a timestamp.
+			"duration_ms": endMilis - startMilis,
+			"status":      recorder.statusCode,
 		}).Debug("Handled HTTP request")
 	})
 }
