@@ -116,7 +116,7 @@ func TestRunCreation(t *testing.T) {
 					},
 				},
 				expected: func(t *testing.T, result *http.Response, err error) {
-					assert.Equal(t, http.StatusInternalServerError, result.StatusCode)
+					assert.Equal(t, http.StatusForbidden, result.StatusCode)
 				},
 			},
 			"no permissions to playbook": {
@@ -860,6 +860,93 @@ func TestRunRetrieval(t *testing.T) {
 		// Clean up to not affect other tests
 		err = e.PlaybooksAdminClient.PlaybookRuns.Finish(context.Background(), otherRun.ID)
 		require.NoError(t, err)
+	})
+}
+
+func TestCreateRunFromPostRequiresChannelContentAccess(t *testing.T) {
+	e := Setup(t)
+	e.CreateBasic()
+
+	postsInChannelContain := func(t *testing.T, channelID, text string) bool {
+		t.Helper()
+		posts, _, err := e.ServerAdminClient.GetPostsForChannel(context.Background(), channelID, 0, 100, "", false, false)
+		require.NoError(t, err)
+		for _, post := range posts.Posts {
+			if strings.Contains(post.Message, text) {
+				return true
+			}
+		}
+		return false
+	}
+
+	t.Run("member can create a run from a post in their channel", func(t *testing.T) {
+		marker := "visible-" + model.NewId()
+		post, _, err := e.ServerClient.CreatePost(context.Background(), &model.Post{
+			ChannelId: e.BasicPublicChannel.Id,
+			Message:   marker,
+		})
+		require.NoError(t, err)
+
+		_, err = e.PlaybooksClient.PlaybookRuns.Create(context.Background(), client.PlaybookRunCreateOptions{
+			Name:        "Run from post",
+			OwnerUserID: e.RegularUser.Id,
+			TeamID:      e.BasicTeam.Id,
+			ChannelID:   e.BasicPublicChannel.Id,
+			PostID:      post.Id,
+		})
+		require.NoError(t, err)
+		assert.True(t, postsInChannelContain(t, e.BasicPublicChannel.Id, "/_redirect/pl/"+post.Id))
+	})
+
+	makeRegularUserUserManager := func(t *testing.T) {
+		t.Helper()
+		_, appErr := e.A.UpdateUserRoles(e.Context, e.RegularUser.Id, model.SystemUserRoleId+" "+model.SystemUserManagerRoleId, false)
+		require.Nil(t, appErr)
+		t.Cleanup(func() {
+			_, appErr := e.A.UpdateUserRoles(e.Context, e.RegularUser.Id, model.SystemUserRoleId, false)
+			require.Nil(t, appErr)
+		})
+	}
+
+	t.Run("user manager cannot quote a DM between other users", func(t *testing.T) {
+		makeRegularUserUserManager(t)
+
+		dm, _, err := e.ServerAdminClient.CreateDirectChannel(context.Background(), e.AdminUser.Id, e.RegularUser2.Id)
+		require.NoError(t, err)
+		marker := "secret-" + model.NewId()
+		dmPost, _, err := e.ServerAdminClient.CreatePost(context.Background(), &model.Post{
+			ChannelId: dm.Id,
+			Message:   marker,
+		})
+		require.NoError(t, err)
+
+		_, err = e.PlaybooksClient.PlaybookRuns.Create(context.Background(), client.PlaybookRunCreateOptions{
+			Name:        "Run from DM post",
+			OwnerUserID: e.RegularUser.Id,
+			TeamID:      e.BasicTeam.Id,
+			ChannelID:   e.BasicPublicChannel.Id,
+			PostID:      dmPost.Id,
+		})
+		requireErrorWithStatusCode(t, err, http.StatusForbidden)
+		assert.False(t, postsInChannelContain(t, e.BasicPublicChannel.Id, marker))
+	})
+
+	t.Run("user manager cannot view a checklist in a DM between other users", func(t *testing.T) {
+		dm, _, err := e.ServerAdminClient.CreateDirectChannel(context.Background(), e.AdminUser.Id, e.RegularUser2.Id)
+		require.NoError(t, err)
+		checklist, err := e.PlaybooksAdminClient.PlaybookRuns.Create(context.Background(), client.PlaybookRunCreateOptions{
+			Name:        "DM checklist",
+			OwnerUserID: e.AdminUser.Id,
+			ChannelID:   dm.Id,
+		})
+		require.NoError(t, err)
+
+		makeRegularUserUserManager(t)
+
+		_, err = e.PlaybooksClient.PlaybookRuns.Get(context.Background(), checklist.ID)
+		requireErrorWithStatusCode(t, err, http.StatusForbidden)
+		_, err = e.PlaybooksClient.PlaybookRuns.GetByChannelID(context.Background(), dm.Id)
+		require.Error(t, err)
 	})
 }
 

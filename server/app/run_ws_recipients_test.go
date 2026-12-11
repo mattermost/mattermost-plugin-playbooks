@@ -227,8 +227,8 @@ func TestPublishRunEventToViewers_ChannelChecklistChecksAdditionalUsers(t *testi
 	f.api.On("GetChannelMembersByIds", wsChannelID, []string{wsParticipantID, wsGuestID}).
 		Return(model.ChannelMembers{}, nil).Maybe()
 	f.allowTeamView(wsParticipantID, wsGuestID)
-	f.api.On("HasPermissionToChannel", wsParticipantID, wsChannelID, model.PermissionReadChannel).Return(true).Maybe()
-	f.api.On("HasPermissionToChannel", wsGuestID, wsChannelID, model.PermissionReadChannel).Return(false).Maybe()
+	f.api.On("HasPermissionToChannel", wsParticipantID, wsChannelID, model.PermissionReadChannelContent).Return(true).Maybe()
+	f.api.On("HasPermissionToChannel", wsGuestID, wsChannelID, model.PermissionReadChannelContent).Return(false).Maybe()
 
 	run := &PlaybookRun{
 		ID:        wsRunID,
