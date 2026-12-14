@@ -3,7 +3,11 @@
 
 package app
 
-import "github.com/mattermost/mattermost/server/public/model"
+import (
+	"fmt"
+
+	"github.com/mattermost/mattermost/server/public/model"
+)
 
 type GenericChannelActionWithoutPayload struct {
 	ID          string      `json:"id"`
@@ -60,6 +64,18 @@ var ValidTriggerTypes = []TriggerType{
 type GetChannelActionOptions struct {
 	ActionType  ActionType
 	TriggerType TriggerType
+}
+
+// ChannelActionExistsError is returned when creating an action whose action type and
+// trigger type are already used by another action in the same channel.
+type ChannelActionExistsError struct {
+	ExistingActionID string
+	ActionType       ActionType
+	TriggerType      TriggerType
+}
+
+func (e *ChannelActionExistsError) Error() string {
+	return fmt.Sprintf("an action with action type %q and trigger type %q already exists in this channel", e.ActionType, e.TriggerType)
 }
 
 type ChannelActionService interface {
