@@ -664,6 +664,75 @@ func TestCreateRunInExistingChannel(t *testing.T) {
 	})
 }
 
+func TestCreateRunWithDeactivatedInvitedUser(t *testing.T) {
+	e := Setup(t)
+	e.CreateBasic()
+
+	deactivatedUser, _, err := e.ServerAdminClient.CreateUser(context.Background(), &model.User{
+		Email:    "deactivated-" + model.NewId() + "@example.com",
+		Username: "deactivated" + model.NewId(),
+		Password: testUserPassword,
+	})
+	require.NoError(t, err)
+	_, _, err = e.ServerAdminClient.AddTeamMember(context.Background(), e.BasicTeam.Id, deactivatedUser.Id)
+	require.NoError(t, err)
+
+	playbookID, err := e.PlaybooksAdminClient.Playbooks.Create(context.Background(), client.PlaybookCreateOptions{
+		Title:  "Deactivated Invitee Playbook",
+		TeamID: e.BasicTeam.Id,
+		Public: true,
+		Members: []client.PlaybookMember{
+			{UserID: e.RegularUser.Id, Roles: []string{app.PlaybookRoleMember}},
+			{UserID: e.AdminUser.Id, Roles: []string{app.PlaybookRoleAdmin, app.PlaybookRoleMember}},
+		},
+		InvitedUserIDs:                      []string{e.RegularUser2.Id, deactivatedUser.Id},
+		InviteUsersEnabled:                  true,
+		CreateChannelMemberOnNewParticipant: true,
+	})
+	require.NoError(t, err)
+
+	// Deactivating a user keeps their team membership, so only the user's own
+	// DeleteAt identifies them as unable to join the run.
+	_, err = e.ServerAdminClient.UpdateUserActive(context.Background(), deactivatedUser.Id, false)
+	require.NoError(t, err)
+
+	run, err := e.PlaybooksClient.PlaybookRuns.Create(context.Background(), client.PlaybookRunCreateOptions{
+		Name:        "Run with deactivated invitee",
+		OwnerUserID: e.RegularUser.Id,
+		TeamID:      e.BasicTeam.Id,
+		PlaybookID:  playbookID,
+	})
+	require.NoError(t, err)
+
+	run, err = e.PlaybooksClient.PlaybookRuns.Get(context.Background(), run.ID)
+	require.NoError(t, err)
+	assert.Contains(t, run.ParticipantIDs, e.RegularUser2.Id)
+	assert.NotContains(t, run.ParticipantIDs, deactivatedUser.Id)
+
+	_, _, err = e.ServerAdminClient.GetChannelMember(context.Background(), run.ChannelID, e.RegularUser2.Id, "")
+	require.NoError(t, err, "active invitee must still be added to the run channel")
+	_, resp, err := e.ServerAdminClient.GetChannelMember(context.Background(), run.ChannelID, deactivatedUser.Id, "")
+	require.Error(t, err)
+	assert.Equal(t, http.StatusNotFound, resp.StatusCode, "deactivated invitee must not be a run channel member")
+
+	metadata, err := e.PlaybooksClient.PlaybookRuns.GetMetadata(context.Background(), run.ID)
+	require.NoError(t, err)
+	assert.Contains(t, metadata.Followers, e.RegularUser2.Id)
+	assert.NotContains(t, metadata.Followers, deactivatedUser.Id)
+
+	posts, _, err := e.ServerAdminClient.GetPostsForChannel(context.Background(), run.ChannelID, 0, 100, "", false, false)
+	require.NoError(t, err)
+	expectedMessage := fmt.Sprintf("Failed to invite the following users: @%s (deactivated).", deactivatedUser.Username)
+	found := false
+	for _, post := range posts.Posts {
+		if strings.HasPrefix(post.Message, expectedMessage) {
+			found = true
+			break
+		}
+	}
+	assert.True(t, found, "run channel must name the deactivated invitee in the failed invite post")
+}
+
 func TestCreateInvalidRuns(t *testing.T) {
 	e := Setup(t)
 	e.CreateBasic()
