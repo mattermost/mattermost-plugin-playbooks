@@ -1,11 +1,22 @@
 // Copyright (c) 2020-present Mattermost, Inc. All Rights Reserved.
 // See LICENSE.txt for license information.
 
-import React, {useEffect, useState} from 'react';
+import React, {
+    useEffect,
+    useMemo,
+    useRef,
+    useState,
+} from 'react';
 import {useStore} from 'react-redux';
 
 import {useIntl} from 'react-intl';
-import ReactSelect, {ActionTypes, ControlProps, StylesConfig} from 'react-select';
+import ReactSelect, {
+    ActionTypes,
+    ControlProps,
+    InputActionMeta,
+    StylesConfig,
+} from 'react-select';
+import {debounce} from 'lodash';
 
 import {getCurrentUserId, makeGetProfilesByIdsAndUsernames} from 'mattermost-redux/selectors/entities/users';
 import {GlobalState} from '@mattermost/types/store';
@@ -25,6 +36,8 @@ import ProfileButton from 'src/components/profile/profile_button';
 import {FilterButton} from 'src/components/backstage/styles';
 
 import Dropdown from 'src/components/dropdown';
+
+const SEARCH_DEBOUNCE_MS = 200;
 
 export interface Option {
     value: string;
@@ -83,6 +96,12 @@ interface Props {
     getAllUsers: () => Promise<UserProfile[]>;
 
     /**
+     * Server-side search run as the user types. Matches are added to the options, so users
+     * missing from getAllUsers (which typically returns only the first page) can still be found.
+     */
+    searchUsers?: (term: string) => Promise<UserProfile[]>;
+
+    /**
      * When passed, two user groups will be shown in the dropdown
      * - one with subsetLabel with all the users that are in the subsetUserIds
      * - one with defaultLabel and the rest of the users
@@ -128,31 +147,67 @@ export default function ProfileSelector(props: Props) {
     const [userInSubsetOptions, setUserInSubsetOptions] = useState<Option[]>([]);
     const [userNotInSubsetOptions, setUserNotInSubsetOptions] = useState<Option[]>([]);
 
+    const [searchedUsers, setSearchedUsers] = useState<UserProfile[]>([]);
+    const latestSearchTerm = useRef('');
+    const searchUsersRef = useRef(props.searchUsers);
+    searchUsersRef.current = props.searchUsers;
+
+    const debouncedSearch = useMemo(() => debounce(async (term: string) => {
+        const users = await searchUsersRef.current?.(term) ?? [];
+        if (term === latestSearchTerm.current) {
+            setSearchedUsers(users);
+        }
+    }, SEARCH_DEBOUNCE_MS), []);
+
+    useEffect(() => () => debouncedSearch.cancel(), [debouncedSearch]);
+
+    useUpdateEffect(() => {
+        if (!isOpen) {
+            debouncedSearch.cancel();
+            latestSearchTerm.current = '';
+            setSearchedUsers([]);
+        }
+    }, [isOpen]);
+
+    const onInputChange = (term: string, {action}: InputActionMeta) => {
+        if (action !== 'input-change' || !props.searchUsers) {
+            return;
+        }
+        const trimmed = term.trim();
+        latestSearchTerm.current = trimmed;
+        if (!trimmed) {
+            debouncedSearch.cancel();
+            setSearchedUsers([]);
+            return;
+        }
+        debouncedSearch(trimmed);
+    };
+
+    const nameAsText = (userName: string, firstName: string, lastName: string, nickName: string): string => {
+        return '@' + userName + getUserDescription(firstName, lastName, nickName);
+    };
+
+    const needsSuffix = (userId: string) => {
+        return props.selfIsFirstOption && userId === currentUserId;
+    };
+
+    const userToOption = (user: UserProfile) => {
+        return {
+            value: nameAsText(user.username, user.first_name, user.last_name, user.nickname),
+            label: (
+                <Profile
+                    userId={user.id}
+                    nameFormatter={needsSuffix(user.id) ? formatProfileName(' (assign to me)') : formatProfileName('')}
+                />
+            ),
+            user,
+        } as Option;
+    };
+
     async function fetchUsers() {
-        const nameAsText = (userName: string, firstName: string, lastName: string, nickName: string): string => {
-            return '@' + userName + getUserDescription(firstName, lastName, nickName);
-        };
-
-        const needsSuffix = (userId: string) => {
-            return props.selfIsFirstOption && userId === currentUserId;
-        };
-
         const subsetUserIds = props.userGroups?.subsetUserIds || [];
         const allUsers = await props.getAllUsers();
         const usersNotInSubset = allUsers.filter((user) => !subsetUserIds.find((userId) => userId === user.id));
-
-        const userToOption = (user: UserProfile) => {
-            return {
-                value: nameAsText(user.username, user.first_name, user.last_name, user.nickname),
-                label: (
-                    <Profile
-                        userId={user.id}
-                        nameFormatter={needsSuffix(user.id) ? formatProfileName(' (assign to me)') : formatProfileName('')}
-                    />
-                ),
-                user,
-            } as Option;
-        };
 
         const optionNotInSubsetGroup = usersNotInSubset.map((user: UserProfile) => userToOption(user));
         const optionSubsetGroup = usersInSubset.map((user: UserProfile) => userToOption(user));
@@ -294,17 +349,29 @@ export default function ProfileSelector(props: Props) {
         Control: props.customControl,
     } : noDropdown;
 
+    const loadedUserIds = new Set([...userInSubsetOptions, ...userNotInSubsetOptions].map((option) => option.user.id));
+    const subsetUserIdSet = new Set(props.userGroups?.subsetUserIds || []);
+    const newSearchedUsers = searchedUsers.filter((user) => !loadedUserIds.has(user.id));
+    const inSubsetOptions = [
+        ...userInSubsetOptions,
+        ...newSearchedUsers.filter((user) => subsetUserIdSet.has(user.id)).map(userToOption),
+    ];
+    const notInSubsetOptions = [
+        ...userNotInSubsetOptions,
+        ...newSearchedUsers.filter((user) => !subsetUserIdSet.has(user.id)).map(userToOption),
+    ];
+
     const getSelectOptions = () => {
         const getUserOptions = () => {
             if (!props.userGroups) {
-                return userNotInSubsetOptions;
+                return notInSubsetOptions;
             }
-            if (userNotInSubsetOptions.length === 0) {
-                return userInSubsetOptions;
+            if (notInSubsetOptions.length === 0) {
+                return inSubsetOptions;
             }
             return [
-                {label: props.userGroups?.subsetLabel, options: userInSubsetOptions},
-                {label: props.userGroups?.defaultLabel, options: userNotInSubsetOptions},
+                {label: props.userGroups?.subsetLabel, options: inSubsetOptions},
+                {label: props.userGroups?.defaultLabel, options: notInSubsetOptions},
             ];
         };
 
@@ -315,7 +382,7 @@ export default function ProfileSelector(props: Props) {
         // getUserOptions returns grouped sections only when props.userGroups is set AND
         // both subset and non-subset lists are non-empty. Normalize to grouped for merging.
         const userOptions = getUserOptions();
-        const isGrouped = props.userGroups && userNotInSubsetOptions.length > 0;
+        const isGrouped = props.userGroups && notInSubsetOptions.length > 0;
         const userSections = isGrouped ?
             userOptions as Array<{label: string; options: Option[]}> :
             [{label: '', options: userOptions as Option[]}];
@@ -344,6 +411,7 @@ export default function ProfileSelector(props: Props) {
                 tabSelectsValue={false}
                 value={selected}
                 onChange={(option, action) => onSelectedChange(option as AnyOption, action as ActionObj)}
+                onInputChange={onInputChange}
                 classNamePrefix='playbook-react-select'
                 className='playbook-react-select'
                 {...props.customControlProps}

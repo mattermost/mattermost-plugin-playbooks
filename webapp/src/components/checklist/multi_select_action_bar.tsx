@@ -16,7 +16,7 @@ import {DateTime} from 'luxon';
 
 import {Condition} from 'src/types/conditions';
 import {PropertyField} from 'src/types/properties';
-import {useProfilesInTeam} from 'src/hooks';
+import {useProfilesInTeam, useSearchProfilesForRun} from 'src/hooks';
 import ProfileSelector, {Option} from 'src/components/profile/profile_selector';
 import DateTimeSelector, {DateTimeOption} from 'src/components/datetime_selector';
 import {Mode, useMakeOption} from 'src/components/datetime_input';
@@ -54,6 +54,7 @@ const MultiSelectActionBar = ({
 }: Props) => {
     const {formatMessage} = useIntl();
     const profilesInTeam = useProfilesInTeam();
+    const searchUsersInTeam = useSearchProfilesForRun();
     const openConfirmModal = useConfirmModal();
     const [showConditions, setShowConditions] = useState(false);
     const conditionRef = useRef<HTMLDivElement>(null);
@@ -114,6 +115,7 @@ const MultiSelectActionBar = ({
                         subsetLabel: formatMessage({defaultMessage: 'PARTICIPANTS'}),
                     }}
                     getAllUsers={async () => profilesInTeam}
+                    searchUsers={searchUsersInTeam}
                     onSelectedChange={(user?: UserProfile) => {
                         if (user?.id) {
                             onBulkAssign(user.id);

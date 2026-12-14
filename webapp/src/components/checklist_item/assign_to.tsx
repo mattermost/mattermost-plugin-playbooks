@@ -12,7 +12,7 @@ import {AccountOutlineIcon} from '@mattermost/compass-icons/components';
 
 import Profile from 'src/components/profile/profile';
 import ProfileSelector, {type ExtraSection} from 'src/components/profile/profile_selector';
-import {useProfilesForRun} from 'src/hooks';
+import {useProfilesForRun, useSearchProfilesForRun} from 'src/hooks';
 import {ChecklistHoverMenuButton} from 'src/components/rhs/rhs_shared';
 import {AssigneeTypeOwner, AssigneeTypePropertyUser, isRoleBasedAssigneeType} from 'src/types/playbook';
 import {PropertyField, PropertyValue} from 'src/types/properties';
@@ -82,6 +82,7 @@ interface AssignedToProps {
 const AssignTo = (props: AssignedToProps) => {
     const {formatMessage} = useIntl();
     const profiles = useProfilesForRun(props.teamId, props.channelId);
+    const searchUsers = useSearchProfilesForRun(props.teamId, props.channelId);
     const [profileSelectorToggle, setProfileSelectorToggle] = useState(false);
 
     // For DM/GM runs (empty teamId), profiles are loaded async from channel membership.
@@ -213,6 +214,7 @@ const AssignTo = (props: AssignedToProps) => {
                 getAllUsers={async () => {
                     return profiles;
                 }}
+                searchUsers={searchUsers}
                 onSelectedChange={props.onSelectedChange}
                 onExtraOptionSelected={props.onExtraOptionSelected}
                 extraSections={extraSections.length > 0 ? extraSections : undefined}
@@ -275,6 +277,7 @@ const AssignTo = (props: AssignedToProps) => {
                 getAllUsers={async () => {
                     return profiles;
                 }}
+                searchUsers={searchUsers}
                 onSelectedChange={props.onSelectedChange}
                 onExtraOptionSelected={props.onExtraOptionSelected}
                 extraSections={extraSections.length > 0 ? extraSections : undefined}

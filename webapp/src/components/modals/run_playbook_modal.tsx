@@ -44,7 +44,7 @@ import PlaybooksSelector from 'src/components/playbooks_selector';
 import {RUN_NAME_MAX_LENGTH} from 'src/constants';
 import Profile from 'src/components/profile/profile';
 import ProfileSelector from 'src/components/profile/profile_selector';
-import {useProfilesInTeam, useUserDisplayNameMap} from 'src/hooks/general';
+import {useProfilesInTeam, useSearchProfilesForRun, useUserDisplayNameMap} from 'src/hooks/general';
 import LoadingSpinner from 'src/components/assets/loading_spinner';
 import {
     buildTemplatePreview,
@@ -971,6 +971,7 @@ const PropertyFieldsSection = ({fields, values, onSetValues, onUserKnown}: Prope
     const profilesRef = useRef(profilesInTeam);
     profilesRef.current = profilesInTeam;
     const fetchAllUsersInTeam = useCallback(async () => profilesRef.current, []);
+    const searchUsersInTeam = useSearchProfilesForRun();
 
     const updateValue = useCallback((fieldId: string, value: string | number | boolean | null | string[]) => {
         onSetValues((prev) => ({...prev, [fieldId]: value}));
@@ -990,6 +991,7 @@ const PropertyFieldsSection = ({fields, values, onSetValues, onUserKnown}: Prope
                             value={values[field.id]}
                             onChange={updateValue}
                             fetchAllUsersInTeam={fetchAllUsersInTeam}
+                            searchUsersInTeam={searchUsersInTeam}
                             inputId={`property-field-${field.id}`}
                             onUserKnown={onUserKnown}
                         />
@@ -1027,11 +1029,12 @@ type PropertyFieldInputProps = {
     value?: string | number | boolean | null | string[];
     onChange: (fieldId: string, value: string | number | boolean | null | string[]) => void;
     fetchAllUsersInTeam: () => Promise<ReturnType<typeof useProfilesInTeam>>;
+    searchUsersInTeam: ReturnType<typeof useSearchProfilesForRun>;
     inputId?: string;
     onUserKnown?: (user: {id: string} & Record<string, unknown>) => void;
 };
 
-const UserFieldInput = ({field, value, onChange, fetchAllUsersInTeam, onUserKnown}: Omit<PropertyFieldInputProps, 'inputId'>) => {
+const UserFieldInput = ({field, value, onChange, fetchAllUsersInTeam, searchUsersInTeam, onUserKnown}: Omit<PropertyFieldInputProps, 'inputId'>) => {
     const {formatMessage} = useIntl();
     const selectedUserId = typeof value === 'string' && value ? value : undefined;
 
@@ -1044,6 +1047,7 @@ const UserFieldInput = ({field, value, onChange, fetchAllUsersInTeam, onUserKnow
             isClearable={true}
             selfIsFirstOption={true}
             getAllUsers={fetchAllUsersInTeam}
+            searchUsers={searchUsersInTeam}
             onSelectedChange={(user) => {
                 if (user) {
                     onUserKnown?.(user as {id: string} & Record<string, unknown>);
@@ -1054,7 +1058,7 @@ const UserFieldInput = ({field, value, onChange, fetchAllUsersInTeam, onUserKnow
     );
 };
 
-const PropertyFieldInput = ({field, value, onChange, fetchAllUsersInTeam, inputId, onUserKnown}: PropertyFieldInputProps) => {
+const PropertyFieldInput = ({field, value, onChange, fetchAllUsersInTeam, searchUsersInTeam, inputId, onUserKnown}: PropertyFieldInputProps) => {
     const {formatMessage} = useIntl();
 
     if (field.type === PropertyFieldType.User) {
@@ -1064,6 +1068,7 @@ const PropertyFieldInput = ({field, value, onChange, fetchAllUsersInTeam, inputI
                 value={value}
                 onChange={onChange}
                 fetchAllUsersInTeam={fetchAllUsersInTeam}
+                searchUsersInTeam={searchUsersInTeam}
                 onUserKnown={onUserKnown}
             />
         );
@@ -1099,6 +1104,7 @@ const PropertyFieldInput = ({field, value, onChange, fetchAllUsersInTeam, inputI
                     isClearable={false}
                     selfIsFirstOption={true}
                     getAllUsers={fetchAllUsersInTeam}
+                    searchUsers={searchUsersInTeam}
                     onSelectedChange={(user) => {
                         if (!user) {
                             return;

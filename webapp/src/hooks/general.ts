@@ -23,7 +23,7 @@ import {
     getProfilesInTeam as selectProfilesInTeam,
 } from 'mattermost-redux/selectors/entities/users';
 import {getChannel as getChannelFromState} from 'mattermost-redux/selectors/entities/channels';
-import {getProfilesByIds, getProfilesInChannel, getProfilesInTeam} from 'mattermost-redux/actions/users';
+import {getProfilesByIds, getProfilesInChannel, getProfilesInTeam, searchProfiles} from 'mattermost-redux/actions/users';
 import {Client4} from 'mattermost-redux/client';
 import {getPost as getPostFromState} from 'mattermost-redux/selectors/entities/posts';
 import {UserProfile} from '@mattermost/types/users';
@@ -249,6 +249,20 @@ export function useProfilesForRun(teamId?: string, channelId?: string) {
         return channelProfiles;
     }
     return profilesInRunTeam;
+}
+
+// useSearchProfilesForRun returns a server-side user search scoped like useProfilesForRun, so user
+// pickers can find people beyond the first page of profiles loaded into Redux.
+export function useSearchProfilesForRun(teamId?: string, channelId?: string) {
+    const dispatch = useAppDispatch();
+    const currentTeamId = useAppSelector(getCurrentTeamId);
+    const effectiveTeamId = teamId || currentTeamId;
+
+    return useCallback(async (term: string): Promise<UserProfile[]> => {
+        const options = (channelId && !teamId) ? {in_channel_id: channelId} : {team_id: effectiveTeamId};
+        const result = await dispatch(searchProfiles(term, options));
+        return result.data ?? [];
+    }, [dispatch, teamId, channelId, effectiveTeamId]);
 }
 
 // useUserDisplayNameMap builds a userId→displayName map for all profiles in the current team.

@@ -15,7 +15,7 @@ import {UserProfile} from '@mattermost/types/users';
 import {CloseIcon} from '@mattermost/compass-icons/components';
 
 import {PropertyComponentProps} from 'src/types/properties';
-import {useProfilesInTeam} from 'src/hooks';
+import {useProfilesInTeam, useSearchProfilesForRun} from 'src/hooks';
 import Profile from 'src/components/profile/profile';
 import ProfileSelector from 'src/components/profile/profile_selector';
 
@@ -30,6 +30,7 @@ const UserProperty = (props: Props) => {
     const {formatMessage} = useIntl();
     const [isEditing, setIsEditing] = useState(false);
     const profilesInTeam = useProfilesInTeam();
+    const searchUsersInTeam = useSearchProfilesForRun();
     const [displayValue, setDisplayValue] = useState<string | null>(
         typeof props.value?.value === 'string' ? props.value?.value : null,
     );
@@ -93,6 +94,7 @@ const UserProperty = (props: Props) => {
                 isClearable={true}
                 selfIsFirstOption={true}
                 getAllUsers={fetchUsersInTeam}
+                searchUsers={searchUsersInTeam}
                 onSelectedChange={handleSelectedChange}
                 controlledOpenToggle={isEditing}
                 onOpenChange={(open) => {
@@ -120,6 +122,7 @@ export const MultiuserProperty = (props: Props) => {
     const {formatMessage} = useIntl();
     const [isEditing, setIsEditing] = useState(false);
     const profilesInTeam = useProfilesInTeam();
+    const searchUsersInTeam = useSearchProfilesForRun();
 
     const rawValue = props.value?.value;
     const userIds: string[] = Array.isArray(rawValue) ? rawValue.filter((v): v is string => typeof v === 'string') : [];
@@ -216,6 +219,7 @@ export const MultiuserProperty = (props: Props) => {
                     isClearable={false}
                     selfIsFirstOption={true}
                     getAllUsers={fetchUsersInTeam}
+                    searchUsers={searchUsersInTeam}
                     onSelectedChange={handleSelectedChange}
                     controlledOpenToggle={isEditing}
                     onOpenChange={(open) => {

@@ -25,6 +25,7 @@ import {
     useProfilesForRun,
     useRunFollowers,
     useRunMetadata,
+    useSearchProfilesForRun,
 } from 'src/hooks';
 import {useIsSystemAdmin} from 'src/hooks/permissions';
 import RHSParticipants from 'src/components/rhs/rhs_participants';
@@ -51,6 +52,7 @@ const RHSAbout = (props: Props) => {
     const {formatMessage} = useIntl();
     const collapsedFromStore = useAppSelector(currentRHSAboutCollapsedState(props.playbookRun.id));
     const profiles = useProfilesForRun(props.playbookRun.team_id, props.playbookRun.channel_id);
+    const searchUsers = useSearchProfilesForRun(props.playbookRun.team_id, props.playbookRun.channel_id);
     const updateRun = useUpdateRun(props.playbookRun.id);
     const toaster = useToaster();
 
@@ -185,6 +187,7 @@ const RHSAbout = (props: Props) => {
                                     enableEdit={canEditOwner}
                                     onEditDisabledClick={onOwnerEditDisabledClick}
                                     getAllUsers={fetchUsersInTeam}
+                                    searchUsers={searchUsers}
                                     onSelectedChange={onSelectedProfileChange}
                                     selfIsFirstOption={true}
                                     userGroups={{

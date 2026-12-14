@@ -7,7 +7,7 @@ import {useIntl} from 'react-intl';
 import {WithTooltip} from '@mattermost/shared/components/tooltip';
 
 import ProfileSelector from 'src/components/profile/profile_selector';
-import {useProfilesInTeam} from 'src/hooks';
+import {useProfilesInTeam, useSearchProfilesForRun} from 'src/hooks';
 import {
     AssigneeTypeCreator,
     AssigneeTypeOwner,
@@ -38,6 +38,7 @@ interface Props {
 const AssigneeDropdown = ({checklistItem, editable, disabledReason, onChanged, onAssigneeMenuOpenChange, participantUserIds, runOwnerUserId, runCreatorUserId, mode, propertyFields, propertyValues}: Props) => {
     const {formatMessage} = useIntl();
     const profilesInTeam = useProfilesInTeam();
+    const searchUsersInTeam = useSearchProfilesForRun();
     const [pendingPropertyUser, setPendingPropertyUser] = useState<boolean>(false);
 
     const assigneeType = checklistItem.assignee_type || '';
@@ -153,6 +154,7 @@ const AssigneeDropdown = ({checklistItem, editable, disabledReason, onChanged, o
                                     placeholder={formatMessage({defaultMessage: 'Assignee...'})}
                                     enableEdit={false}
                                     getAllUsers={getAllUsersInTeam}
+                                    searchUsers={searchUsersInTeam}
                                     selfIsFirstOption={false}
                                 />
                             </span>
@@ -163,6 +165,7 @@ const AssigneeDropdown = ({checklistItem, editable, disabledReason, onChanged, o
                             placeholder={formatMessage({defaultMessage: 'Assignee...'})}
                             enableEdit={false}
                             getAllUsers={getAllUsersInTeam}
+                            searchUsers={searchUsersInTeam}
                             selfIsFirstOption={false}
                         />
                     )
@@ -194,6 +197,7 @@ const AssigneeDropdown = ({checklistItem, editable, disabledReason, onChanged, o
                             placeholder={formatMessage({defaultMessage: 'Assignee...'})}
                             enableEdit={false}
                             getAllUsers={getAllUsersInTeam}
+                            searchUsers={searchUsersInTeam}
                             onSelectedChange={handleUserSelect}
                             selfIsFirstOption={true}
                             userGroups={{
@@ -211,6 +215,7 @@ const AssigneeDropdown = ({checklistItem, editable, disabledReason, onChanged, o
                     placeholder={formatMessage({defaultMessage: 'Assignee...'})}
                     enableEdit={editable}
                     getAllUsers={getAllUsersInTeam}
+                    searchUsers={searchUsersInTeam}
                     onSelectedChange={handleUserSelect}
                     selfIsFirstOption={true}
                     userGroups={{
