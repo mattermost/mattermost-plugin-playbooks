@@ -34,8 +34,6 @@ var orderByClauses = map[string]string{
 	"ID:DESC":                 "ID DESC",
 	"Name:ASC":                "Name ASC",
 	"Name:DESC":               "Name DESC",
-	"OwnerUserID:ASC":         "OwnerUserID ASC",
-	"OwnerUserID:DESC":        "OwnerUserID DESC",
 	"CommanderUserID:ASC":     "CommanderUserID ASC",
 	"CommanderUserID:DESC":    "CommanderUserID DESC",
 	"TeamID:ASC":              "TeamID ASC",
@@ -298,7 +296,8 @@ func NewPlaybookRunStore(pluginAPI PluginAPIClient, sqlStore *SQLStore) app.Play
 // applyPlaybookRunFilters adds the permission, team limit and filter conditions shared by every
 // query that lists runs from "IR_Incident AS i".
 func (s *playbookRunStore) applyPlaybookRunFilters(query sq.SelectBuilder, requesterInfo app.RequesterInfo, options app.PlaybookRunFilterOptions) sq.SelectBuilder {
-	// Filtering to the requester as participant already implies the participant permission path.
+	// The ParticipantID filter below and the participant permission rule are both runParticipantExpr,
+	// so filtering to the requester themself already satisfies the permission check.
 	if options.ParticipantID == "" || strings.ToLower(options.ParticipantID) != requesterInfo.UserID {
 		query = query.Where(s.buildPermissionsExpr(requesterInfo))
 	}
@@ -317,16 +316,7 @@ func (s *playbookRunStore) applyPlaybookRunFilters(query sq.SelectBuilder, reque
 	}
 
 	if options.ParticipantID != "" {
-		membershipClause := s.queryBuilder.
-			Select("1").
-			Prefix("EXISTS(").
-			From("IR_Run_Participants AS p").
-			Where("p.IncidentID = i.ID").
-			Where("p.IsParticipant = true").
-			Where(sq.Eq{"p.UserID": strings.ToLower(options.ParticipantID)}).
-			Suffix(")")
-
-		query = query.Where(membershipClause)
+		query = query.Where(runParticipantExpr(strings.ToLower(options.ParticipantID)))
 	}
 
 	if options.ParticipantOrFollowerID != "" {
@@ -1103,20 +1093,26 @@ func (s *playbookRunStore) SetBroadcastChannelIDsToRootID(playbookRunID string, 
 	return nil
 }
 
-func (s *playbookRunStore) buildPermissionsExpr(info app.RequesterInfo) sq.Sqlizer {
-	if info.IsAdmin {
-		return nil
-	}
-
-	// Kept as a per-run primary key probe: as an IN set it stops being hashed once a user
-	// participates in a very large number of runs, and then scans the whole set per run.
-	participantExpr := sq.Expr(`EXISTS (
+// runParticipantExpr matches runs where userID is an active participant. It is both the
+// ParticipantID filter and the participant permission rule; applyPlaybookRunFilters relies on
+// them being identical to skip the permission check. It stays a per-run primary key probe:
+// as an IN set it stops being hashed once a user participates in a very large number of runs.
+func runParticipantExpr(userID string) sq.Sqlizer {
+	return sq.Expr(`EXISTS (
 			SELECT 1
 				FROM IR_Run_Participants AS rp
 				WHERE rp.IncidentID = i.ID
 				  AND rp.UserId = ?
 				  AND rp.IsParticipant = true
-		)`, info.UserID)
+		)`, userID)
+}
+
+func (s *playbookRunStore) buildPermissionsExpr(info app.RequesterInfo) sq.Sqlizer {
+	if info.IsAdmin {
+		return nil
+	}
+
+	participantExpr := runParticipantExpr(info.UserID)
 
 	// Guests must be participants
 	if info.IsGuest {

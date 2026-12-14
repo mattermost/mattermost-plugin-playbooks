@@ -923,7 +923,7 @@ func (s *PlaybookRunServiceImpl) OpenAddToTimelineDialog(requesterInfo Requester
 		PerPage:       PerPageDefault,
 	}
 
-	runs, err := s.store.GetPlaybookRunsSummaries(requesterInfo, options)
+	runs, err := s.GetPlaybookRunsSummaries(requesterInfo, options)
 	if err != nil {
 		return errors.Wrap(err, "Error retrieving the playbook runs: %v")
 	}
