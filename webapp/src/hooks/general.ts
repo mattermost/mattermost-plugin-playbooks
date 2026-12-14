@@ -23,7 +23,12 @@ import {
     getProfilesInTeam as selectProfilesInTeam,
 } from 'mattermost-redux/selectors/entities/users';
 import {getChannel as getChannelFromState} from 'mattermost-redux/selectors/entities/channels';
-import {getProfilesByIds, getProfilesInChannel, getProfilesInTeam, searchProfiles} from 'mattermost-redux/actions/users';
+import {
+    getProfilesByIds,
+    getProfilesInChannel,
+    getProfilesInTeam,
+    searchProfiles,
+} from 'mattermost-redux/actions/users';
 import {Client4} from 'mattermost-redux/client';
 import {getPost as getPostFromState} from 'mattermost-redux/selectors/entities/posts';
 import {UserProfile} from '@mattermost/types/users';
