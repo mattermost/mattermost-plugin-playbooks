@@ -4,9 +4,7 @@
 package main
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"net/http"
 	"testing"
 
@@ -129,25 +127,14 @@ func TestActionCreation(t *testing.T) {
 		require.NoError(t, e.PlaybooksClient.Actions.Update(context.Background(), actions[0]))
 
 		// Try to create the same action again
-		body, err := json.Marshal(action)
-		require.NoError(t, err)
-		url := e.ServerClient.URL + "/plugins/" + manifest.Id + "/api/v0/actions/channels/" + channel.Id
-		req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, url, bytes.NewReader(body))
-		require.NoError(t, err)
-		req.Header.Set(model.HeaderAuth, e.ServerClient.AuthType+" "+e.ServerClient.AuthToken)
-		resp, err := e.ServerClient.HTTPClient.Do(req)
-		require.NoError(t, err)
-		defer resp.Body.Close()
+		_, err = e.PlaybooksClient.Actions.Create(context.Background(), channel.Id, action)
 
 		// Verify that the API fails with a 409 that points at the existing action
-		require.Equal(t, http.StatusConflict, resp.StatusCode)
-		var result struct {
-			Error            string `json:"error"`
-			ExistingActionID string `json:"existing_action_id"`
-		}
-		require.NoError(t, json.NewDecoder(resp.Body).Decode(&result))
-		assert.Equal(t, `an action with action type "categorize_channel" and trigger type "new_member_joins" already exists in this channel`, result.Error)
-		assert.Equal(t, actionID, result.ExistingActionID)
+		requireErrorWithStatusCode(t, err, http.StatusConflict)
+		var existsErr *client.ChannelActionExistsError
+		require.ErrorAs(t, err, &existsErr)
+		assert.Equal(t, actionID, existsErr.ExistingActionID)
+		assert.Contains(t, existsErr.Error(), `an action with action type "categorize_channel" and trigger type "new_member_joins" already exists in this channel`)
 
 		// Verify that no second action was created
 		actions, err = e.PlaybooksClient.Actions.List(context.Background(), channel.Id, client.ChannelActionListOptions{})
