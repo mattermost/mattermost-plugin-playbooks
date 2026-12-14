@@ -67,6 +67,7 @@ jest.mock('src/hooks/crud', () => ({
 }));
 
 jest.mock('src/hooks/general', () => ({
+    useSearchProfilesForRun: () => async () => [],
     useProfilesInTeam: jest.fn(() => []),
     useUserDisplayNameMap: jest.fn(() => ({})),
     useEnsureProfiles: jest.fn(),

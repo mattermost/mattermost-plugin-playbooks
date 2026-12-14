@@ -16,6 +16,7 @@ jest.mock('src/components/profile/profile_selector', () => ({
 }));
 
 jest.mock('src/hooks', () => ({
+    useSearchProfilesForRun: () => async () => [],
     useProfilesForRun: jest.fn(() => []),
 }));
 

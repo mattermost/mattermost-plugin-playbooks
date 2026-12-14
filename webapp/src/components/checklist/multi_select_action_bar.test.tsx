@@ -20,6 +20,7 @@ jest.mock('react-intl', () => {
 
 // Mock the heavy sub-components so we can keep component tests narrow and fast
 jest.mock('src/hooks', () => ({
+    useSearchProfilesForRun: () => async () => [],
     useProfilesInTeam: jest.fn(() => []),
 }));
 

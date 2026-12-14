@@ -2,7 +2,7 @@
 // See LICENSE.txt for license information.
 
 import {act, renderHook} from '@testing-library/react';
-import {getProfilesByIds, getProfilesInTeam} from 'mattermost-redux/actions/users';
+import {getProfilesByIds, getProfilesInTeam, searchProfiles} from 'mattermost-redux/actions/users';
 
 import {PROFILE_CHUNK_SIZE} from 'src/constants';
 import * as reduxHooks from 'src/hooks/redux';
@@ -13,6 +13,7 @@ import {
     useEnsureProfiles,
     useProfilesInTeam,
     useProxyState,
+    useSearchProfilesForRun,
     useThing,
 } from './general';
 
@@ -20,6 +21,7 @@ jest.mock('mattermost-redux/actions/users', () => ({
     getProfilesByIds: jest.fn(),
     getProfilesInTeam: jest.fn(),
     getProfilesInChannel: jest.fn(),
+    searchProfiles: jest.fn(),
 }));
 
 describe('useEnsureProfile', () => {
@@ -400,6 +402,38 @@ describe('useProfilesInTeam', () => {
 
         jest.clearAllMocks();
         clearLocks();
+    });
+});
+
+describe('useSearchProfilesForRun', () => {
+    const foundUsers = [{id: 'user_far_down_the_list'}];
+
+    afterEach(() => {
+        jest.restoreAllMocks();
+        jest.clearAllMocks();
+    });
+
+    it.each([
+        {name: 'team run searches the run team', teamId: 'run_team', channelId: 'run_channel', expectedOptions: {team_id: 'run_team'}},
+        {name: 'DM/GM run searches the channel members', teamId: '', channelId: 'dm_channel', expectedOptions: {in_channel_id: 'dm_channel'}},
+        {name: 'no run context searches the current team', teamId: undefined, channelId: undefined, expectedOptions: {team_id: 'current_team'}},
+    ])('$name', async ({teamId, channelId, expectedOptions}) => {
+        jest.spyOn(reduxHooks, 'useAppSelector').mockReturnValue('current_team');
+        jest.spyOn(reduxHooks, 'useAppDispatch').mockReturnValue(jest.fn(async () => ({data: foundUsers})) as any);
+
+        const {result} = renderHook(() => useSearchProfilesForRun(teamId, channelId));
+
+        await expect(result.current('far')).resolves.toEqual(foundUsers);
+        expect(searchProfiles).toHaveBeenCalledWith('far', expectedOptions);
+    });
+
+    it('returns no users when the search fails', async () => {
+        jest.spyOn(reduxHooks, 'useAppSelector').mockReturnValue('current_team');
+        jest.spyOn(reduxHooks, 'useAppDispatch').mockReturnValue(jest.fn(async () => ({error: new Error('boom')})) as any);
+
+        const {result} = renderHook(() => useSearchProfilesForRun('run_team'));
+
+        await expect(result.current('far')).resolves.toEqual([]);
     });
 });
 

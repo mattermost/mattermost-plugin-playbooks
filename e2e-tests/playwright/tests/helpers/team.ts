@@ -51,6 +51,17 @@ export async function addUserToTeam(page: Page, teamId: string, userId: string) 
     }
 }
 
+export async function addUsersToTeam(page: Page, teamId: string, userIds: string[]) {
+    const response = await page.request.post(`/api/v4/teams/${teamId}/members/batch`, {
+        ...requestedWith,
+        data: userIds.map((userId) => ({team_id: teamId, user_id: userId})),
+    });
+
+    if (response.status() !== 201) {
+        throw new Error(`Unable to add ${userIds.length} users to team ${teamId}: ${response.status()} ${await response.text()}`);
+    }
+}
+
 export async function createTeamScheme(page: Page, namePrefix: string): Promise<Scheme> {
     const response = await page.request.post('/api/v4/schemes', {
         ...requestedWith,

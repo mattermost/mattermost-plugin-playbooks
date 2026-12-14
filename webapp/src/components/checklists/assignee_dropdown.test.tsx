@@ -21,6 +21,7 @@ jest.mock('react-intl', () => {
 });
 
 jest.mock('src/hooks', () => ({
+    useSearchProfilesForRun: () => async () => [],
     useProfilesInTeam: () => [
         {id: 'user-1', username: 'alice', first_name: 'Alice', last_name: 'Smith'},
         {id: 'user-2', username: 'bob', first_name: 'Bob', last_name: 'Jones'},
