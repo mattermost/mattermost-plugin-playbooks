@@ -3769,6 +3769,94 @@ func TestGuestCannotAccessPrivateChannelTasks(t *testing.T) {
 	})
 }
 
+// TestChannelScopedRunListVisibility checks that channel checklists and DM/GM runs are
+// listed only for members of their channel, including for guests. MM-72886
+func TestChannelScopedRunListVisibility(t *testing.T) {
+	e := Setup(t)
+	e.CreateBasic()
+	e.CreateGuest()
+
+	listContains := func(t *testing.T, c *client.Client, runID string) bool {
+		t.Helper()
+		list, err := c.PlaybookRuns.List(context.Background(), 0, 100, client.PlaybookRunListOptions{})
+		require.NoError(t, err)
+		for _, run := range list.Items {
+			if run.ID == runID {
+				return true
+			}
+		}
+		return false
+	}
+
+	t.Run("guest participant does not list a channel checklist after removal from its channel", func(t *testing.T) {
+		privateChannel, _, err := e.ServerAdminClient.CreateChannel(context.Background(), &model.Channel{
+			DisplayName: "guest checklist",
+			Name:        "guest-checklist-" + model.NewId()[:8],
+			Type:        model.ChannelTypePrivate,
+			TeamId:      e.BasicTeam.Id,
+		})
+		require.NoError(t, err)
+		for _, userID := range []string{e.RegularUser.Id, e.GuestUser.Id} {
+			_, _, err = e.ServerAdminClient.AddChannelMember(context.Background(), privateChannel.Id, userID)
+			require.NoError(t, err)
+		}
+
+		checklist, err := e.PlaybooksClient.PlaybookRuns.Create(context.Background(), client.PlaybookRunCreateOptions{
+			Name:        "Guest channel checklist",
+			OwnerUserID: e.RegularUser.Id,
+			TeamID:      e.BasicTeam.Id,
+			ChannelID:   privateChannel.Id,
+		})
+		require.NoError(t, err)
+		require.Equal(t, app.RunTypeChannelChecklist, checklist.Type)
+
+		response, err := addParticipants(e.PlaybooksClient, checklist.ID, []string{e.GuestUser.Id})
+		require.NoError(t, err)
+		require.Empty(t, response.Errors)
+		require.True(t, listContains(t, e.PlaybooksClientGuest, checklist.ID))
+
+		_, err = e.ServerAdminClient.RemoveUserFromChannel(context.Background(), privateChannel.Id, e.GuestUser.Id)
+		require.NoError(t, err)
+
+		assert.False(t, listContains(t, e.PlaybooksClientGuest, checklist.ID))
+		_, err = e.PlaybooksClientGuest.PlaybookRuns.Get(context.Background(), checklist.ID)
+		requireErrorWithStatusCode(t, err, http.StatusForbidden)
+	})
+
+	t.Run("DM checklist is listed only for DM members", func(t *testing.T) {
+		dmChannel, _, err := e.ServerAdminClient.CreateDirectChannel(context.Background(), e.RegularUser.Id, e.RegularUser2.Id)
+		require.NoError(t, err)
+
+		run, err := e.PlaybooksClient.PlaybookRuns.Create(context.Background(), client.PlaybookRunCreateOptions{
+			Name:        "DM checklist visibility",
+			OwnerUserID: e.RegularUser.Id,
+			ChannelID:   dmChannel.Id,
+		})
+		require.NoError(t, err)
+		require.Empty(t, run.TeamID)
+
+		assert.True(t, listContains(t, e.PlaybooksClient, run.ID))
+		assert.True(t, listContains(t, e.PlaybooksClient2, run.ID))
+		assert.False(t, listContains(t, e.PlaybooksClientNotInTeam, run.ID))
+	})
+
+	t.Run("GM checklist is listed only for GM members", func(t *testing.T) {
+		gmChannel, _, err := e.ServerAdminClient.CreateGroupChannel(context.Background(), []string{e.RegularUser.Id, e.RegularUser2.Id, e.AdminUser.Id})
+		require.NoError(t, err)
+
+		run, err := e.PlaybooksClient.PlaybookRuns.Create(context.Background(), client.PlaybookRunCreateOptions{
+			Name:        "GM checklist visibility",
+			OwnerUserID: e.RegularUser.Id,
+			ChannelID:   gmChannel.Id,
+		})
+		require.NoError(t, err)
+		require.Empty(t, run.TeamID)
+
+		assert.True(t, listContains(t, e.PlaybooksClient2, run.ID))
+		assert.False(t, listContains(t, e.PlaybooksClientNotInTeam, run.ID))
+	})
+}
+
 // TestMemberCannotCreateRunWithoutPlaybookIDToBypassPermissions tests that members
 // cannot bypass run creation permissions by omitting the playbook_id.
 // MM-66249
