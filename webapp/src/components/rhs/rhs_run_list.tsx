@@ -5,11 +5,12 @@ import React, {useMemo, useRef, useState} from 'react';
 import {FormattedMessage, useIntl} from 'react-intl';
 
 import styled from 'styled-components';
-import {getCurrentTeamId} from 'mattermost-redux/selectors/entities/teams';
+import {getCurrentTeam, getCurrentTeamId} from 'mattermost-redux/selectors/entities/teams';
 import {
     BookOutlineIcon,
     CheckAllIcon,
     CheckIcon,
+    CreationOutlineIcon,
     LinkVariantIcon,
     PlayOutlineIcon,
     PlusIcon,
@@ -44,6 +45,7 @@ import {ToastStyle} from 'src/components/backstage/toast';
 
 import {PlaybookRunType, RunStatus} from 'src/graphql/generated/graphql';
 import {useTextOverflow} from 'src/hooks';
+import {useAskAgent} from 'src/hooks/ask_agent';
 import {RunPermissionFields, useCanModifyRun} from 'src/hooks/run_permissions';
 
 import {UserList} from './rhs_participants';
@@ -99,6 +101,8 @@ const RHSRunList = (props: Props) => {
     const currentTeamId = useAppSelector(getCurrentTeamId);
     const currentChannelId = useAppSelector(getCurrentChannelId);
     const currentUserId = useAppSelector(getCurrentUserId);
+    const currentTeam = useAppSelector(getCurrentTeam);
+    const {agent, askAgent} = useAskAgent();
     const [loadingMore, setLoadingMore] = useState(false);
     const debouncedSetLoadingMore = useMemo(() => debounce(setLoadingMore, 100), [setLoadingMore]);
     const getMore = async () => {
@@ -147,6 +151,17 @@ const RHSRunList = (props: Props) => {
             // eslint-disable-next-line no-console
             console.error('Failed to create blank checklist:', error);
         }
+    };
+
+    const handleAskAgentToStartRun = () => {
+        if (!currentTeam) {
+            return;
+        }
+        const request = formatMessage(
+            {defaultMessage: 'Start a playbook run in the {team} team (team ID {teamId}) for what I describe below. Pick the playbook that fits best and confirm it with me before starting the run.'},
+            {team: currentTeam.display_name, teamId: currentTeam.id},
+        );
+        askAgent(`${request}\n\n`, currentTeam.name);
     };
 
     const handleGoToPlaybooks = () => {
@@ -222,6 +237,17 @@ const RHSRunList = (props: Props) => {
                                     </MenuItemIcon>
                                     <FormattedMessage defaultMessage='Run a playbook'/>
                                 </CreateChecklistMenuItem>
+                                {agent && currentTeam && (
+                                    <CreateChecklistMenuItem
+                                        onClick={handleAskAgentToStartRun}
+                                        data-testid='ask-ai-start-run'
+                                    >
+                                        <MenuItemIcon>
+                                            <CreationOutlineIcon size={18}/>
+                                        </MenuItemIcon>
+                                        <FormattedMessage defaultMessage='Ask AI to start a run'/>
+                                    </CreateChecklistMenuItem>
+                                )}
                                 <Separator/>
                                 <CreateChecklistMenuItem
                                     onClick={handleGoToPlaybooks}

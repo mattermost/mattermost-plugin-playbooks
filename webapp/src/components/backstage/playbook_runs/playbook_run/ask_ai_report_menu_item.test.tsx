@@ -17,7 +17,9 @@ import {navigateToUrl} from 'src/browser_routing';
 import {copyToClipboard} from 'src/utils';
 import {PlaybookRun} from 'src/types/playbook_run';
 
-import AskAIReportMenuItem, {resetAIAgentsForTesting} from './ask_ai_report_menu_item';
+import {resetAIAgentsForTesting} from 'src/hooks/ask_agent';
+
+import AskAIReportMenuItem from './ask_ai_report_menu_item';
 
 jest.mock('src/client', () => ({
     fetchAIAgents: jest.fn(),

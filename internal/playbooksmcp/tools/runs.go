@@ -34,6 +34,13 @@ type CreateChecklistArgs struct {
 	Sections  []CreateChecklistSection `json:"sections,omitempty" jsonschema:"Optional initial sections to add after creating the checklist"`
 }
 
+type RunPlaybookArgs struct {
+	PlaybookID string `json:"playbook_id" jsonschema:"ID of the playbook to run. Call list_playbooks first to find it."`
+	Name       string `json:"name,omitempty" jsonschema:"Name of the run, usually a short title of what the user described"`
+	Summary    string `json:"summary,omitempty" jsonschema:"Optional summary of the run, from the user's description"`
+	ChannelID  string `json:"channel_id,omitempty" jsonschema:"Optional existing channel to run in. If omitted, the playbook's channel settings apply, usually creating a new channel."`
+}
+
 type CreateChecklistSection struct {
 	Title string                `json:"title" jsonschema:"Section title"`
 	Items []CreateChecklistItem `json:"items,omitempty" jsonschema:"Optional initial items in this section"`
@@ -132,6 +139,10 @@ func (p *PlaybooksToolProvider) addMCPHelperRunTools(server *mcphelper.Server) {
 	addMCPHelperTool(server, p.clientFactory, "create_checklist",
 		"Create a channel checklist (a playbook run without an associated playbook) in an existing Mattermost channel. The authenticated user is used as owner. Optionally include initial sections and items. Example: {\"name\": \"Release checklist\", \"channel_id\": \"abc123...\", \"sections\": [{\"title\": \"Pre-release\", \"items\": [{\"title\": \"Confirm changelog\"}]}]}",
 		toolCreateChecklist)
+
+	addMCPHelperTool(server, p.clientFactory, "run_playbook",
+		"Start a playbook run from a playbook, with the authenticated user as owner. Use this when the user describes a situation that a playbook covers, such as an incident or a release. Call list_playbooks first to pick the playbook that best matches the request, and confirm the choice with the user if more than one could fit. If none fits, offer create_checklist instead. Returns the created run and its URL. Example: {\"playbook_id\": \"abc123...\", \"name\": \"Checkout errors after deploy\", \"summary\": \"Customers see 500s at checkout since the 14:00 deploy.\"}",
+		toolRunPlaybook)
 
 	addMCPHelperTool(server, p.clientFactory, "get_run",
 		"Get full details of a specific playbook run, including checklists with item states, participants, and status. Use this to understand the current state of a run before taking action. Example: {\"run_id\": \"abc123...\"}",
@@ -264,6 +275,47 @@ func toolCreateChecklist(ctx context.Context, client APIClient, args CreateCheck
 	}
 
 	return formatRunDetail(run), nil
+}
+
+func toolRunPlaybook(ctx context.Context, client APIClient, args RunPlaybookArgs) (string, error) {
+	if err := validateID(args.PlaybookID, "playbook_id"); err != nil {
+		return "", err
+	}
+	if args.ChannelID != "" {
+		if err := validateID(args.ChannelID, "channel_id"); err != nil {
+			return "", err
+		}
+	}
+
+	var playbook playbookSummary
+	if err := client.Get(ctx, fmt.Sprintf("playbooks/%s", args.PlaybookID), nil, &playbook); err != nil {
+		return "", fmt.Errorf("failed to get playbook: %w", err)
+	}
+
+	ownerUserID, err := client.GetCurrentUserID(ctx)
+	if err != nil {
+		return "", fmt.Errorf("failed to get current user ID: %w", err)
+	}
+
+	body := map[string]any{
+		"name":          strings.TrimSpace(args.Name),
+		"owner_user_id": ownerUserID,
+		"team_id":       playbook.TeamID,
+		"playbook_id":   args.PlaybookID,
+	}
+	if args.ChannelID != "" {
+		body["channel_id"] = args.ChannelID
+	}
+	if summary := strings.TrimSpace(args.Summary); summary != "" {
+		body["summary"] = summary
+	}
+
+	var run playbookRunDetail
+	if err := client.Post(ctx, "runs", body, &run); err != nil {
+		return "", fmt.Errorf("failed to start run: %w", err)
+	}
+
+	return fmt.Sprintf("Run started: %s/playbooks/runs/%s\n\n%s", client.GetSiteURL(), run.ID, formatRunDetail(run)), nil
 }
 
 func toolGetRun(ctx context.Context, client APIClient, args GetRunArgs) (string, error) {

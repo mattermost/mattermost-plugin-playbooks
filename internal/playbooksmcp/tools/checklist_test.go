@@ -98,6 +98,10 @@ func (f *fakeAPIClient) Get(_ context.Context, endpoint string, params url.Value
 		f.listCalls = append(f.listCalls, cloneValues(params))
 	case *listPlaybooksResponse:
 		*v = f.listPlaybooks
+	case *playbookSummary:
+		if len(f.listPlaybooks.Items) > 0 {
+			*v = f.listPlaybooks.Items[0]
+		}
 	case *[]reportTemplate:
 		*v = f.templates
 	case *[]map[string]any:
