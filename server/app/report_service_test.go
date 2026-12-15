@@ -4,12 +4,23 @@
 package app
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/color"
+	"image/gif"
+	"image/jpeg"
+	"image/png"
+	"io"
+	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -202,7 +213,7 @@ func TestReportServiceChannelLink(t *testing.T) {
 		api.On("GetChannel", "c1").Return(&model.Channel{Id: "c1", TeamId: "t1", Name: "db-outage", DisplayName: "DB outage", Type: model.ChannelTypePrivate}, nil)
 		api.On("GetTeam", "t1").Return(&model.Team{Id: "t1", Name: "ops"}, nil)
 
-		rc, err := newTestReportService(api).AssembleRunReportContext(context.Background(), run, "u1", report.SectionFlags{})
+		rc, err := newTestReportService(api).AssembleRunReportContext(context.Background(), run, "u1", report.SectionFlags{}, true)
 		require.NoError(t, err)
 		require.Equal(t, "DB outage", rc.Run.ChannelName)
 		require.Equal(t, "https://chat.example.com/ops/channels/db-outage", rc.Run.ChannelURL)
@@ -214,7 +225,7 @@ func TestReportServiceChannelLink(t *testing.T) {
 		api.On("GetConfig").Return(&model.Config{ServiceSettings: model.ServiceSettings{SiteURL: &siteURL}})
 		api.On("HasPermissionToChannel", "u2", "c1", model.PermissionReadChannel).Return(false)
 
-		rc, err := newTestReportService(api).AssembleRunReportContext(context.Background(), run, "u2", report.SectionFlags{})
+		rc, err := newTestReportService(api).AssembleRunReportContext(context.Background(), run, "u2", report.SectionFlags{}, true)
 		require.NoError(t, err)
 		require.Empty(t, rc.Run.ChannelName)
 		require.Empty(t, rc.Run.ChannelURL)
@@ -289,7 +300,7 @@ func TestReportServiceCountsTasksWithoutTheTaskOutline(t *testing.T) {
 		{Title: "b"},
 	}}}}
 
-	rc, err := newTestReportService(api).AssembleRunReportContext(context.Background(), run, "u1", report.SectionFlags{ExecutiveSummary: true})
+	rc, err := newTestReportService(api).AssembleRunReportContext(context.Background(), run, "u1", report.SectionFlags{ExecutiveSummary: true}, true)
 	require.NoError(t, err)
 	require.False(t, rc.Sections.Checklists)
 	require.Len(t, rc.Checklists, 1, "the summary counts the tasks")
@@ -301,11 +312,11 @@ func TestReportServiceLeavesOutDisabledRetrospective(t *testing.T) {
 	svc := newTestReportService(api)
 	sections := report.SectionFlags{ExecutiveSummary: true, Retrospective: true}
 
-	rc, err := svc.AssembleRunReportContext(context.Background(), &PlaybookRun{RetrospectiveEnabled: false}, "u1", sections)
+	rc, err := svc.AssembleRunReportContext(context.Background(), &PlaybookRun{RetrospectiveEnabled: false}, "u1", sections, true)
 	require.NoError(t, err)
 	require.False(t, rc.Sections.Retrospective)
 
-	rc, err = svc.AssembleRunReportContext(context.Background(), &PlaybookRun{RetrospectiveEnabled: true}, "u1", sections)
+	rc, err = svc.AssembleRunReportContext(context.Background(), &PlaybookRun{RetrospectiveEnabled: true}, "u1", sections, true)
 	require.NoError(t, err)
 	require.True(t, rc.Sections.Retrospective)
 }
@@ -515,4 +526,301 @@ func TestReportServiceFetchTranscript(t *testing.T) {
 		require.ErrorIs(t, err, context.Canceled)
 		require.Equal(t, report.Truncation{Hit: true, Reason: "timeout"}, truncation)
 	})
+}
+
+func encodeImage(t *testing.T, encode func(io.Writer, image.Image) error) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, 4, 4))
+	img.Set(1, 1, color.RGBA{R: 28, G: 88, B: 217, A: 255})
+	var buf bytes.Buffer
+	require.NoError(t, encode(&buf, img))
+	return buf.Bytes()
+}
+
+func TestReportServiceAttachAvatars(t *testing.T) {
+	pngData := encodeImage(t, png.Encode)
+	jpegData := encodeImage(t, func(w io.Writer, img image.Image) error { return jpeg.Encode(w, img, nil) })
+	gifData := encodeImage(t, func(w io.Writer, img image.Image) error { return gif.Encode(w, img, nil) })
+
+	t.Run("embeds PNG and JPEG pictures and nothing else", func(t *testing.T) {
+		api := &plugintest.API{}
+		defer api.AssertExpectations(t)
+		api.On("GetProfileImage", "png").Return(pngData, nil)
+		api.On("GetProfileImage", "jpeg").Return(jpegData, nil)
+		api.On("GetProfileImage", "gif").Return(gifData, nil)
+		api.On("GetProfileImage", "svg").Return([]byte(`<svg xmlns="http://www.w3.org/2000/svg" onload="steal()"/>`), nil)
+		api.On("GetProfileImage", "huge").Return(append(slices.Clone(pngData), make([]byte, maxAvatarBytes)...), nil)
+		api.On("GetProfileImage", "deleted").Return(nil, model.NewAppError("GetUser", "app.user.missing_account.const", nil, "", http.StatusNotFound))
+
+		users := map[string]report.RenderUser{}
+		ids := []string{"png", "jpeg", "gif", "svg", "huge", "deleted", "unresolved"}
+		for _, id := range ids {
+			users[id] = report.RenderUser{UserID: id, Username: id}
+		}
+		users["unresolved"] = report.RenderUser{}
+
+		newTestReportService(api).attachAvatars(context.Background(), users, ids)
+
+		require.Equal(t, "data:image/png;base64,"+base64.StdEncoding.EncodeToString(pngData), users["png"].Avatar)
+		require.Equal(t, "data:image/jpeg;base64,"+base64.StdEncoding.EncodeToString(jpegData), users["jpeg"].Avatar)
+		for _, id := range []string{"gif", "svg", "huge", "deleted", "unresolved"} {
+			require.Empty(t, users[id].Avatar, id)
+		}
+		api.AssertNotCalled(t, "GetProfileImage", "unresolved")
+	})
+
+	t.Run("fetches the first users the report names, up to the cap", func(t *testing.T) {
+		api := &plugintest.API{}
+		api.On("GetProfileImage", mock.Anything).Return(pngData, nil)
+
+		users := map[string]report.RenderUser{}
+		var ids []string
+		for i := range maxReportAvatars + 5 {
+			id := fmt.Sprintf("u%03d", i)
+			users[id] = report.RenderUser{UserID: id, Username: id}
+			// Repeats count once.
+			ids = append(ids, id, id)
+		}
+
+		newTestReportService(api).attachAvatars(context.Background(), users, ids)
+
+		api.AssertNumberOfCalls(t, "GetProfileImage", maxReportAvatars)
+		require.NotEmpty(t, users[fmt.Sprintf("u%03d", maxReportAvatars-1)].Avatar)
+		for i := maxReportAvatars; i < maxReportAvatars+5; i++ {
+			require.Empty(t, users[fmt.Sprintf("u%03d", i)].Avatar)
+		}
+	})
+
+	t.Run("fetches nothing once the export has timed out", func(t *testing.T) {
+		api := &plugintest.API{}
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		users := map[string]report.RenderUser{"u1": {UserID: "u1", Username: "alice"}}
+
+		newTestReportService(api).attachAvatars(ctx, users, []string{"u1"})
+
+		api.AssertNotCalled(t, "GetProfileImage", mock.Anything)
+		require.Empty(t, users["u1"].Avatar)
+	})
+}
+
+func TestReportServiceResolvesParticipantLists(t *testing.T) {
+	pngData := encodeImage(t, png.Encode)
+	api := &plugintest.API{}
+	defer api.AssertExpectations(t)
+	api.On("GetConfig").Return(&model.Config{})
+	api.On("GetUsersByIds", []string{"alice-id", "bob-id"}).Return([]*model.User{
+		{Id: "alice-id", Username: "alice", FirstName: "Alice", LastName: "Admin"},
+		{Id: "bob-id", Username: "bob"},
+	}, nil)
+	// bob is already known by ID; "renamed" no longer exists.
+	api.On("GetUsersByUsernames", []string{"frank", "renamed"}).Return([]*model.User{
+		{Id: "frank-id", Username: "frank", FirstName: "Frank", LastName: "Fox"},
+	}, nil)
+	api.On("GetProfileImage", mock.Anything).Return(pngData, nil)
+
+	run := &PlaybookRun{
+		OwnerUserID: "alice-id",
+		TimelineEvents: []TimelineEvent{
+			{EventType: ParticipantsChanged, CreatorUserID: "alice-id", SubjectUserID: "alice-id", Details: `{"action":"joined","requester":"alice","users":["bob","frank","renamed"]}`},
+			// One user changed: the subject is that user, so no lookup is needed.
+			{EventType: ParticipantsChanged, CreatorUserID: "alice-id", SubjectUserID: "bob-id", Details: `{"action":"joined","requester":"alice","users":["bob"]}`},
+		},
+	}
+
+	rc, err := newTestReportService(api).AssembleRunReportContext(context.Background(), run, "alice-id", report.SectionFlags{Timeline: true}, true)
+	require.NoError(t, err)
+
+	require.Equal(t, "Frank Fox", rc.Users["frank-id"].DisplayName)
+	for _, id := range []string{"alice-id", "bob-id", "frank-id"} {
+		require.NotEmpty(t, rc.Users[id].Avatar, id)
+	}
+	api.AssertNumberOfCalls(t, "GetUsersByUsernames", 1)
+}
+
+func TestReportServiceSkipsUsernameLookupWithoutTimeline(t *testing.T) {
+	api := &plugintest.API{}
+	api.On("GetConfig").Return(&model.Config{})
+	run := &PlaybookRun{TimelineEvents: []TimelineEvent{
+		{EventType: ParticipantsChanged, Details: `{"action":"joined","users":["bob","frank"]}`},
+	}}
+
+	_, err := newTestReportService(api).AssembleRunReportContext(context.Background(), run, "u1", report.SectionFlags{ExecutiveSummary: true}, true)
+	require.NoError(t, err)
+	api.AssertNotCalled(t, "GetUsersByUsernames", mock.Anything)
+}
+
+func TestReportServiceShownUserIDs(t *testing.T) {
+	run := &PlaybookRun{OwnerUserID: "owner", ParticipantIDs: []string{"participant"}}
+	rc := report.RenderContext{
+		Sections:      report.SectionFlags{ExecutiveSummary: true, StatusUpdates: true, Transcript: true},
+		Attributes:    []report.RenderAttribute{{Name: "Responders", UserIDs: []string{"responder"}}},
+		StatusUpdates: []report.RenderStatusUpdate{{AuthorID: "author"}},
+		Checklists:    []report.RenderChecklist{{Items: []report.RenderChecklistItem{{AssigneeID: "assignee", StateUserID: "checker"}}}},
+		Retrospective: report.RenderRetrospective{CanceledByID: "canceler"},
+		// Fetched newest first.
+		Transcript: []report.RenderPost{{AuthorID: "later-poster"}, {AuthorID: "poster"}},
+	}
+
+	require.Equal(t, []string{"owner", "participant", "responder", "author", "poster", "later-poster"}, shownUserIDs(run, rc, nil),
+		"users only named in left-out sections get no picture")
+
+	rc.Sections.Checklists, rc.Sections.Retrospective = true, true
+	rc.TimelineEvents = []report.RenderTimelineEvent{
+		{EventType: "owner_changed", SubjectID: "old-owner", CreatorID: "unnamed"},
+		{EventType: "run_finished", SubjectID: "subject", CreatorID: "creator"},
+	}
+	require.Equal(t, []string{"owner", "participant", "responder", "author", "subject", "listed", "canceler", "assignee", "checker", "poster", "later-poster"},
+		shownUserIDs(run, rc, []string{"listed"}),
+		"events worded without a user name none")
+}
+
+func TestReportServiceUnnamedTimelineUsersDoNotUseUpPictures(t *testing.T) {
+	pngData := encodeImage(t, png.Encode)
+	api := &plugintest.API{}
+	api.On("GetConfig").Return(&model.Config{})
+	api.On("GetUsersByIds", mock.Anything).Return(func(ids []string) []*model.User {
+		users := make([]*model.User, 0, len(ids))
+		for _, id := range ids {
+			users = append(users, &model.User{Id: id, Username: id})
+		}
+		return users
+	}, nil)
+	api.On("GetProfileImage", mock.Anything).Return(pngData, nil)
+
+	run := &PlaybookRun{
+		OwnerUserID: "owner-id",
+		Checklists:  []Checklist{{Items: []ChecklistItem{{Title: "a", AssigneeID: "assignee-id"}}}},
+	}
+	for i := range maxReportAvatars {
+		run.TimelineEvents = append(run.TimelineEvents, TimelineEvent{
+			EventType: OwnerChanged, SubjectUserID: fmt.Sprintf("old-%03d", i), CreatorUserID: fmt.Sprintf("by-%03d", i),
+		})
+	}
+
+	rc, err := newTestReportService(api).AssembleRunReportContext(context.Background(), run, "owner-id", report.SectionFlags{Timeline: true, Checklists: true}, true)
+	require.NoError(t, err)
+
+	require.NotEmpty(t, rc.Users["assignee-id"].Avatar)
+	require.Empty(t, rc.Users["old-000"].Avatar)
+	require.Empty(t, rc.Users["by-000"].Avatar)
+}
+
+func TestReportServiceResolveUsernames(t *testing.T) {
+	t.Run("returns the IDs of users it already holds and looks up only the others", func(t *testing.T) {
+		api := &plugintest.API{}
+		defer api.AssertExpectations(t)
+		api.On("GetUsersByUsernames", []string{"frank", "gone"}).Return([]*model.User{{Id: "frank-id", Username: "frank"}}, nil)
+		users := map[string]report.RenderUser{"bob-id": {UserID: "bob-id", Username: "bob"}}
+
+		ids := newTestReportService(api).resolveUsernames(users, []string{"bob", "frank", "bob", "gone", ""})
+
+		require.Equal(t, []string{"bob-id", "frank-id", "bob-id"}, ids)
+		require.Equal(t, "frank", users["frank-id"].Username)
+	})
+
+	t.Run("still returns held users when the lookup fails", func(t *testing.T) {
+		api := &plugintest.API{}
+		api.On("GetUsersByUsernames", []string{"frank"}).Return(nil, model.NewAppError("GetUsersByUsernames", "x", nil, "", http.StatusInternalServerError))
+		users := map[string]report.RenderUser{"bob-id": {UserID: "bob-id", Username: "bob"}}
+
+		ids := newTestReportService(api).resolveUsernames(users, []string{"bob", "frank"})
+
+		require.Equal(t, []string{"bob-id"}, ids)
+	})
+}
+
+func TestReportServiceParticipantListPicturesForUsersKnownOnlyElsewhere(t *testing.T) {
+	api := &plugintest.API{}
+	api.On("GetConfig").Return(&model.Config{})
+	api.On("GetUsersByIds", []string{"alice-id", "bob-id"}).Return([]*model.User{
+		{Id: "alice-id", Username: "alice"},
+		{Id: "bob-id", Username: "bob"},
+	}, nil)
+	api.On("GetProfileImage", mock.Anything).Return(encodeImage(t, png.Encode), nil)
+
+	// bob is known only as the assignee of a left-out checklist, and no
+	// event names him by ID.
+	run := &PlaybookRun{
+		OwnerUserID: "alice-id",
+		Checklists:  []Checklist{{Items: []ChecklistItem{{Title: "a", AssigneeID: "bob-id"}}}},
+		TimelineEvents: []TimelineEvent{
+			{EventType: ParticipantsChanged, CreatorUserID: "alice-id", Details: `{"action":"joined","requester":"alice","users":["bob","carol"]}`},
+		},
+	}
+	api.On("GetUsersByUsernames", []string{"carol"}).Return([]*model.User{{Id: "carol-id", Username: "carol"}}, nil)
+
+	rc, err := newTestReportService(api).AssembleRunReportContext(context.Background(), run, "alice-id", report.SectionFlags{Timeline: true}, true)
+	require.NoError(t, err)
+
+	require.NotEmpty(t, rc.Users["bob-id"].Avatar)
+}
+
+func TestReportServiceFetchesNoPictureForLeftOutSections(t *testing.T) {
+	api := &plugintest.API{}
+	defer api.AssertExpectations(t)
+	api.On("GetConfig").Return(&model.Config{})
+	api.On("GetUsersByIds", []string{"owner-id", "assignee-id"}).Return([]*model.User{
+		{Id: "owner-id", Username: "owner"},
+		{Id: "assignee-id", Username: "assignee"},
+	}, nil)
+	api.On("GetProfileImage", "owner-id").Return(encodeImage(t, png.Encode), nil)
+	run := &PlaybookRun{
+		OwnerUserID: "owner-id",
+		Checklists:  []Checklist{{Items: []ChecklistItem{{Title: "a", AssigneeID: "assignee-id"}}}},
+	}
+
+	rc, err := newTestReportService(api).AssembleRunReportContext(context.Background(), run, "owner-id", report.SectionFlags{ExecutiveSummary: true}, true)
+	require.NoError(t, err)
+
+	require.NotEmpty(t, rc.Users["owner-id"].Avatar)
+	require.Empty(t, rc.Users["assignee-id"].Avatar, "the assignee is only named in the left-out task outline")
+	api.AssertNotCalled(t, "GetProfileImage", "assignee-id")
+}
+
+func TestReportServiceFetchesPicturesOnlyWhenAsked(t *testing.T) {
+	api := &plugintest.API{}
+	api.On("GetConfig").Return(&model.Config{})
+	api.On("GetUsersByIds", []string{"owner-id"}).Return([]*model.User{{Id: "owner-id", Username: "owner"}}, nil)
+
+	rc, err := newTestReportService(api).AssembleRunReportContext(context.Background(), &PlaybookRun{OwnerUserID: "owner-id"}, "owner-id", report.SectionFlags{ExecutiveSummary: true}, false)
+	require.NoError(t, err)
+
+	require.Equal(t, "owner", rc.Users["owner-id"].Username)
+	require.Empty(t, rc.Users["owner-id"].Avatar)
+	api.AssertNotCalled(t, "GetProfileImage", mock.Anything)
+}
+
+func TestReportServiceStopsWaitingForPicturesAtTheDeadline(t *testing.T) {
+	pngData := encodeImage(t, png.Encode)
+	stalled := make(chan struct{})
+	defer close(stalled)
+	api := &plugintest.API{}
+	api.On("GetProfileImage", "fast").Return(pngData, nil)
+	api.On("GetProfileImage", mock.Anything).Run(func(mock.Arguments) { <-stalled }).Return(pngData, nil)
+
+	users := map[string]report.RenderUser{"fast": {UserID: "fast", Username: "fast"}}
+	ids := []string{"fast"}
+	for i := range 2 * avatarFetchConcurrency {
+		id := fmt.Sprintf("slow-%d", i)
+		users[id] = report.RenderUser{UserID: id, Username: id}
+		ids = append(ids, id)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+
+	done := make(chan struct{})
+	go func() {
+		newTestReportService(api).attachAvatars(ctx, users, ids)
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		require.FailNow(t, "attachAvatars kept waiting for stalled fetches after the deadline")
+	}
+
+	require.NotEmpty(t, users["fast"].Avatar, "pictures fetched before the deadline are kept")
+	require.Empty(t, users["slow-0"].Avatar)
+	api.AssertNotCalled(t, "GetProfileImage", fmt.Sprintf("slow-%d", 2*avatarFetchConcurrency-1))
 }

@@ -6,6 +6,7 @@ package html_writer //nolint:staticcheck
 import (
 	"bytes"
 	_ "embed"
+	"encoding/base64"
 	"fmt"
 	"html/template"
 	"strings"
@@ -19,11 +20,60 @@ var runReportTmpl string
 //go:embed templates/_styles.html.tmpl
 var stylesTmpl string
 
-// runTemplate is the run report template with the shared _styles partial.
-var runTemplate = template.Must(template.Must(template.New("run_report").Funcs(template.FuncMap{
+//go:embed templates/_text.html.tmpl
+var textTmpl string
+
+// runTemplate is the run report template with the shared _styles and _text
+// partials.
+var runTemplate = template.Must(template.Must(template.Must(template.New("run_report").Funcs(template.FuncMap{
 	"markdown":       markdownToHTML,
 	"markdownInline": markdownInlineToHTML,
-}).Parse(stylesTmpl)).Parse(runReportTmpl))
+	"avatarURI":      avatarURI,
+	"splitName":      splitName,
+	"cssString":      cssString,
+}).Parse(stylesTmpl)).Parse(textTmpl)).Parse(runReportTmpl))
+
+// cssString quotes s as a CSS string literal, hex-escaping anything that could
+// end the string or the <style> element. html/template would filter the value
+// of "{{.}}" as a possible URL, so "Acme: outage" would become "#ZgotmplZ".
+func cssString(s string) template.CSS {
+	var b strings.Builder
+	b.WriteByte('"')
+	for _, r := range s {
+		switch {
+		case r < 0x20, r == 0x7f, r == '"', r == '\\', r == '<', r == '>', r == '&':
+			fmt.Fprintf(&b, `\%x `, r)
+		default:
+			b.WriteRune(r)
+		}
+	}
+	b.WriteByte('"')
+	return template.CSS(b.String()) //nolint:gosec
+}
+
+// splitName splits a name before its first space, so the first word can be
+// kept on one line with the picture.
+func splitName(name string) [2]string {
+	if i := strings.IndexByte(name, ' '); i >= 0 {
+		return [2]string{name[:i], name[i:]}
+	}
+	return [2]string{name, ""}
+}
+
+var avatarURIPrefixes = []string{"data:image/png;base64,", "data:image/jpeg;base64,"}
+
+// avatarURI returns a profile picture's URI when it is a base64 PNG or JPEG
+// data URI, and nothing otherwise.
+func avatarURI(uri string) template.URL {
+	for _, prefix := range avatarURIPrefixes {
+		if data, ok := strings.CutPrefix(uri, prefix); ok && data != "" {
+			if _, err := base64.StdEncoding.DecodeString(data); err == nil {
+				return template.URL(uri) //nolint:gosec
+			}
+		}
+	}
+	return ""
+}
 
 // RenderRunHTML renders r to a complete self-contained HTML document.
 //

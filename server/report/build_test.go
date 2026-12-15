@@ -20,6 +20,9 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
+// allSections selects every section, the transcript included.
+var allSections = SectionFlags{ExecutiveSummary: true, Timeline: true, StatusUpdates: true, Checklists: true, Retrospective: true, Transcript: true}
+
 func testOptions() Options {
 	return Options{T: i18n.GetUserTranslations("en"), Location: time.UTC}
 }
@@ -44,7 +47,7 @@ func TestBuildRun(t *testing.T) {
 		opts := testOptions()
 		opts.Location = time.FixedZone("CET", 60*60)
 		r := BuildRun(rc, opts)
-		assert.Contains(t, r.Details, Field{Label: "Started", Value: "November 14, 2023, 11:13 PM CET"})
+		assert.Contains(t, r.Details, Field{Label: "Started", Value: plain("November 14, 2023, 11:13 PM CET")})
 		assert.Equal(t, "Generated November 14, 2023, 11:13 PM CET.", r.Footer)
 	})
 
@@ -62,6 +65,7 @@ func TestBuildRun(t *testing.T) {
 
 	t.Run("truncation counts posts with plurals", func(t *testing.T) {
 		rc := RenderContext{
+			Sections:             allSections,
 			Transcript:           []RenderPost{{PostID: "p1", AuthorID: "u1", Message: "hi"}},
 			TranscriptTruncation: Truncation{Hit: true, Reason: "bytes"},
 		}
@@ -112,7 +116,7 @@ func TestBuildRun(t *testing.T) {
 		opts.Location = time.FixedZone("CET", 60*60)
 		var got []string
 		for _, f := range BuildRun(rc, opts).Details {
-			got = append(got, f.Label+": "+f.Value)
+			got = append(got, f.Label+": "+f.Value.String())
 		}
 		assert.Equal(t, []string{
 			"Owner: Unknown user",
@@ -127,7 +131,7 @@ func TestBuildRun(t *testing.T) {
 	t.Run("retrospective notes", func(t *testing.T) {
 		users := map[string]RenderUser{"u1": {UserID: "u1", Username: "alice"}}
 		retro := func(r RenderRetrospective) RetrospectiveSection {
-			return BuildRun(RenderContext{Retrospective: r, Users: users}, testOptions()).Retrospective
+			return BuildRun(RenderContext{Sections: allSections, Retrospective: r, Users: users}, testOptions()).Retrospective
 		}
 
 		published := retro(RenderRetrospective{Published: true, Body: "done"})
@@ -135,7 +139,7 @@ func TestBuildRun(t *testing.T) {
 		assert.Equal(t, "done", published.Body)
 
 		draft := retro(RenderRetrospective{Body: "so far"})
-		assert.Equal(t, "Draft: this retrospective hasn't been published yet.", draft.Note)
+		assert.Equal(t, "Draft: this retrospective hasn't been published yet.", draft.Note.String())
 		assert.Equal(t, "so far", draft.Body)
 		assert.Empty(t, retro(RenderRetrospective{}).Note, "an empty draft is just no retrospective")
 
@@ -143,28 +147,29 @@ func TestBuildRun(t *testing.T) {
 			Canceled: true, CanceledAt: testStart, CanceledByID: "u1",
 			Body: "No retrospective for this run.", Metrics: []RenderMetric{{Title: "Cost"}},
 		})
-		assert.Equal(t, "The retrospective was canceled by alice on November 14, 2023, 10:13 PM UTC.", canceled.Note)
+		assert.Equal(t, "The retrospective was canceled by alice on November 14, 2023, 10:13 PM UTC.", canceled.Note.String())
 		assert.Empty(t, canceled.Body)
 		assert.Empty(t, canceled.Metrics)
 		assert.Equal(t, "The retrospective was canceled on November 14, 2023, 10:13 PM UTC.",
-			retro(RenderRetrospective{Canceled: true, CanceledAt: testStart}).Note)
+			retro(RenderRetrospective{Canceled: true, CanceledAt: testStart}).Note.String())
 		assert.Equal(t, "The retrospective was canceled.",
-			retro(RenderRetrospective{Canceled: true, CanceledByID: "u1"}).Note)
+			retro(RenderRetrospective{Canceled: true, CanceledByID: "u1"}).Note.String())
 	})
 
 	t.Run("unassigned is only shown alongside a due date or command", func(t *testing.T) {
-		rc := RenderContext{Checklists: []RenderChecklist{{Items: []RenderChecklistItem{
+		rc := RenderContext{Sections: allSections, Checklists: []RenderChecklist{{Items: []RenderChecklistItem{
 			{Title: "plain"},
 			{Title: "due", DueAtMs: testStart},
 		}}}}
 		items := BuildRun(rc, testOptions()).Tasks.Checklists[0].Items
 		assert.Empty(t, items[0].Assignee)
-		assert.Equal(t, "Unassigned", items[1].Assignee)
+		assert.Equal(t, "Unassigned", items[1].Assignee.String())
 		assert.Equal(t, "Due: November 14, 2023, 10:13 PM UTC", items[1].Due)
 	})
 
 	t.Run("closed and skipped tasks say who changed them and when", func(t *testing.T) {
 		rc := RenderContext{
+			Sections: allSections,
 			Checklists: []RenderChecklist{{Items: []RenderChecklistItem{
 				{Title: "checked", State: ChecklistItemStateClosed, StateMs: testStart, StateUserID: "u1"},
 				{Title: "checked, by whom unknown", State: ChecklistItemStateClosed, StateMs: testStart},
@@ -177,7 +182,7 @@ func TestBuildRun(t *testing.T) {
 		}
 		var got []string
 		for _, it := range BuildRun(rc, testOptions()).Tasks.Checklists[0].Items {
-			got = append(got, it.Completed)
+			got = append(got, it.Completed.String())
 		}
 		assert.Equal(t, []string{
 			"Checked off by alice on November 14, 2023, 10:13 PM UTC",

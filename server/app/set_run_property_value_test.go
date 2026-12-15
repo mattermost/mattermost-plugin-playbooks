@@ -111,6 +111,9 @@ func (s *stubRunStoreGetOnly) GetPlaybookRun(playbookRunID string) (*PlaybookRun
 func (s *stubRunStoreGetOnly) GetPlaybookRuns(_ RequesterInfo, _ PlaybookRunFilterOptions) (*GetPlaybookRunsResults, error) {
 	panic("not implemented")
 }
+func (s *stubRunStoreGetOnly) GetPlaybookRunsSummaries(_ RequesterInfo, _ PlaybookRunFilterOptions) ([]PlaybookRunSummary, error) {
+	panic("not implemented")
+}
 func (s *stubRunStoreGetOnly) CreatePlaybookRun(_ *PlaybookRun) (*PlaybookRun, error) {
 	panic("not implemented")
 }
@@ -121,6 +124,9 @@ func (s *stubRunStoreGetOnly) UpdatePlaybookRunWithStateChanges(_ *PlaybookRun, 
 	panic("not implemented")
 }
 func (s *stubRunStoreGetOnly) GetChecklistItemStateChanges(_ string) ([]ChecklistItemStateChange, error) {
+	panic("not implemented")
+}
+func (s *stubRunStoreGetOnly) CommitPhaseChange(_ PhaseChange) ([]TimelineEvent, error) {
 	panic("not implemented")
 }
 func (s *stubRunStoreGetOnly) GetChecklistItemStateChangesForRuns(_ []string) (map[string][]ChecklistItemStateChange, error) {
@@ -210,6 +216,18 @@ func (s *stubRunStoreGetOnly) GetStatusPostsByIDs(_ []string) (map[string][]Stat
 	panic("not implemented")
 }
 func (s *stubRunStoreGetOnly) GetTimelineEventsByIDs(_ []string) ([]TimelineEvent, error) {
+	panic("not implemented")
+}
+func (s *stubRunStoreGetOnly) GetTimelineChain(_ string) ([]TimelineEvent, error) {
+	panic("not implemented")
+}
+func (s *stubRunStoreGetOnly) GetUnchainedTimelineEventCount(_ string) (int, error) {
+	panic("not implemented")
+}
+func (s *stubRunStoreGetOnly) CreateTimelineReceipt(_ TimelineReceipt) (*TimelineReceipt, error) {
+	panic("not implemented")
+}
+func (s *stubRunStoreGetOnly) GetTimelineReceipts(_ string) ([]TimelineReceipt, error) {
 	panic("not implemented")
 }
 func (s *stubRunStoreGetOnly) GetMetricsByIDs(_ []string) (map[string][]RunMetricData, error) {

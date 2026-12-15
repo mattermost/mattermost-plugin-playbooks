@@ -12,7 +12,7 @@ import {SidebarBlock} from 'src/components/backstage/playbook_edit/styles';
 import Metrics from 'src/components/backstage/playbook_edit/metrics/metrics';
 import {BackstageSubheader, BackstageSubheaderDescription} from 'src/components/backstage/styles';
 import MarkdownEdit from 'src/components/markdown_edit';
-import {savePlaybook} from 'src/client';
+import {clientFetchPlaybook, savePlaybook} from 'src/client';
 import RetrospectiveIntervalSelector from 'src/components/backstage/playbook_editor/outline/inputs/retrospective_interval_selector';
 
 export interface EditingMetric {
@@ -116,8 +116,8 @@ const SectionRetrospective = ({playbook, refetch, canEdit = true}: Props) => {
                             return {...base, ...next};
                         };
 
-                        // Apply the update to the optimistic ref synchronously so a follow-up
-                        // delete/add sees the new metrics list, then serialize the PUTs.
+                        // Run the updater before anything is awaited: Metrics reads values the updater sets
+                        // (the new metric count) right after calling setPlaybook. Then serialize the PUTs.
                         playbookRef.current = apply(playbookRef.current);
                         queuedUpdatesRef.current.push(apply);
                         pendingSavesRef.current += 1;
@@ -126,8 +126,21 @@ const SectionRetrospective = ({playbook, refetch, canEdit = true}: Props) => {
                             try {
                                 // Built from the last saved state so a rejected earlier edit is not carried along.
                                 const payload = apply(confirmedPlaybookRef.current);
+
+                                // The editor playbook can lack REST-only settings (e.g. auto_archive_channel).
+                                // Start from the REST playbook or saving would reset them. If it cannot be
+                                // fetched, save the editor payload rather than failing the edit.
+                                const latest = await Promise.resolve(clientFetchPlaybook(playbook.id)).catch(() => undefined);
+
+                                // Metrics do not touch the phase settings. Leaving them out keeps the server's
+                                // own, so this save cannot write back stale ones over a phase save.
+                                const toSave = {...latest, ...payload};
+                                delete toSave.phases_enabled;
+                                delete toSave.use_checklists_as_phases;
+                                delete toSave.custom_phases;
+
                                 try {
-                                    await savePlaybook(payload); // TODO replace with graphql / useUpdatePlaybook
+                                    await savePlaybook(toSave);
                                 } catch (err) {
                                     queuedUpdatesRef.current.shift();
                                     playbookRef.current = queuedUpdatesRef.current.reduce((pb, fn) => fn(pb), confirmedPlaybookRef.current);

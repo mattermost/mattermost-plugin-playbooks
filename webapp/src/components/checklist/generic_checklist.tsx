@@ -266,6 +266,7 @@ const GenericChecklist = (props: Props) => {
                 newItem={false}
                 runOwnerId={props.playbookRun?.owner_user_id}
                 runCreatorId={props.playbookRun?.reporter_user_id}
+                disabledTaskStates={props.playbookRun?.disabled_task_states}
                 cancelAddingItem={() => {
                     setAddingItem(false);
                 }}

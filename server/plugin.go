@@ -309,14 +309,7 @@ func (p *Plugin) OnActivate() error {
 		_ = pluginAPIClient.Plugin.Remove("com.mattermost.plugin-incident-management")
 	}()
 
-	if p.isMCPEnabled() {
-		if err := p.ensureMCPServer(); err != nil {
-			return errors.Wrap(err, "failed to initialize MCP server")
-		}
-		p.registerMCPServerBestEffort()
-	}
-
-	return nil
+	return p.startMCPServer()
 }
 
 // OnConfigurationChange handles any change in the configuration.
@@ -329,17 +322,7 @@ func (p *Plugin) OnConfigurationChange() error {
 		return err
 	}
 
-	if !p.isMCPEnabled() {
-		p.clearMCPServer()
-		return nil
-	}
-
-	if err := p.ensureMCPServer(); err != nil {
-		return errors.Wrap(err, "failed to initialize MCP server")
-	}
-	p.registerMCPServerBestEffort()
-
-	return nil
+	return p.startMCPServer()
 }
 
 // ExecuteCommand executes a command that has been previously registered via the RegisterCommand.

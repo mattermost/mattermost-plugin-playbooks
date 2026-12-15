@@ -12,6 +12,12 @@ export const MetricType = {
 } as const;
 export type MetricType = (typeof MetricType)[keyof typeof MetricType];
 
+// A phase a playbook defines by name, instead of using its task lists as phases.
+export interface CustomPhase {
+    id: string;
+    title: string;
+}
+
 export interface Playbook {
     id: string;
     title: string;
@@ -81,9 +87,13 @@ export interface PlaybookWithChecklist extends Playbook {
     channel_id: string;
     new_channel_only: boolean;
     auto_archive_channel: boolean;
+    phases_enabled?: boolean;
+    use_checklists_as_phases?: boolean;
+    custom_phases?: CustomPhase[];
 
     playbook_type?: PlaybookType;
     timing_metrics?: TimingMetric[];
+    disabled_task_states?: OptionalTaskState[] | null;
 
     run_number_prefix: string;
     next_run_number: number;
@@ -140,12 +150,24 @@ export enum ChecklistItemState {
     Blocked = 'blocked',
 }
 
+export type OptionalTaskState = ChecklistItemState.InProgress | ChecklistItemState.Blocked | ChecklistItemState.Skip;
+
+export const OPTIONAL_TASK_STATES: OptionalTaskState[] = [ChecklistItemState.InProgress, ChecklistItemState.Blocked, ChecklistItemState.Skip];
+
+export const isTaskStateDisabled = (disabled: OptionalTaskState[] | null | undefined, state: ChecklistItemState) => Boolean(disabled?.includes(state as OptionalTaskState));
+
 export const AssigneeTypeOwner = 'owner';
 export const AssigneeTypeCreator = 'creator';
 export const AssigneeTypePropertyUser = 'property_user';
 
 export const isRoleBasedAssigneeType = (type: string): boolean =>
     type === AssigneeTypeOwner || type === AssigneeTypeCreator || type === AssigneeTypePropertyUser;
+
+export interface BlockHandback {
+    assignee_id: string;
+    assignee_type: string;
+    assignee_property_field_id: string;
+}
 
 export interface ChecklistItem {
     id?: string;
@@ -155,6 +177,7 @@ export interface ChecklistItem {
     state_modified: number;
     blocked_reason?: string;
     blocked_by_user_ids?: string[];
+    block_handback?: BlockHandback;
     assignee_id: string;
     assignee_type: string;
     assignee_modified: number;

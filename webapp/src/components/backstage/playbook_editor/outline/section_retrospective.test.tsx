@@ -6,8 +6,6 @@ import renderer from 'react-test-renderer';
 import {IntlProvider} from 'react-intl';
 import {waitFor} from '@testing-library/react';
 
-import {savePlaybook} from 'src/client';
-
 import SectionRetrospective from './section_retrospective';
 
 const renderWithIntl = (element: React.ReactElement) => renderer.create(
@@ -25,15 +23,22 @@ jest.mock('src/hooks/playbooks', () => ({
     useUpdatePlaybook: () => jest.fn(),
 }));
 
+const mockSavePlaybook = jest.fn();
+const mockClientFetchPlaybook = jest.fn();
+
 jest.mock('src/client', () => ({
-    savePlaybook: jest.fn(),
+    savePlaybook: (...args: any[]) => mockSavePlaybook(...args),
+    clientFetchPlaybook: (...args: any[]) => mockClientFetchPlaybook(...args),
 }));
 
 let mockMetricsProps: any;
+let metricsProps: {setPlaybook: (update: any) => Promise<void>} | null = null;
+
 jest.mock('src/components/backstage/playbook_edit/metrics/metrics', () => ({
     __esModule: true,
     default: (props: any) => {
         mockMetricsProps = props;
+        metricsProps = props;
         return <div data-testid='retrospective-metrics'/>;
     },
 }));
@@ -113,7 +118,7 @@ describe('SectionRetrospective', () => {
     });
 
     it('does not persist a rejected metric edit with the next save', async () => {
-        const mockSave = savePlaybook as jest.Mock;
+        const mockSave = mockSavePlaybook;
         mockSave.mockReset();
         const playbook = makePlaybook({
             metrics: [
@@ -143,7 +148,7 @@ describe('SectionRetrospective', () => {
     });
 
     it('does not persist a rejected metric edit with a save queued behind it', async () => {
-        const mockSave = savePlaybook as jest.Mock;
+        const mockSave = mockSavePlaybook;
         mockSave.mockReset();
         const playbook = makePlaybook({
             metrics: [
@@ -185,5 +190,61 @@ describe('SectionRetrospective', () => {
         mockSave.mockResolvedValueOnce(undefined);
         await mockMetricsProps.setPlaybook((pb: any) => pb);
         expect(mockSave.mock.calls[2][0].metrics).toEqual([{id: 'metric-a', title: 'A'}]);
+    });
+});
+
+describe('SectionRetrospective metric saves', () => {
+    beforeEach(() => {
+        metricsProps = null;
+        mockSavePlaybook.mockReset().mockResolvedValue({});
+        mockClientFetchPlaybook.mockReset().mockResolvedValue({
+            id: 'playbook-1',
+            auto_archive_channel: true,
+            phases_enabled: true,
+            use_checklists_as_phases: false,
+            custom_phases: [{id: 'p1', title: 'Stale'}],
+        });
+    });
+
+    const renderSection = (refetch = jest.fn()) => {
+        renderWithIntl(
+            <SectionRetrospective
+                playbook={makePlaybook({metrics: []})}
+                refetch={refetch}
+            />,
+        );
+        return refetch;
+    };
+
+    it('saves the metrics on top of the REST playbook, leaving the phase settings out', async () => {
+        const refetch = renderSection();
+        const metric = {id: 'm1', title: 'Time to resolve', type: 'metric_duration'};
+
+        await renderer.act(async () => {
+            await metricsProps!.setPlaybook((current: any) => ({...current, metrics: [metric]}));
+        });
+
+        expect(mockSavePlaybook).toHaveBeenCalledTimes(1);
+        const saved = mockSavePlaybook.mock.calls[0][0];
+        expect(saved.metrics).toEqual([metric]);
+        expect(saved.auto_archive_channel).toBe(true);
+        expect(saved).not.toHaveProperty('phases_enabled');
+        expect(saved).not.toHaveProperty('use_checklists_as_phases');
+        expect(saved).not.toHaveProperty('custom_phases');
+        expect(refetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('runs the updater before anything is awaited', async () => {
+        renderSection();
+        const updater = jest.fn((current: any) => ({...current, metrics: []}));
+
+        const pending = metricsProps!.setPlaybook(updater);
+
+        expect(updater).toHaveBeenCalledTimes(1);
+        expect(mockSavePlaybook).not.toHaveBeenCalled();
+
+        await pending;
+        expect(mockClientFetchPlaybook).toHaveBeenCalledTimes(1);
+        expect(mockSavePlaybook).toHaveBeenCalledTimes(1);
     });
 });

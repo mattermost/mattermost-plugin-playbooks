@@ -128,9 +128,9 @@ func (s *PlaybookRunServiceImpl) sendPlaybookRunObjectUpdatedWS(playbookRunID st
 			logger.WithError(err).Error("failed to get current state of playbook run")
 			return
 		}
-	} else {
-		currentRun.ComputeTaskProgress()
 	}
+	phases := s.reconcilePhases(currentRun)
+	currentRun.ComputeTaskProgress()
 
 	if previousRun != nil {
 		previousRun.ComputeTaskProgress()
@@ -142,6 +142,8 @@ func (s *PlaybookRunServiceImpl) sendPlaybookRunObjectUpdatedWS(playbookRunID st
 		// No changes detected, nothing to send
 		return
 	}
+
+	s.addPhasesToChanges(currentRun, changedFields, phases)
 
 	// Extract checklist deletes from changed fields
 	var checklistDeletes []string
@@ -268,6 +270,11 @@ func NewPlaybookRunService(
 	service.permissions = NewPermissionsService(service.playbookService, service, service.pluginAPI, service.configService, service.licenseChecker)
 
 	return service
+}
+
+// GetPlaybookRunsSummaries returns the ID, name, channel and team of the runs matching the options.
+func (s *PlaybookRunServiceImpl) GetPlaybookRunsSummaries(requesterInfo RequesterInfo, options PlaybookRunFilterOptions) ([]PlaybookRunSummary, error) {
+	return s.store.GetPlaybookRunsSummaries(requesterInfo, options)
 }
 
 // GetPlaybookRuns returns filtered playbook runs and the total count before paging.
@@ -478,6 +485,7 @@ func (s *PlaybookRunServiceImpl) CreatePlaybookRun(playbookRun *PlaybookRun, pb 
 		s.resolveOwner(playbookRun, logger)
 		playbookRun.TimingMetrics = append([]TimingMetric(nil), pb.TimingMetrics...)
 		playbookRun.Exercise = pb.PlaybookType == PlaybookTypeExercise
+		playbookRun.DisabledTaskStates = append([]string(nil), pb.DisabledTaskStates...)
 	}
 
 	// Stamp CreateAt before name resolution so {RUN_DATE} uses this single clock reading for both
@@ -772,6 +780,11 @@ func (s *PlaybookRunServiceImpl) CreatePlaybookRun(playbookRun *PlaybookRun, pb 
 	}
 	playbookRun.TimelineEvents = append(playbookRun.TimelineEvents, *event)
 
+	// The run starts in its first phase.
+	if _, recordErr := s.recordPhaseEvents(playbookRun); recordErr != nil {
+		logger.WithError(recordErr).Warn("failed to read state changes to record phases")
+	}
+
 	//auto-follow playbook run
 	if pb != nil {
 		var autoFollows []string
@@ -839,7 +852,11 @@ func (s *PlaybookRunServiceImpl) failedInvitedUserActions(usersFailedToInvite []
 			continue
 		}
 
-		usernames = append(usernames, "@"+user.Username)
+		username := "@" + user.Username
+		if user.DeleteAt != 0 {
+			username += " (deactivated)"
+		}
+		usernames = append(usernames, username)
 	}
 
 	deletedUsersMsg := ""
@@ -936,12 +953,12 @@ func (s *PlaybookRunServiceImpl) OpenAddToTimelineDialog(requesterInfo Requester
 		PerPage:       PerPageDefault,
 	}
 
-	result, err := s.GetPlaybookRuns(requesterInfo, options)
+	runs, err := s.GetPlaybookRunsSummaries(requesterInfo, options)
 	if err != nil {
 		return errors.Wrap(err, "Error retrieving the playbook runs: %v")
 	}
 
-	dialog, err := s.newAddToTimelineDialog(result.Items, postID, requesterInfo.UserID)
+	dialog, err := s.newAddToTimelineDialog(runs, postID, requesterInfo.UserID)
 	if err != nil {
 		return errors.Wrap(err, "failed to create add to timeline dialog")
 	}
@@ -1116,6 +1133,69 @@ func (s *PlaybookRunServiceImpl) AddPostToTimeline(playbookRun *PlaybookRun, use
 	return nil
 }
 
+const (
+	maxManualEventSummaryRunes = 256
+	maxManualEventDetailsRunes = 4000
+	maxManualEventFutureMillis = int64(5 * 60 * 1000)
+)
+
+// AddManualTimelineEvent adds an event written by a user. eventAt may be before the run started,
+// but not more than five minutes from now.
+func (s *PlaybookRunServiceImpl) AddManualTimelineEvent(playbookRunID, userID string, eventAt int64, summary, details string) (*TimelineEvent, error) {
+	auditRec := plugin.MakeAuditRecord("addManualTimelineEvent", model.AuditStatusFail)
+	defer s.api.LogAuditRec(auditRec)
+	model.AddEventParameterToAuditRec(auditRec, "userID", userID)
+	model.AddEventParameterToAuditRec(auditRec, "playbookRunID", playbookRunID)
+	model.AddEventParameterToAuditRec(auditRec, "eventAt", eventAt)
+
+	summary = strings.TrimSpace(summary)
+	details = strings.TrimSpace(details)
+	now := model.GetMillis()
+	switch {
+	case summary == "":
+		return nil, errors.Wrap(ErrMalformedPlaybookRun, "summary is required")
+	case utf8.RuneCountInString(summary) > maxManualEventSummaryRunes:
+		return nil, errors.Wrapf(ErrMalformedPlaybookRun, "summary cannot be longer than %d characters", maxManualEventSummaryRunes)
+	case utf8.RuneCountInString(details) > maxManualEventDetailsRunes:
+		return nil, errors.Wrapf(ErrMalformedPlaybookRun, "details cannot be longer than %d characters", maxManualEventDetailsRunes)
+	case eventAt <= 0:
+		return nil, errors.Wrap(ErrMalformedPlaybookRun, "event time is required")
+	case eventAt > now+maxManualEventFutureMillis:
+		return nil, errors.Wrap(ErrMalformedPlaybookRun, "event time cannot be in the future")
+	}
+
+	var originalRun *PlaybookRun
+	if s.configService.IsIncrementalUpdatesEnabled() {
+		run, err := s.GetPlaybookRun(playbookRunID)
+		if err != nil {
+			return nil, errors.Wrapf(err, "failed to retrieve playbook run %s", playbookRunID)
+		}
+		originalRun = run.Clone()
+	}
+
+	event, err := s.store.CreateTimelineEvent(&TimelineEvent{
+		PlaybookRunID: playbookRunID,
+		CreateAt:      now,
+		EventAt:       eventAt,
+		EventType:     ManualEvent,
+		Summary:       summary,
+		Details:       details,
+		SubjectUserID: userID,
+		CreatorUserID: userID,
+	})
+	if err != nil {
+		err = errors.Wrapf(err, "failed to create manual timeline event in run %s", playbookRunID)
+		auditRec.AddErrorDesc(err.Error())
+		return nil, err
+	}
+
+	s.sendPlaybookRunObjectUpdatedWS(playbookRunID, originalRun, nil)
+
+	auditRec.Success()
+	model.AddEventParameterToAuditRec(auditRec, "timelineEventID", event.ID)
+	return event, nil
+}
+
 // RemoveTimelineEvent removes the timeline event (sets the DeleteAt to the current time).
 func (s *PlaybookRunServiceImpl) RemoveTimelineEvent(playbookRunID, userID, eventID string) error {
 	auditRec := plugin.MakeAuditRecord("removeTimelineEvent", model.AuditStatusFail)
@@ -1141,6 +1221,13 @@ func (s *PlaybookRunServiceImpl) RemoveTimelineEvent(playbookRunID, userID, even
 	event, err := s.store.GetTimelineEvent(playbookRunID, eventID)
 	if err != nil {
 		err := errors.Wrapf(err, "failed to retrieve timeline event (eventID: %s) for removal from run (runID: %s)", eventID, playbookRunID)
+		auditRec.AddErrorDesc(err.Error())
+		return err
+	}
+
+	// The run's phases are read from their events, so they stay.
+	if isPhaseEvent(event.EventType) {
+		err := errors.Wrapf(ErrPhaseEventNotDeletable, "eventID: %s", eventID)
 		auditRec.AddErrorDesc(err.Error())
 		return err
 	}
@@ -1337,6 +1424,7 @@ func (s *PlaybookRunServiceImpl) UpdateStatus(playbookRunID, userID string, opti
 	if _, err = s.store.CreateTimelineEvent(event); err != nil {
 		return errors.Wrap(err, "failed to create timeline event")
 	}
+	s.recordTimelineReceipt(playbookRunID, TimelineReceiptStatusUpdate, userID)
 
 	s.sendPlaybookRunObjectUpdatedWS(playbookRunID, originalRun, nil)
 
@@ -1515,6 +1603,7 @@ func (s *PlaybookRunServiceImpl) FinishPlaybookRun(playbookRunID, userID string)
 	if _, err = s.store.CreateTimelineEvent(event); err != nil {
 		return errors.Wrap(err, "failed to create timeline event")
 	}
+	s.recordTimelineReceipt(playbookRunID, TimelineReceiptRunFinished, userID)
 
 	s.metricsService.IncrementRunsFinishedCount(1)
 
@@ -2397,6 +2486,10 @@ func (s *PlaybookRunServiceImpl) modifyCheckedState(playbookRunID, userID, newSt
 	model.AddEventParameterToAuditRec(auditRec, "taskTitle", itemToCheck.Title)
 	model.AddEventParameterToAuditRec(auditRec, "currentState", itemToCheck.State)
 
+	if err = checkTaskStateAllowed(playbookRunToModify, itemToCheck.State, newState); err != nil {
+		return err
+	}
+
 	var originalRun *PlaybookRun
 	if s.configService.IsIncrementalUpdatesEnabled() {
 		originalRun = playbookRunToModify.Clone()
@@ -2464,6 +2557,7 @@ func (s *PlaybookRunServiceImpl) modifyCheckedState(playbookRunID, userID, newSt
 	}
 
 	var stateChanges []ChecklistItemStateChange
+	var assignedToBlocker, handedBack bool
 	if stateChanged {
 		fromState := itemToCheck.State
 		itemToCheck.State = newState
@@ -2473,6 +2567,9 @@ func (s *PlaybookRunServiceImpl) modifyCheckedState(playbookRunID, userID, newSt
 		if newState == ChecklistItemStateBlocked {
 			itemToCheck.BlockedReason = blockedReason
 			itemToCheck.BlockedByUserIDs = blockedByUserIDs
+			assignedToBlocker = assignToBlocker(&itemToCheck, timestamp)
+		} else if fromState == ChecklistItemStateBlocked {
+			handedBack = handBackFromBlocker(&itemToCheck, playbookRunToModify, timestamp)
 		}
 		if newState == ChecklistItemStateSkipped {
 			// Keeps this endpoint a strict superset of SkipChecklistItem, which is the only other way to
@@ -2492,6 +2589,12 @@ func (s *PlaybookRunServiceImpl) modifyCheckedState(playbookRunID, userID, newSt
 
 	if err := s.createTaskStateModifiedEvent(playbookRunID, userID, action, itemToCheck, timestamp); err != nil {
 		return err
+	}
+	if assignedToBlocker || handedBack {
+		s.createBlockAssigneeEvent(playbookRunID, userID, itemToCheck, handedBack)
+	}
+	if assignedToBlocker {
+		s.addAssigneeParticipantAndDM(playbookRunID, userID, itemToCheck.AssigneeID, playbookRunToModify.ParticipantIDs, playbookRunToModify.OwnerUserID, "")
 	}
 	s.sendPlaybookRunObjectUpdatedWS(playbookRunID, originalRun, nil)
 
@@ -2613,6 +2716,9 @@ func (s *PlaybookRunServiceImpl) validateBlock(run *PlaybookRun, item ChecklistI
 // assignee and the acting user is not that assignee. Unassigned locked items are not restricted.
 func checkAssigneeOnlyComplete(item ChecklistItem, userID string) error {
 	if !item.AssigneeOnlyComplete || item.AssigneeID == "" || item.AssigneeID == userID {
+		return nil
+	}
+	if item.BlockHandback != nil && item.BlockHandback.AssigneeID == userID {
 		return nil
 	}
 	return ErrAssigneeOnlyComplete
@@ -2972,6 +3078,7 @@ func (s *PlaybookRunServiceImpl) SetRoleAssignee(playbookRunID, userID, assignee
 	itemToCheck.AssigneeType = assigneeType
 	itemToCheck.AssigneeID = resolvedAssigneeID
 	itemToCheck.AssigneePropertyFieldID = ""
+	itemToCheck.BlockHandback = nil
 	itemToCheck.AssigneeModified = timestamp
 	updateChecklistAndItemTimestamp(&playbookRunToModify.Checklists[checklistNumber], itemToCheck, timestamp)
 
@@ -3390,6 +3497,11 @@ func (s *PlaybookRunServiceImpl) RemoveChecklist(playbookRunID, userID string, c
 
 	// Add current context to audit
 	checklistToRemove := playbookRunToModify.Checklists[checklistNumber]
+	if playbookRunToModify.PhaseOverrideChecklistID != "" && playbookRunToModify.PhaseOverrideChecklistID == checklistToRemove.ID {
+		err := errors.Wrap(ErrPhasePinned, "move the phase to another task list first")
+		auditRec.AddErrorDesc(err.Error())
+		return err
+	}
 	model.AddEventParameterToAuditRec(auditRec, "checklistTitle", checklistToRemove.Title)
 	model.AddEventParameterToAuditRec(auditRec, "checklistItemCount", len(checklistToRemove.Items))
 	model.AddEventParameterToAuditRec(auditRec, "currentChecklistCount", len(playbookRunToModify.Checklists))
@@ -3597,6 +3709,9 @@ func (s *PlaybookRunServiceImpl) skipChecklist(playbookRunID, userID string, tar
 	if err != nil {
 		return err
 	}
+	if err = checkTaskStateAllowed(playbookRunToModify, ChecklistItemStateOpen, ChecklistItemStateSkipped); err != nil {
+		return err
+	}
 
 	var originalRun *PlaybookRun
 	if s.configService.IsIncrementalUpdatesEnabled() {
@@ -3617,6 +3732,7 @@ func (s *PlaybookRunServiceImpl) skipChecklist(playbookRunID, userID string, tar
 		item.StateModified = timestamp
 		item.BlockedReason = ""
 		item.BlockedByUserIDs = nil
+		handBackFromBlocker(item, playbookRunToModify, timestamp)
 		stateChanges = append(stateChanges, newChecklistItemStateChange(playbookRunID, userID, *checklist, *item, fromState, timestamp))
 	}
 	updateAllChecklistsAndItemsTimestamps([]Checklist{*checklist}, timestamp)
@@ -3655,6 +3771,7 @@ func (s *PlaybookRunServiceImpl) restoreChecklist(playbookRunID, userID string, 
 		item.StateModified = timestamp
 		item.BlockedReason = ""
 		item.BlockedByUserIDs = nil
+		handBackFromBlocker(item, playbookRunToModify, timestamp)
 		stateChanges = append(stateChanges, newChecklistItemStateChange(playbookRunID, userID, *checklist, *item, fromState, timestamp))
 	}
 	updateAllChecklistsAndItemsTimestamps([]Checklist{*checklist}, timestamp)
@@ -3690,6 +3807,10 @@ func (s *PlaybookRunServiceImpl) skipChecklistItem(playbookRunID, userID string,
 	model.AddEventParameterToAuditRec(auditRec, "taskTitle", itemToSkip.Title)
 	model.AddEventParameterToAuditRec(auditRec, "currentState", itemToSkip.State)
 
+	if err = checkTaskStateAllowed(playbookRunToModify, itemToSkip.State, ChecklistItemStateSkipped); err != nil {
+		return err
+	}
+
 	if itemToSkip.State == ChecklistItemStateSkipped {
 		auditRec.Success()
 		return nil
@@ -3707,6 +3828,7 @@ func (s *PlaybookRunServiceImpl) skipChecklistItem(playbookRunID, userID string,
 	itemToSkip.StateModified = timestamp
 	itemToSkip.BlockedReason = ""
 	itemToSkip.BlockedByUserIDs = nil
+	handedBack := handBackFromBlocker(itemToSkip, playbookRunToModify, timestamp)
 	updateChecklistAndItemTimestamp(&playbookRunToModify.Checklists[checklistNumber], itemToSkip, timestamp)
 
 	skippedItem := *itemToSkip
@@ -3720,6 +3842,9 @@ func (s *PlaybookRunServiceImpl) skipChecklistItem(playbookRunID, userID string,
 
 	if err := s.createTaskStateModifiedEvent(playbookRunID, userID, taskStateActionSkip, skippedItem, timestamp); err != nil {
 		return err
+	}
+	if handedBack {
+		s.createBlockAssigneeEvent(playbookRunID, userID, skippedItem, true)
 	}
 
 	// Pass a nil current run so the run is refetched and the WS payload carries the timeline event
@@ -3884,6 +4009,10 @@ func (s *PlaybookRunServiceImpl) MoveChecklist(playbookRunID, userID string, sou
 	playbookRunToModify, err := s.checklistParamsVerify(playbookRunID, userID, sourceChecklistIdx)
 	if err != nil {
 		return err
+	}
+
+	if playbookRunToModify.UseChecklistsAsPhases {
+		return ErrPhasesReorder
 	}
 
 	if destChecklistIdx < 0 || destChecklistIdx >= len(playbookRunToModify.Checklists) {
@@ -4529,7 +4658,7 @@ func (s *PlaybookRunServiceImpl) newUpdatePlaybookRunDialog(description, message
 	}, nil
 }
 
-func (s *PlaybookRunServiceImpl) newAddToTimelineDialog(playbookRuns []PlaybookRun, postID, userID string) (*model.Dialog, error) {
+func (s *PlaybookRunServiceImpl) newAddToTimelineDialog(playbookRuns []PlaybookRunSummary, postID, userID string) (*model.Dialog, error) {
 	user, err := s.pluginAPI.User.Get(userID)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to to resolve user %s", userID)
@@ -4736,6 +4865,8 @@ func (s *PlaybookRunServiceImpl) sendPlaybookRunUpdatedWS(playbookRunID string, 
 		}
 	}
 
+	s.PopulatePhases(playbookRun)
+
 	s.PublishRunEventToViewers(playbookRunUpdatedWSEvent, playbookRun, playbookRun, sendWSOptions.AdditionalUserIDs...)
 }
 
@@ -4869,6 +5000,7 @@ func (s *PlaybookRunServiceImpl) PublishRetrospective(playbookRunID, publisherID
 		auditRec.AddErrorDesc(err.Error())
 		return err
 	}
+	s.recordTimelineReceipt(playbookRunID, TimelineReceiptRetroPublish, publisherID)
 
 	s.sendPlaybookRunObjectUpdatedWS(playbookRunID, originalRun, nil)
 
@@ -5255,8 +5387,16 @@ func (s *PlaybookRunServiceImpl) AddParticipants(playbookRunID string, userIDs [
 		originalRun = playbookRun.Clone()
 	}
 
-	// Ensure new participants are team members (for team-based runs) or channel members (for DM/GM runs)
+	// Ensure new participants are active users and team members (for team-based runs) or channel members (for DM/GM runs)
+	usersByID := make(map[string]*model.User, len(userIDs))
 	for _, userID := range userIDs {
+		var user *model.User
+		user, err = s.pluginAPI.User.Get(userID)
+		if err != nil || user.DeleteAt != 0 {
+			usersFailedToInvite = append(usersFailedToInvite, userID)
+			continue
+		}
+
 		if playbookRun.TeamID == "" {
 			// For DM/GM runs, check channel membership instead of team membership
 			if _, err = s.pluginAPI.Channel.GetMember(playbookRun.ChannelID, userID); err != nil {
@@ -5272,6 +5412,7 @@ func (s *PlaybookRunServiceImpl) AddParticipants(playbookRunID string, userIDs [
 				continue
 			}
 		}
+		usersByID[userID] = user
 		usersToInvite = append(usersToInvite, userID)
 	}
 
@@ -5304,13 +5445,7 @@ func (s *PlaybookRunServiceImpl) AddParticipants(playbookRunID string, userIDs [
 
 	users := make([]*model.User, 0)
 	for _, userID := range usersToInvite {
-		user := requesterUser
-		if userID != requesterUserID {
-			user, err = s.pluginAPI.User.Get(userID)
-			if err != nil {
-				return usersToInvite, errors.Wrapf(err, "failed to get user %s", userID)
-			}
-		}
+		user := usersByID[userID]
 		users = append(users, user)
 
 		if shouldAddToChannel {
@@ -5925,6 +6060,10 @@ func (s *PlaybookRunServiceImpl) MessageHasBeenPosted(post *model.Post) {
 			}).Error("unable retrieve run from ID")
 			return
 		}
+		// The tasks of a finished run cannot change.
+		if run.CurrentStatus == StatusFinished {
+			continue
+		}
 
 		for checklistNum, checklist := range run.Checklists {
 			for itemNum, item := range checklist.Items {
@@ -6415,7 +6554,7 @@ func (s *PlaybookRunServiceImpl) PostPropertyChangeMessage(userID string, run *P
 	}
 
 	// Post the message
-	_, err = s.poster.PostMessage(run.ChannelID, message)
+	_, err = s.poster.PostMessage(run.ChannelID, "%s", message)
 	if err != nil {
 		logrus.WithError(err).WithFields(logrus.Fields{
 			"user_id":           userID,
@@ -6462,6 +6601,9 @@ func applyAssigneeUpdate(item *ChecklistItem, assigneeID string) (noChangeNeeded
 	noChangeNeeded = assigneeID == item.AssigneeID && item.AssigneeType == AssigneeTypeSpecificUser && item.AssigneePropertyFieldID == ""
 	item.AssigneeType = AssigneeTypeSpecificUser
 	item.AssigneePropertyFieldID = ""
+	if !noChangeNeeded {
+		item.BlockHandback = nil
+	}
 	return noChangeNeeded
 }
 
@@ -6474,6 +6616,9 @@ func applyPropertyUserAssigneeUpdate(item *ChecklistItem, propertyFieldID string
 	item.AssigneeType = AssigneeTypePropertyUser
 	item.AssigneePropertyFieldID = propertyFieldID
 	item.AssigneeID = resolvedUserID
+	if !noChangeNeeded {
+		item.BlockHandback = nil
+	}
 	return noChangeNeeded
 }
 
@@ -6647,10 +6792,11 @@ func collectPropertyUserItemSnapshots(checklists []Checklist, fieldIDs []string)
 	return snapshots
 }
 
-// formatPropertyValueForDisplay formats a property value for display in bot messages
+// formatPropertyValueForDisplay formats a property value for display in bot messages and timeline events,
+// resolving user and multiuser values to display names.
 // Returns the display string and a boolean indicating if the value is empty
 func (s *PlaybookRunServiceImpl) formatPropertyValueForDisplay(propertyField *PropertyField, value json.RawMessage) (string, bool) {
-	str, empty := DefaultFormatPropertyValue(propertyField, value)
+	str, empty := s.makeRunNameFormatFunc()(propertyField, value)
 	if empty {
 		return "", true
 	}

@@ -29,9 +29,11 @@ type sqlPlaybook struct {
 	app.Playbook
 	ChecklistsJSON                        json.RawMessage
 	TimingMetricsJSON                     json.RawMessage
+	CustomPhasesJSON                      json.RawMessage
 	ConcatenatedInvitedUserIDs            string
 	ConcatenatedInvitedGroupIDs           string
 	ConcatenatedSignalAnyKeywords         string
+	ConcatenatedDisabledTaskStates        string
 	ConcatenatedBroadcastChannelIDs       string
 	ConcatenatedWebhookOnCreationURLs     string
 	ConcatenatedWebhookOnStatusUpdateURLs string
@@ -177,9 +179,13 @@ func NewPlaybookStore(pluginAPI PluginAPIClient, sqlStore *SQLStore) app.Playboo
 			"p.OwnerGroupOnlyActions",
 			"p.NewChannelOnly",
 			"p.AutoArchiveChannel",
+			"p.UseChecklistsAsPhases",
+			"p.PhasesEnabled",
+			"p.CustomPhasesJSON",
 			"p.ChecklistsJSON",
 			"p.PlaybookType",
 			"p.TimingMetricsJSON",
+			"p.ConcatenatedDisabledTaskStates",
 			"COALESCE(p.CategoryName, '') CategoryName",
 			"p.RunSummaryTemplateEnabled",
 			"COALESCE(p.RunSummaryTemplate, '') RunSummaryTemplate",
@@ -292,12 +298,16 @@ func (p *playbookStore) Create(playbook app.Playbook) (id string, err error) {
 			"ChannelMode":                             rawPlaybook.ChannelMode,
 			"RunNumberPrefix":                         rawPlaybook.RunNumberPrefix,
 			// NextRunNumber omitted: DB default (1) is always correct for new playbooks.
-			"AdminOnlyEdit":         rawPlaybook.AdminOnlyEdit,
-			"OwnerGroupOnlyActions": rawPlaybook.OwnerGroupOnlyActions,
-			"NewChannelOnly":        rawPlaybook.NewChannelOnly,
-			"AutoArchiveChannel":    rawPlaybook.AutoArchiveChannel,
-			"PlaybookType":          rawPlaybook.PlaybookType,
-			"TimingMetricsJSON":     rawPlaybook.TimingMetricsJSON,
+			"AdminOnlyEdit":                  rawPlaybook.AdminOnlyEdit,
+			"OwnerGroupOnlyActions":          rawPlaybook.OwnerGroupOnlyActions,
+			"NewChannelOnly":                 rawPlaybook.NewChannelOnly,
+			"AutoArchiveChannel":             rawPlaybook.AutoArchiveChannel,
+			"UseChecklistsAsPhases":          rawPlaybook.UseChecklistsAsPhases,
+			"PhasesEnabled":                  rawPlaybook.PhasesEnabled,
+			"CustomPhasesJSON":               rawPlaybook.CustomPhasesJSON,
+			"PlaybookType":                   rawPlaybook.PlaybookType,
+			"TimingMetricsJSON":              rawPlaybook.TimingMetricsJSON,
+			"ConcatenatedDisabledTaskStates": rawPlaybook.ConcatenatedDisabledTaskStates,
 		}))
 	if err != nil {
 		if pe, ok := errors.Cause(err).(*pq.Error); ok && pe.Code == pgUniqueViolation {
@@ -744,8 +754,12 @@ func (p *playbookStore) Update(playbook app.Playbook) (err error) {
 			"OwnerGroupOnlyActions":                   rawPlaybook.OwnerGroupOnlyActions,
 			"NewChannelOnly":                          rawPlaybook.NewChannelOnly,
 			"AutoArchiveChannel":                      rawPlaybook.AutoArchiveChannel,
+			"UseChecklistsAsPhases":                   rawPlaybook.UseChecklistsAsPhases,
+			"PhasesEnabled":                           rawPlaybook.PhasesEnabled,
+			"CustomPhasesJSON":                        rawPlaybook.CustomPhasesJSON,
 			"PlaybookType":                            rawPlaybook.PlaybookType,
 			"TimingMetricsJSON":                       rawPlaybook.TimingMetricsJSON,
+			"ConcatenatedDisabledTaskStates":          rawPlaybook.ConcatenatedDisabledTaskStates,
 		}).
 		Where(sq.Eq{"ID": rawPlaybook.ID}))
 
@@ -1250,13 +1264,20 @@ func toSQLPlaybook(playbook app.Playbook) (*sqlPlaybook, error) {
 		return nil, errors.Wrapf(err, "failed to marshal timing metrics for playbook id: '%s'", playbook.ID)
 	}
 
+	customPhasesJSON, err := customPhasesToJSON(playbook.CustomPhases)
+	if err != nil {
+		return nil, errors.Wrapf(err, "failed to marshal custom phases for playbook id: '%s'", playbook.ID)
+	}
+
 	return &sqlPlaybook{
 		Playbook:                              playbook,
 		ChecklistsJSON:                        checklistsJSON,
 		TimingMetricsJSON:                     timingMetricsJSON,
+		CustomPhasesJSON:                      customPhasesJSON,
 		ConcatenatedInvitedUserIDs:            strings.Join(playbook.InvitedUserIDs, ","),
 		ConcatenatedInvitedGroupIDs:           strings.Join(playbook.InvitedGroupIDs, ","),
 		ConcatenatedSignalAnyKeywords:         strings.Join(playbook.SignalAnyKeywords, ","),
+		ConcatenatedDisabledTaskStates:        strings.Join(playbook.DisabledTaskStates, ","),
 		ConcatenatedBroadcastChannelIDs:       strings.Join(playbook.BroadcastChannelIDs, ","),
 		ConcatenatedWebhookOnCreationURLs:     strings.Join(playbook.WebhookOnCreationURLs, ","),
 		ConcatenatedWebhookOnStatusUpdateURLs: strings.Join(playbook.WebhookOnStatusUpdateURLs, ","),
@@ -1327,6 +1348,11 @@ func toPlaybook(rawPlaybook sqlPlaybook) (app.Playbook, error) {
 		}
 	}
 
+	if len(rawPlaybook.CustomPhasesJSON) > 2 {
+		if err := json.Unmarshal(rawPlaybook.CustomPhasesJSON, &p.CustomPhases); err != nil {
+			return app.Playbook{}, errors.Wrapf(err, "failed to unmarshal custom phases json for playbook id: '%s'", p.ID)
+		}
+	}
 	p.InvitedUserIDs = []string(nil)
 	if rawPlaybook.ConcatenatedInvitedUserIDs != "" {
 		p.InvitedUserIDs = strings.Split(rawPlaybook.ConcatenatedInvitedUserIDs, ",")
@@ -1338,6 +1364,9 @@ func toPlaybook(rawPlaybook sqlPlaybook) (app.Playbook, error) {
 	}
 
 	p.SignalAnyKeywords = []string(nil)
+	if rawPlaybook.ConcatenatedDisabledTaskStates != "" {
+		p.DisabledTaskStates = strings.Split(rawPlaybook.ConcatenatedDisabledTaskStates, ",")
+	}
 	if rawPlaybook.ConcatenatedSignalAnyKeywords != "" {
 		p.SignalAnyKeywords = strings.Split(rawPlaybook.ConcatenatedSignalAnyKeywords, ",")
 	}
@@ -1597,6 +1626,13 @@ func withChecklistItemIDs(checklistsJSON []byte) ([]byte, error) {
 	}
 	app.EnsureChecklistItemIDs(checklists)
 	return json.Marshal(checklists)
+}
+
+func customPhasesToJSON(phases []app.CustomPhase) (json.RawMessage, error) {
+	if phases == nil {
+		phases = []app.CustomPhase{}
+	}
+	return json.Marshal(phases)
 }
 
 func timingMetricsToJSON(metrics []app.TimingMetric) (json.RawMessage, error) {

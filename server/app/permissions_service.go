@@ -999,6 +999,26 @@ func (p *PermissionsService) RunRestore(userID, runID string) error {
 	return err
 }
 
+// RunSetPhase checks whether userID can change the phases of runID: the run owner, an admin of the
+// run's playbook, or a system admin, as for the other owner-only run actions. It is the one place to
+// change who may do so.
+func (p *PermissionsService) RunSetPhase(userID, runID string) error {
+	run, playbook, err := p.loadRunAndPlaybook(runID)
+	if err != nil && run == nil {
+		return err
+	}
+	if run.OwnerUserID == userID {
+		return nil
+	}
+	if playbook != nil && p.IsPlaybookAdmin(userID, *playbook) {
+		return nil
+	}
+	if IsSystemAdmin(userID, p.pluginAPI) {
+		return nil
+	}
+	return errors.Wrapf(ErrNoPermissions, "only the run owner, a playbook admin or a system admin can set the phase of run %s", runID)
+}
+
 // RunChangeOwner checks if the user can change the owner of a run.
 // When OwnerGroupOnlyActions is set, playbook admins may change ownership even without
 // being a run participant, enabling handoffs when the original owner is unavailable.

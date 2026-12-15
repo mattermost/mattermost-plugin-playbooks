@@ -5,11 +5,17 @@ package app
 
 import (
 	"encoding/json"
+	"fmt"
 	"testing"
 
+	"github.com/golang/mock/gomock"
 	"github.com/stretchr/testify/require"
 
 	"github.com/mattermost/mattermost/server/public/model"
+	"github.com/mattermost/mattermost/server/public/plugin/plugintest"
+	"github.com/mattermost/mattermost/server/public/pluginapi"
+
+	mock_bot "github.com/mattermost/mattermost-plugin-playbooks/server/bot/mocks"
 )
 
 func TestPlaybookRunServiceImpl_propertyValuesEqual(t *testing.T) {
@@ -208,11 +214,59 @@ func TestPlaybookRunServiceImpl_formatPropertyValueForDisplay(t *testing.T) {
 		require.False(t, isEmpty)
 	})
 
+	t.Run("user field formatting resolves display names", func(t *testing.T) {
+		alice := &model.User{Id: model.NewId(), Username: "alice", FirstName: "Alice", LastName: "Anderson"}
+		svc := newResolveUserTestService(t, alice, model.NewPointer(true))
+		field := &PropertyField{PropertyField: model.PropertyField{Type: model.PropertyFieldTypeUser}}
+
+		result, isEmpty := svc.formatPropertyValueForDisplay(field, json.RawMessage(`"`+alice.Id+`"`))
+		require.Equal(t, "Alice Anderson", result)
+		require.False(t, isEmpty)
+	})
+
+	t.Run("multiuser field formatting resolves display names and falls back to unknown IDs", func(t *testing.T) {
+		alice := &model.User{Id: model.NewId(), Username: "alice", FirstName: "Alice", LastName: "Anderson"}
+		missingID := model.NewId()
+		mockAPI := &plugintest.API{}
+		mockAPI.On("GetUser", alice.Id).Return(alice, nil)
+		mockAPI.On("GetUser", missingID).Return(nil, model.NewAppError("GetUser", "not_found", nil, "", 404))
+		mockAPI.On("GetConfig").Return(&model.Config{PrivacySettings: model.PrivacySettings{ShowFullName: model.NewPointer(false)}})
+		svc := &PlaybookRunServiceImpl{pluginAPI: pluginapi.NewClient(mockAPI, nil)}
+		field := &PropertyField{PropertyField: model.PropertyField{Type: model.PropertyFieldTypeMultiuser}}
+
+		result, isEmpty := svc.formatPropertyValueForDisplay(field, json.RawMessage(`["`+alice.Id+`", "`+missingID+`"]`))
+		require.Equal(t, "alice, "+missingID, result)
+		require.False(t, isEmpty)
+	})
+
 	t.Run("unknown field type falls back to raw value", func(t *testing.T) {
 		field := &PropertyField{PropertyField: model.PropertyField{Type: "unknown"}}
 
 		result, isEmpty := service.formatPropertyValueForDisplay(field, json.RawMessage(`{"complex": "object"}`))
 		require.Equal(t, `{"complex": "object"}`, result)
 		require.False(t, isEmpty)
+	})
+}
+
+func TestPlaybookRunServiceImpl_PostPropertyChangeMessage(t *testing.T) {
+	t.Run("percent signs in values are posted unchanged", func(t *testing.T) {
+		alice := &model.User{Id: model.NewId(), Username: "alice"}
+		mockAPI := &plugintest.API{}
+		mockAPI.On("GetUser", alice.Id).Return(alice, nil)
+		run := &PlaybookRun{ID: model.NewId(), ChannelID: model.NewId()}
+
+		var posted string
+		poster := mock_bot.NewMockPoster(gomock.NewController(t))
+		poster.EXPECT().PostMessage(run.ChannelID, gomock.Any(), gomock.Any()).
+			DoAndReturn(func(_ string, format string, args ...any) (*model.Post, error) {
+				posted = fmt.Sprintf(format, args...)
+				return &model.Post{}, nil
+			})
+
+		svc := &PlaybookRunServiceImpl{pluginAPI: pluginapi.NewClient(mockAPI, nil), poster: poster}
+		field := &PropertyField{PropertyField: model.PropertyField{Name: "Status", Type: model.PropertyFieldTypeText}}
+
+		svc.PostPropertyChangeMessage(alice.Id, run, field, json.RawMessage(`"100% ready"`), nil)
+		require.Equal(t, "@alice updated Status to 100% ready", posted)
 	})
 }

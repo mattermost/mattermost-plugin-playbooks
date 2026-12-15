@@ -4,7 +4,7 @@
 import {PropertyField, PropertyValue} from 'src/types/properties';
 
 import {TimelineEvent} from 'src/types/rhs';
-import {Checklist, ChecklistItem} from 'src/types/playbook';
+import {Checklist, ChecklistItem, OptionalTaskState} from 'src/types/playbook';
 import {TimingMetric} from 'src/types/timing_metrics';
 
 /** Matches the server run type strings and the former GraphQL PlaybookRunType enum. */
@@ -47,6 +47,16 @@ export interface PlaybookRun {
     reminder_message_template: string;
     reminder_timer_default_seconds: number;
     status_update_enabled: boolean;
+    use_checklists_as_phases?: boolean;
+
+    /** Set when the run has phases of its own, moved by people, instead of its task lists. */
+    custom_phases?: Array<{id: string, title: string}>;
+
+    /** Computed by the server when use_checklists_as_phases is set. */
+    phases?: RunPhase[];
+
+    /** Set once a person took over the current phase; phases then never move on their own. */
+    phase_override?: PhaseOverride;
     broadcast_channel_ids: string[];
     status_update_broadcast_webhooks_enabled: boolean;
     webhook_on_status_update_urls: string[];
@@ -66,6 +76,7 @@ export interface PlaybookRun {
     metrics_data: RunMetricData[];
     timing_metrics?: TimingMetric[];
     exercise?: boolean;
+    disabled_task_states?: OptionalTaskState[] | null;
 
     /** Whether a channel member should be created when a new participant joins the run */
     create_channel_member_on_new_participant: boolean;
@@ -215,4 +226,31 @@ export function isRun(run: undefined | null | PlaybookRun | PlaybookRunConnectio
         return id != null && id.length > 0;
     }
     return false;
+}
+
+export interface PhaseOverride {
+    checklist_id: string;
+    set_by: string;
+    set_at: number;
+}
+
+export type PhaseStatus = 'not_started' | 'started' | 'done' | 'blocked' | 'skipped';
+
+export interface RunPhase {
+    checklist_id: string;
+    title: string;
+    status: PhaseStatus;
+
+    /** Where the run is: the furthest phase with work started, or the one up next. At most one. */
+    current: boolean;
+
+    /** Visible tasks not yet closed or skipped, and all visible tasks. */
+    tasks_open: number;
+    tasks_total: number;
+
+    /** Epoch millis of the phase's first activity; 0 when it has not started. */
+    started_at: number;
+
+    /** Epoch millis when the phase was done; 0 while it is still active. */
+    ended_at: number;
 }

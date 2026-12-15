@@ -34,8 +34,8 @@ var orderByClauses = map[string]string{
 	"ID:DESC":                 "ID DESC",
 	"Name:ASC":                "Name ASC",
 	"Name:DESC":               "Name DESC",
-	"OwnerUserID:ASC":         "OwnerUserID ASC",
-	"OwnerUserID:DESC":        "OwnerUserID DESC",
+	"CommanderUserID:ASC":     "CommanderUserID ASC",
+	"CommanderUserID:DESC":    "CommanderUserID DESC",
 	"TeamID:ASC":              "TeamID ASC",
 	"TeamID:DESC":             "TeamID DESC",
 	"EndAt:ASC":               "EndAt ASC",
@@ -72,8 +72,10 @@ type sqlPlaybookRun struct {
 	app.PlaybookRun
 	ChecklistsJSON                        json.RawMessage
 	TimingMetricsJSON                     json.RawMessage
+	CustomPhasesJSON                      json.RawMessage
 	ConcatenatedInvitedUserIDs            string
 	ConcatenatedInvitedGroupIDs           string
+	ConcatenatedDisabledTaskStates        string
 	ConcatenatedParticipantIDs            string
 	ConcatenatedBroadcastChannelIDs       string
 	ConcatenatedWebhookOnCreationURLs     string
@@ -117,7 +119,7 @@ func applyPlaybookRunFilterOptionsSort(builder sq.SelectBuilder, options app.Pla
 	case app.SortByName:
 		sort = "Name"
 	case app.SortByOwnerUserID:
-		sort = "OwnerUserID"
+		sort = "CommanderUserID"
 	case app.SortByTeamID:
 		sort = "TeamID"
 	case app.SortByEndAt:
@@ -233,8 +235,9 @@ func NewPlaybookRunStore(pluginAPI PluginAPIClient, sqlStore *SQLStore) app.Play
 			"CreateChannelMemberOnNewParticipant", "RemoveChannelMemberOnRemovedParticipant",
 			"COALESCE(CategoryName, '') CategoryName", "SummaryModifiedAt", "i.RunType AS Type",
 			"i.RunNumber", "i.SequentialID",
-			"i.ChannelCreatedByRun", "i.AutoArchivedChannel", "i.AutoArchiveChannel",
-			"i.TimingMetricsJSON", "i.Exercise").
+			"i.ChannelCreatedByRun", "i.AutoArchivedChannel", "i.AutoArchiveChannel", "i.UseChecklistsAsPhases", "i.CustomPhasesJSON",
+			"i.PhaseOverrideChecklistID", "i.PhaseOverrideSetBy", "i.PhaseOverrideSetAt", "i.PhaseLedgerToken",
+			"i.TimingMetricsJSON", "i.Exercise", "i.ConcatenatedDisabledTaskStates").
 		Column(participantsCol).
 		From("IR_Incident AS i")
 
@@ -267,6 +270,9 @@ func NewPlaybookRunStore(pluginAPI PluginAPIClient, sqlStore *SQLStore) app.Play
 			"te.PostID",
 			"te.SubjectUserID",
 			"te.CreatorUserID",
+			"te.ChainSeq",
+			"te.PrevHash",
+			"te.Hash",
 		).
 		From("IR_TimelineEvent as te")
 
@@ -295,48 +301,30 @@ func NewPlaybookRunStore(pluginAPI PluginAPIClient, sqlStore *SQLStore) app.Play
 	}
 }
 
-// GetPlaybookRuns returns filtered playbook runs and the total count before paging.
-func (s *playbookRunStore) GetPlaybookRuns(requesterInfo app.RequesterInfo, options app.PlaybookRunFilterOptions) (*app.GetPlaybookRunsResults, error) {
-	permissionsExpr := s.buildPermissionsExpr(requesterInfo)
-	teamLimitExpr := buildTeamLimitExpr(requesterInfo, options.TeamID, tableAliasIncident)
-
-	queryForResults := s.playbookRunSelect.
-		Where(permissionsExpr).
-		Where(teamLimitExpr)
-
-	queryForTotal := s.store.builder.
-		Select("COUNT(*)").
-		From("IR_Incident AS i").
-		Where(permissionsExpr).
-		Where(teamLimitExpr)
+// applyPlaybookRunFilters adds the permission, team limit and filter conditions shared by every
+// query that lists runs from "IR_Incident AS i".
+func (s *playbookRunStore) applyPlaybookRunFilters(query sq.SelectBuilder, requesterInfo app.RequesterInfo, options app.PlaybookRunFilterOptions) sq.SelectBuilder {
+	// The ParticipantID filter below and the participant permission rule are both runParticipantExpr,
+	// so filtering to the requester themself already satisfies the permission check.
+	if options.ParticipantID == "" || strings.ToLower(options.ParticipantID) != requesterInfo.UserID {
+		query = query.Where(s.buildPermissionsExpr(requesterInfo))
+	}
+	query = query.Where(buildTeamLimitExpr(requesterInfo, options.TeamID, tableAliasIncident))
 
 	if len(options.Statuses) != 0 {
-		queryForResults = queryForResults.Where(sq.Eq{"i.CurrentStatus": options.Statuses})
-		queryForTotal = queryForTotal.Where(sq.Eq{"i.CurrentStatus": options.Statuses})
+		query = query.Where(sq.Eq{"i.CurrentStatus": options.Statuses})
 	}
 
 	if len(options.Types) != 0 {
-		queryForResults = queryForResults.Where(sq.Eq{"i.RunType": options.Types})
-		queryForTotal = queryForTotal.Where(sq.Eq{"i.RunType": options.Types})
+		query = query.Where(sq.Eq{"i.RunType": options.Types})
 	}
 
 	if options.OwnerID != "" {
-		queryForResults = queryForResults.Where(sq.Eq{"i.CommanderUserID": options.OwnerID})
-		queryForTotal = queryForTotal.Where(sq.Eq{"i.CommanderUserID": options.OwnerID})
+		query = query.Where(sq.Eq{"i.CommanderUserID": options.OwnerID})
 	}
 
 	if options.ParticipantID != "" {
-		membershipClause := s.queryBuilder.
-			Select("1").
-			Prefix("EXISTS(").
-			From("IR_Run_Participants AS p").
-			Where("p.IncidentID = i.ID").
-			Where("p.IsParticipant = true").
-			Where(sq.Eq{"p.UserID": strings.ToLower(options.ParticipantID)}).
-			Suffix(")")
-
-		queryForResults = queryForResults.Where(membershipClause)
-		queryForTotal = queryForTotal.Where(membershipClause)
+		query = query.Where(runParticipantExpr(strings.ToLower(options.ParticipantID)))
 	}
 
 	if options.ParticipantOrFollowerID != "" {
@@ -364,18 +352,15 @@ func (s *playbookRunStore) GetPlaybookRuns(requesterInfo app.RequesterInfo, opti
 			myRunsClause = append(myRunsClause, favoriteFilterExpr)
 		}
 
-		queryForResults = queryForResults.Where(myRunsClause)
-		queryForTotal = queryForTotal.Where(myRunsClause)
+		query = query.Where(myRunsClause)
 	}
 
 	if options.PlaybookID != "" {
-		queryForResults = queryForResults.Where(sq.Eq{"i.PlaybookID": options.PlaybookID})
-		queryForTotal = queryForTotal.Where(sq.Eq{"i.PlaybookID": options.PlaybookID})
+		query = query.Where(sq.Eq{"i.PlaybookID": options.PlaybookID})
 	}
 
 	if options.OmitEnded {
-		queryForResults = queryForResults.Where(sq.Eq{"i.EndAt": 0})
-		queryForTotal = queryForTotal.Where(sq.Eq{"i.EndAt": 0})
+		query = query.Where(sq.Eq{"i.EndAt": 0})
 	}
 
 	if options.SearchTerm != "" {
@@ -384,28 +369,65 @@ func (s *playbookRunStore) GetPlaybookRuns(requesterInfo app.RequesterInfo, opti
 		// Use sq.Expr with parameterized query to avoid Go-level string concatenation.
 		// The LIKE pattern is built in SQL using || operator with the parameter.
 		searchString := strings.ToLower(options.SearchTerm)
-		likeExpr := sq.Expr("LOWER(i.Name) LIKE '%' || ? || '%'", searchString)
-
-		queryForResults = queryForResults.Where(likeExpr)
-		queryForTotal = queryForTotal.Where(likeExpr)
+		query = query.Where(sq.Expr("LOWER(i.Name) LIKE '%' || ? || '%'", searchString))
 	}
 
 	if options.ChannelID != "" {
-		queryForResults = queryForResults.Where(sq.Eq{"i.ChannelId": options.ChannelID})
-		queryForTotal = queryForTotal.Where(sq.Eq{"i.ChannelId": options.ChannelID})
+		query = query.Where(sq.Eq{"i.ChannelId": options.ChannelID})
 	}
 
-	queryForResults = queryActiveBetweenTimes(queryForResults, options.ActiveGTE, options.ActiveLT)
-	queryForTotal = queryActiveBetweenTimes(queryForTotal, options.ActiveGTE, options.ActiveLT)
-
-	queryForResults = queryStartedBetweenTimes(queryForResults, options.StartedGTE, options.StartedLT)
-	queryForTotal = queryStartedBetweenTimes(queryForTotal, options.StartedGTE, options.StartedLT)
+	query = queryActiveBetweenTimes(query, options.ActiveGTE, options.ActiveLT)
+	query = queryStartedBetweenTimes(query, options.StartedGTE, options.StartedLT)
 
 	// Filter by UpdateAt for the activity since parameter
 	if options.ActivitySince > 0 {
-		queryForResults = queryForResults.Where(sq.GtOrEq{"i.UpdateAt": options.ActivitySince})
-		queryForTotal = queryForTotal.Where(sq.GtOrEq{"i.UpdateAt": options.ActivitySince})
+		query = query.Where(sq.GtOrEq{"i.UpdateAt": options.ActivitySince})
 	}
+
+	return query
+}
+
+// GetPlaybookRunsSummaries returns the ID, name, channel and team of the runs matching the options,
+// with the same filtering, permissions, sorting and paging as GetPlaybookRuns but without loading
+// the rest of each run, the extras or the total count.
+func (s *playbookRunStore) GetPlaybookRunsSummaries(requesterInfo app.RequesterInfo, options app.PlaybookRunFilterOptions) ([]app.PlaybookRunSummary, error) {
+	query := s.applyPlaybookRunFilters(
+		s.store.builder.
+			Select("i.ID", "i.Name AS Name", "i.TeamID", "i.ChannelID").
+			From("IR_Incident AS i"),
+		requesterInfo, options)
+
+	query, err := applyPlaybookRunFilterOptionsSort(query, options)
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to apply sort options")
+	}
+
+	// Metric sorts add a Metric column to the result, so it needs somewhere to land.
+	var rows []struct {
+		app.PlaybookRunSummary
+		Metric null.Int
+	}
+	if err := s.store.selectBuilder(s.store.db, &rows, query); err != nil {
+		return nil, errors.Wrap(err, "failed to query for playbook run summaries")
+	}
+
+	summaries := make([]app.PlaybookRunSummary, 0, len(rows))
+	for _, row := range rows {
+		summaries = append(summaries, row.PlaybookRunSummary)
+	}
+
+	return summaries, nil
+}
+
+// GetPlaybookRuns returns filtered playbook runs and the total count before paging.
+func (s *playbookRunStore) GetPlaybookRuns(requesterInfo app.RequesterInfo, options app.PlaybookRunFilterOptions) (*app.GetPlaybookRunsResults, error) {
+	queryForResults := s.applyPlaybookRunFilters(s.playbookRunSelect, requesterInfo, options)
+
+	queryForTotal := s.applyPlaybookRunFilters(
+		s.store.builder.
+			Select("COUNT(*)").
+			From("IR_Incident AS i"),
+		requesterInfo, options)
 
 	queryForResults, err := applyPlaybookRunFilterOptionsSort(queryForResults, options)
 	if err != nil {
@@ -549,8 +571,11 @@ func (s *playbookRunStore) CreatePlaybookRun(playbookRun *app.PlaybookRun) (*app
 			"ChannelCreatedByRun":                     rawPlaybookRun.ChannelCreatedByRun,
 			"AutoArchivedChannel":                     rawPlaybookRun.AutoArchivedChannel,
 			"AutoArchiveChannel":                      rawPlaybookRun.AutoArchiveChannel,
+			"UseChecklistsAsPhases":                   rawPlaybookRun.UseChecklistsAsPhases,
+			"CustomPhasesJSON":                        rawPlaybookRun.CustomPhasesJSON,
 			"TimingMetricsJSON":                       rawPlaybookRun.TimingMetricsJSON,
 			"Exercise":                                rawPlaybookRun.Exercise,
+			"ConcatenatedDisabledTaskStates":          rawPlaybookRun.ConcatenatedDisabledTaskStates,
 			// Preserved for backwards compatibility with v1.2
 			"ActiveStage":      0,
 			"ActiveStageTitle": "",
@@ -572,7 +597,8 @@ func (s *playbookRunStore) UpdatePlaybookRun(playbookRun *app.PlaybookRun) (*app
 
 // UpdatePlaybookRunWithStateChanges updates a playbook run and appends the checklist item state
 // changes in the same transaction. It fails with app.ErrPlaybookRunChanged when the run was updated
-// after playbookRun was loaded, so the caller can reload the run and apply its change again.
+// after playbookRun was loaded, so the caller can reload the run and apply its change again, and with
+// app.ErrPlaybookRunNotActive when the run is finished.
 func (s *playbookRunStore) UpdatePlaybookRunWithStateChanges(playbookRun *app.PlaybookRun, changes []app.ChecklistItemStateChange) (*app.PlaybookRun, error) {
 	return s.updatePlaybookRun(playbookRun, changes, true)
 }
@@ -603,11 +629,17 @@ func (s *playbookRunStore) updatePlaybookRun(playbookRun *app.PlaybookRun, chang
 	defer s.store.finalizeTransaction(tx)
 
 	if failIfChanged {
-		var storedUpdateAt int64
-		if err = tx.Get(&storedUpdateAt, "SELECT UpdateAt FROM IR_Incident WHERE ID = $1 FOR UPDATE", playbookRun.ID); err != nil {
+		var stored struct {
+			UpdateAt      int64
+			CurrentStatus string
+		}
+		if err = tx.Get(&stored, "SELECT UpdateAt, CurrentStatus FROM IR_Incident WHERE ID = $1 FOR UPDATE", playbookRun.ID); err != nil {
 			return nil, errors.Wrapf(err, "failed to lock playbook run with id '%s'", playbookRun.ID)
 		}
-		if storedUpdateAt != loadedUpdateAt {
+		if stored.CurrentStatus == app.StatusFinished {
+			return nil, app.ErrPlaybookRunNotActive
+		}
+		if stored.UpdateAt != loadedUpdateAt {
 			return nil, app.ErrPlaybookRunChanged
 		}
 	}
@@ -729,6 +761,78 @@ func (s *playbookRunStore) GetChecklistItemStateChanges(playbookRunID string) ([
 	return changes, nil
 }
 
+// CommitPhaseChange claims the run's phase ledger token and writes the phase change in one
+// transaction, so a reader sees either the old token without the events or the new token with them.
+func (s *playbookRunStore) CommitPhaseChange(change app.PhaseChange) ([]app.TimelineEvent, error) {
+	tx, err := s.store.db.Beginx()
+	if err != nil {
+		return nil, errors.Wrap(err, "could not begin transaction")
+	}
+	defer s.store.finalizeTransaction(tx)
+
+	var stored struct {
+		PhaseLedgerToken string
+		CurrentStatus    string
+	}
+	err = tx.Get(&stored, "SELECT PhaseLedgerToken, CurrentStatus FROM IR_Incident WHERE ID = $1 FOR UPDATE", change.PlaybookRunID)
+	if err == sql.ErrNoRows {
+		return nil, errors.Wrapf(app.ErrNotFound, "playbook run with id '%s' does not exist", change.PlaybookRunID)
+	} else if err != nil {
+		return nil, errors.Wrapf(err, "failed to lock playbook run with id '%s'", change.PlaybookRunID)
+	}
+	if stored.PhaseLedgerToken != change.ExpectedToken {
+		return nil, app.ErrPlaybookRunChanged
+	}
+	// Finishing a run does not change the token.
+	if stored.CurrentStatus == app.StatusFinished {
+		return nil, app.ErrPlaybookRunNotActive
+	}
+
+	set := map[string]interface{}{"PhaseLedgerToken": change.NextToken}
+	if change.Override != nil {
+		set["PhaseOverrideChecklistID"] = change.Override.ChecklistID
+		set["PhaseOverrideSetBy"] = change.Override.SetBy
+		set["PhaseOverrideSetAt"] = change.Override.SetAt
+	}
+	// UpdateAt is left alone: concurrent task changes are unaffected by a phase change and must not
+	// be told the run changed.
+	if _, err = s.store.execBuilder(tx, sq.Update("IR_Incident").SetMap(set).Where(sq.Eq{"ID": change.PlaybookRunID})); err != nil {
+		return nil, errors.Wrapf(err, "failed to record the phases of run with id '%s'", change.PlaybookRunID)
+	}
+
+	created := make([]app.TimelineEvent, 0, len(change.Events))
+	if len(change.Events) > 0 {
+		headSeq, headHash, lockErr := s.lockTimelineHead(tx, change.PlaybookRunID)
+		if lockErr != nil {
+			return nil, lockErr
+		}
+		insert := sq.Insert("IR_TimelineEvent").
+			Columns("ID", "IncidentID", "CreateAt", "DeleteAt", "EventAt", "EventType", "Summary", "Details", "PostID", "SubjectUserID", "CreatorUserID", "ChainSeq", "PrevHash", "Hash")
+		for _, event := range change.Events {
+			if event.EventType == "" {
+				return nil, errors.New("needs event type")
+			}
+			event.ID = model.NewId()
+			event.PlaybookRunID = change.PlaybookRunID
+			if event.CreateAt == 0 {
+				event.CreateAt = model.GetMillis()
+			}
+			app.ChainTimelineEvent(&event, headSeq, headHash)
+			headSeq, headHash = event.ChainSeq, event.Hash
+			insert = insert.Values(event.ID, event.PlaybookRunID, event.CreateAt, event.DeleteAt, event.EventAt, string(event.EventType), event.Summary, event.Details, event.PostID, event.SubjectUserID, event.CreatorUserID, event.ChainSeq, event.PrevHash, event.Hash)
+			created = append(created, event)
+		}
+		if _, err = s.store.execBuilder(tx, insert); err != nil {
+			return nil, errors.Wrapf(err, "failed to insert the phase events of run with id '%s'", change.PlaybookRunID)
+		}
+	}
+
+	if err = tx.Commit(); err != nil {
+		return nil, errors.Wrap(err, "could not commit transaction")
+	}
+	return created, nil
+}
+
 // GetChecklistItemStateChangesForRuns returns the state changes of each of the given runs, oldest
 // first, keyed by run ID.
 func (s *playbookRunStore) GetChecklistItemStateChangesForRuns(playbookRunIDs []string) (map[string][]app.ChecklistItemStateChange, error) {
@@ -832,7 +936,19 @@ func (s *playbookRunStore) CreateTimelineEvent(event *app.TimelineEvent) (*app.T
 		eventType = legacyEventTypeCommanderChanged
 	}
 
-	_, err := s.store.execBuilder(s.store.db, sq.
+	tx, err := s.store.db.Beginx()
+	if err != nil {
+		return nil, errors.Wrap(err, "could not begin transaction")
+	}
+	defer s.store.finalizeTransaction(tx)
+
+	headSeq, headHash, err := s.lockTimelineHead(tx, event.PlaybookRunID)
+	if err != nil {
+		return nil, err
+	}
+	app.ChainTimelineEvent(event, headSeq, headHash)
+
+	_, err = s.store.execBuilder(tx, sq.
 		Insert("IR_TimelineEvent").
 		SetMap(map[string]interface{}{
 			"ID":            event.ID,
@@ -846,13 +962,122 @@ func (s *playbookRunStore) CreateTimelineEvent(event *app.TimelineEvent) (*app.T
 			"PostID":        event.PostID,
 			"SubjectUserID": event.SubjectUserID,
 			"CreatorUserID": event.CreatorUserID,
+			"ChainSeq":      event.ChainSeq,
+			"PrevHash":      event.PrevHash,
+			"Hash":          event.Hash,
 		}))
-
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to insert timeline event")
 	}
 
+	if err = tx.Commit(); err != nil {
+		return nil, errors.Wrap(err, "could not commit timeline event")
+	}
+
 	return event, nil
+}
+
+// lockTimelineHead serializes chain writes for the run until tx ends and returns the chain head.
+func (s *playbookRunStore) lockTimelineHead(tx *sqlx.Tx, playbookRunID string) (int64, string, error) {
+	if _, err := tx.Exec("SELECT pg_advisory_xact_lock(hashtext($1))", "IR_TimelineEvent:"+playbookRunID); err != nil {
+		return 0, "", errors.Wrap(err, "failed to lock the timeline chain")
+	}
+
+	var head struct {
+		ChainSeq int64
+		Hash     string
+	}
+	err := s.store.getBuilder(tx, &head, s.store.builder.
+		Select("ChainSeq", "Hash").
+		From("IR_TimelineEvent").
+		Where(sq.Eq{"IncidentID": playbookRunID}).
+		Where(sq.NotEq{"Hash": ""}).
+		OrderBy("ChainSeq DESC").
+		Limit(1))
+	if err == sql.ErrNoRows {
+		return 0, "", nil
+	}
+	if err != nil {
+		return 0, "", errors.Wrap(err, "failed to read the timeline chain head")
+	}
+	return head.ChainSeq, head.Hash, nil
+}
+
+// GetTimelineChain returns all of the run's timeline events, deleted ones included.
+func (s *playbookRunStore) GetTimelineChain(playbookRunID string) ([]app.TimelineEvent, error) {
+	var events []app.TimelineEvent
+	err := s.store.selectBuilder(s.store.db, &events, s.timelineEventsSelect.
+		Where(sq.Eq{"te.IncidentID": playbookRunID}).
+		OrderBy("te.ChainSeq ASC", "te.CreateAt ASC"))
+	if err != nil && err != sql.ErrNoRows {
+		return nil, errors.Wrap(err, "failed to get timeline chain")
+	}
+	return events, nil
+}
+
+// GetUnchainedTimelineEventCount returns how many of the run's events predate the hash chain.
+func (s *playbookRunStore) GetUnchainedTimelineEventCount(playbookRunID string) (int, error) {
+	var count int
+	err := s.store.getBuilder(s.store.db, &count, sq.Select("UnchainedTimelineEvents").
+		From("IR_Incident").
+		Where(sq.Eq{"ID": playbookRunID}))
+	if err == sql.ErrNoRows {
+		return 0, errors.Wrapf(app.ErrNotFound, "playbook run %s not found", playbookRunID)
+	}
+	if err != nil {
+		return 0, errors.Wrap(err, "failed to get unchained timeline event count")
+	}
+	return count, nil
+}
+
+// CreateTimelineReceipt stores the run's current chain head.
+func (s *playbookRunStore) CreateTimelineReceipt(receipt app.TimelineReceipt) (*app.TimelineReceipt, error) {
+	tx, err := s.store.db.Beginx()
+	if err != nil {
+		return nil, errors.Wrap(err, "could not begin transaction")
+	}
+	defer s.store.finalizeTransaction(tx)
+
+	receipt.ChainSeq, receipt.HeadHash, err = s.lockTimelineHead(tx, receipt.PlaybookRunID)
+	if err != nil {
+		return nil, err
+	}
+	receipt.ID = model.NewId()
+	receipt.CreateAt = model.GetMillis()
+
+	_, err = s.store.execBuilder(tx, sq.
+		Insert("IR_TimelineReceipt").
+		SetMap(map[string]interface{}{
+			"ID":          receipt.ID,
+			"RunID":       receipt.PlaybookRunID,
+			"Kind":        receipt.Kind,
+			"ChainSeq":    receipt.ChainSeq,
+			"HeadHash":    receipt.HeadHash,
+			"ActorUserID": receipt.ActorUserID,
+			"CreateAt":    receipt.CreateAt,
+		}))
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to insert timeline receipt")
+	}
+
+	if err = tx.Commit(); err != nil {
+		return nil, errors.Wrap(err, "could not commit timeline receipt")
+	}
+	return &receipt, nil
+}
+
+// GetTimelineReceipts returns the run's receipts, oldest first.
+func (s *playbookRunStore) GetTimelineReceipts(playbookRunID string) ([]app.TimelineReceipt, error) {
+	var receipts []app.TimelineReceipt
+	err := s.store.selectBuilder(s.store.db, &receipts, s.store.builder.
+		Select("ID", "RunID AS PlaybookRunID", "Kind", "ChainSeq", "HeadHash", "ActorUserID", "CreateAt").
+		From("IR_TimelineReceipt").
+		Where(sq.Eq{"RunID": playbookRunID}).
+		OrderBy("CreateAt ASC"))
+	if err != nil && err != sql.ErrNoRows {
+		return nil, errors.Wrap(err, "failed to get timeline receipts")
+	}
+	return receipts, nil
 }
 
 // UpdateTimelineEvent updates (or inserts) the timeline event
@@ -1188,58 +1413,58 @@ func (s *playbookRunStore) SetBroadcastChannelIDsToRootID(playbookRunID string, 
 	return nil
 }
 
+// runParticipantExpr matches runs where userID is an active participant. It is both the
+// ParticipantID filter and the participant permission rule; applyPlaybookRunFilters relies on
+// them being identical to skip the permission check. It stays a per-run primary key probe:
+// as an IN set it stops being hashed once a user participates in a very large number of runs.
+func runParticipantExpr(userID string) sq.Sqlizer {
+	return sq.Expr(`EXISTS (
+			SELECT 1
+				FROM IR_Run_Participants AS rp
+				WHERE rp.IncidentID = i.ID
+				  AND rp.UserId = ?
+				  AND rp.IsParticipant = true
+		)`, userID)
+}
+
 func (s *playbookRunStore) buildPermissionsExpr(info app.RequesterInfo) sq.Sqlizer {
 	if info.IsAdmin {
 		return nil
 	}
 
+	participantExpr := runParticipantExpr(info.UserID)
+
 	// Guests must be participants
 	if info.IsGuest {
-		return sq.Expr(`
-			  EXISTS(SELECT 1
-						 FROM IR_Run_Participants as rp
-						 WHERE rp.IncidentID = i.ID
-						   AND rp.UserId = ?
-						   AND rp.IsParticipant = true
-					   )
-		`, info.UserID)
+		return participantExpr
 	}
 
 	// 1. Is the user a participant of the run?
 	// 2. Is the playbook open to everyone on the team, or is the user a member of the playbook?
 	//    If so, they have permission to view the run.
 	// 3. For channelChecklists (runs without a playbook), is the user a member of the channel?
-	return sq.Expr(`
-        ((
-			EXISTS (
-                    SELECT 1
-						FROM IR_Run_Participants as rp
-						WHERE rp.IncidentID = i.ID
-						  AND rp.UserId = ?
-						  AND rp.IsParticipant = true
-					  )
-			) OR (
-				-- Playbook-based runs: check playbook permissions
-				(i.PlaybookID != '' AND i.PlaybookID IS NOT NULL) AND (
-					(SELECT Public
-						FROM IR_Playbook
-						WHERE ID = i.PlaybookID)
-					  OR EXISTS(
-							SELECT 1
-								FROM IR_PlaybookMember
-								WHERE PlaybookID = i.PlaybookID
-								  AND MemberID = ?)
-				)
-			) OR (
-				-- channelChecklists: check channel membership
-				(i.RunType = ? AND (i.PlaybookID = '' OR i.PlaybookID IS NULL)) AND
-				EXISTS(
-					SELECT 1
-					FROM ChannelMembers as cm
-					WHERE cm.ChannelId = i.ChannelID
-					  AND cm.UserId = ?
-				)
-		))`, info.UserID, info.UserID, app.RunTypeChannelChecklist, info.UserID)
+	return sq.Or{
+		participantExpr,
+		sq.Expr(`(
+			(i.PlaybookID != '' AND i.PlaybookID IS NOT NULL) AND i.PlaybookID IN (
+				SELECT ID FROM IR_Playbook WHERE Public
+				UNION
+				SELECT PlaybookID FROM IR_PlaybookMember WHERE MemberID = ?
+			)
+		)`, info.UserID),
+		// Restricted to channels hosting a checklist so the set stays small (and hashed) even
+		// for accounts that belong to a very large number of channels.
+		sq.Expr(`(
+			(i.RunType = ? AND (i.PlaybookID = '' OR i.PlaybookID IS NULL)) AND i.ChannelID IN (
+				SELECT cm.ChannelId
+					FROM ChannelMembers AS cm
+					JOIN IR_Incident AS ci ON ci.ChannelID = cm.ChannelId
+					WHERE cm.UserId = ?
+					  AND ci.RunType = ?
+					  AND (ci.PlaybookID = '' OR ci.PlaybookID IS NULL)
+			)
+		)`, app.RunTypeChannelChecklist, info.UserID, app.RunTypeChannelChecklist),
+	}
 }
 
 // Table alias constants - these are the only allowed values for buildTeamLimitExpr
@@ -1324,10 +1549,20 @@ func (s *playbookRunStore) toPlaybookRun(rawPlaybookRun sqlPlaybookRun) (*app.Pl
 		return nil, errors.Wrapf(err, "failed to unmarshal checklists json for playbook run id: %s", rawPlaybookRun.ID)
 	}
 
+	if len(rawPlaybookRun.CustomPhasesJSON) > 2 {
+		if err := json.Unmarshal(rawPlaybookRun.CustomPhasesJSON, &playbookRun.CustomPhases); err != nil {
+			return nil, errors.Wrapf(err, "failed to unmarshal custom phases json for playbook run id: %s", rawPlaybookRun.ID)
+		}
+	}
+
 	if len(rawPlaybookRun.TimingMetricsJSON) > 2 {
 		if err := json.Unmarshal(rawPlaybookRun.TimingMetricsJSON, &playbookRun.TimingMetrics); err != nil {
 			return nil, errors.Wrapf(err, "failed to unmarshal timing metrics json for playbook run id: %s", rawPlaybookRun.ID)
 		}
+	}
+
+	if rawPlaybookRun.ConcatenatedDisabledTaskStates != "" {
+		playbookRun.DisabledTaskStates = strings.Split(rawPlaybookRun.ConcatenatedDisabledTaskStates, ",")
 	}
 
 	playbookRun.InvitedUserIDs = []string(nil)
@@ -1833,11 +2068,18 @@ func toSQLPlaybookRun(playbookRun app.PlaybookRun) (*sqlPlaybookRun, error) {
 		return nil, errors.Wrapf(err, "failed to marshal timing metrics for playbook run id '%s'", playbookRun.ID)
 	}
 
+	customPhasesJSON, err := customPhasesToJSON(playbookRun.CustomPhases)
+	if err != nil {
+		return nil, errors.Wrapf(err, "failed to marshal custom phases for playbook run id '%s'", playbookRun.ID)
+	}
+
 	return &sqlPlaybookRun{
 		PlaybookRun:                           playbookRun,
 		ChecklistsJSON:                        checklistsJSON,
 		TimingMetricsJSON:                     timingMetricsJSON,
+		CustomPhasesJSON:                      customPhasesJSON,
 		ConcatenatedInvitedUserIDs:            strings.Join(playbookRun.InvitedUserIDs, ","),
+		ConcatenatedDisabledTaskStates:        strings.Join(playbookRun.DisabledTaskStates, ","),
 		ConcatenatedInvitedGroupIDs:           strings.Join(playbookRun.InvitedGroupIDs, ","),
 		ConcatenatedBroadcastChannelIDs:       strings.Join(playbookRun.BroadcastChannelIDs, ","),
 		ConcatenatedWebhookOnCreationURLs:     strings.Join(playbookRun.WebhookOnCreationURLs, ","),

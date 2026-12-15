@@ -92,11 +92,26 @@ type Playbook struct {
 
 	AutoArchiveChannel bool `json:"auto_archive_channel" export:"auto_archive_channel"`
 
+	// PhasesEnabled shows a phase timeline on the run page. The phases are the run's task lists
+	// when UseChecklistsAsPhases is set, and CustomPhases otherwise.
+	PhasesEnabled bool `json:"phases_enabled" export:"phases_enabled"`
+
+	// UseChecklistsAsPhases makes each task list of a run a phase, moved by its tasks. It implies
+	// PhasesEnabled.
+	UseChecklistsAsPhases bool `json:"use_checklists_as_phases" export:"use_checklists_as_phases"`
+
+	// CustomPhases are the phases of a run when phases are enabled without task lists. Kept while
+	// the playbook uses task lists, so switching back finds them.
+	CustomPhases []CustomPhase `json:"custom_phases" export:"custom_phases"`
+
 	// PlaybookType is PlaybookTypeOperational or PlaybookTypeExercise. Exercise runs are left
 	// out of timing reports by default.
 	PlaybookType string `json:"playbook_type" export:"playbook_type"`
 
 	TimingMetrics []TimingMetric `json:"timing_metrics" export:"timing_metrics"`
+
+	// DisabledTaskStates are the OptionalTaskStates people cannot move this playbook's tasks to.
+	DisabledTaskStates []string `json:"disabled_task_states" export:"disabled_task_states"`
 
 	// Deprecated: preserved for backwards compatibility with v1.27
 	BroadcastEnabled             bool `json:"broadcast_enabled" export:"-"`
@@ -170,6 +185,10 @@ func (p Playbook) Clone() Playbook {
 	newPlaybook.Checklists = newChecklists
 	newPlaybook.Metrics = append([]PlaybookMetricConfig(nil), p.Metrics...)
 	newPlaybook.TimingMetrics = append([]TimingMetric(nil), p.TimingMetrics...)
+	newPlaybook.DisabledTaskStates = append([]string(nil), p.DisabledTaskStates...)
+	if p.CustomPhases != nil {
+		newPlaybook.CustomPhases = append([]CustomPhase{}, p.CustomPhases...)
+	}
 	var newMembers []PlaybookMember
 	for _, m := range p.Members {
 		newMembers = append(newMembers, m.Clone())
@@ -227,6 +246,9 @@ func (p Playbook) MarshalJSON() ([]byte, error) {
 	}
 	if old.Members == nil {
 		old.Members = []PlaybookMember{}
+	}
+	if old.CustomPhases == nil {
+		old.CustomPhases = []CustomPhase{}
 	}
 	if old.Metrics == nil {
 		old.Metrics = []PlaybookMetricConfig{}
@@ -347,6 +369,10 @@ type ChecklistItem struct {
 
 	// BlockedByUserIDs are the users the item is waiting on. Only set while State is "blocked".
 	BlockedByUserIDs []string `json:"blocked_by_user_ids,omitempty" export:"-"`
+
+	// BlockHandback is set while the item is blocked and was assigned to the first user it is
+	// blocked by. Unblocking restores this assignment.
+	BlockHandback *BlockHandback `json:"block_handback,omitempty" export:"-"`
 
 	// AssigneeID is the identifier of the user to whom this item is assigned.
 	AssigneeID string `json:"assignee_id" export:"-"`

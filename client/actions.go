@@ -5,7 +5,9 @@ package client
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 )
 
@@ -13,6 +15,22 @@ import (
 // methods of the Playbook API.
 type ActionsService struct {
 	client *Client
+}
+
+// ChannelActionExistsError is returned by ActionsService.Create when the channel already has an
+// action with the same action type and trigger type. ExistingActionID is that action's ID, which
+// callers can enable again via ActionsService.Update.
+type ChannelActionExistsError struct {
+	ExistingActionID string
+	err              error
+}
+
+func (e *ChannelActionExistsError) Error() string {
+	return e.err.Error()
+}
+
+func (e *ChannelActionExistsError) Unwrap() error {
+	return e.err
 }
 
 // Create an action. Returns the id of the newly created action.
@@ -28,6 +46,9 @@ func (s *ActionsService) Create(ctx context.Context, channelID string, opts Chan
 	}
 	resp, err := s.client.do(ctx, req, &result)
 	if err != nil {
+		if resp != nil && resp.StatusCode == http.StatusConflict {
+			return "", newChannelActionExistsError(resp, err)
+		}
 		return "", err
 	}
 	resp.Body.Close()
@@ -37,6 +58,23 @@ func (s *ActionsService) Create(ctx context.Context, channelID string, opts Chan
 	}
 
 	return result.ID, nil
+}
+
+func newChannelActionExistsError(resp *http.Response, err error) *ChannelActionExistsError {
+	existsErr := &ChannelActionExistsError{err: err}
+
+	body, readErr := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if readErr == nil {
+		var payload struct {
+			ExistingActionID string `json:"existing_action_id"`
+		}
+		if json.Unmarshal(body, &payload) == nil {
+			existsErr.ExistingActionID = payload.ExistingActionID
+		}
+	}
+
+	return existsErr
 }
 
 // List the actions in a channel.

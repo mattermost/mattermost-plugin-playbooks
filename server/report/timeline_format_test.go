@@ -71,7 +71,7 @@ func TestTimelineEvent(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newBuilder(rt, testOptions()).timelineEvent(tc.ev)
-			require.Equal(t, tc.want, want{f.Icon, f.Headline, strings.TrimSpace(f.DetailPlain + " " + f.Detail)})
+			require.Equal(t, tc.want, want{f.Icon, f.Headline.String(), strings.TrimSpace(f.DetailPlain.String() + " " + f.Detail)})
 		})
 	}
 }
@@ -124,4 +124,28 @@ func TestParseTaskStateDetails_Robustness(t *testing.T) {
 	d4 := parseTaskStateDetails(`{"item":"only-item"}`)
 	require.Equal(t, "only-item", d4.Item)
 	require.Equal(t, "", d4.Action)
+}
+
+func TestTimelineEventUserIDs(t *testing.T) {
+	for name, tc := range map[string]struct {
+		ev   RenderTimelineEvent
+		want []string
+	}{
+		"actor is the subject":             {RenderTimelineEvent{EventType: "run_finished", SubjectID: "s", CreatorID: "c"}, []string{"s"}},
+		"actor falls back to the creator":  {RenderTimelineEvent{EventType: "incident_created", CreatorID: "c"}, []string{"c"}},
+		"owner change names no user":       {RenderTimelineEvent{EventType: "owner_changed", SubjectID: "s", CreatorID: "c"}, nil},
+		"event from a post names no user":  {RenderTimelineEvent{EventType: "event_from_post", SubjectID: "s"}, nil},
+		"unknown event names no user":      {RenderTimelineEvent{EventType: "custom_event", SubjectID: "s"}, nil},
+		"property change":                  {RenderTimelineEvent{EventType: "property_changed", SubjectID: "s", Details: `{"property_field_name":"Severity"}`}, []string{"s"}},
+		"unworded property change":         {RenderTimelineEvent{EventType: "property_changed", SubjectID: "s", Details: `{}`}, nil},
+		"joined":                           {RenderTimelineEvent{EventType: "user_joined_left", SubjectID: "s", Details: `{"action":"joined","users":["bob"]}`}, []string{"s"}},
+		"older joined with a title":        {RenderTimelineEvent{EventType: "user_joined_left", SubjectID: "s", Details: `{"title":"bob joined"}`}, nil},
+		"one participant changed":          {RenderTimelineEvent{EventType: "participants_changed", SubjectID: "s", CreatorID: "c", Details: `{"users":["bob"]}`}, []string{"c", "s"}},
+		"several participants changed":     {RenderTimelineEvent{EventType: "participants_changed", SubjectID: "s", CreatorID: "c", Details: `{"users":["bob","eve"]}`}, []string{"c"}},
+		"participants change with no list": {RenderTimelineEvent{EventType: "participants_changed", SubjectID: "s", CreatorID: "c", Details: `{}`}, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			require.Equal(t, tc.want, TimelineEventUserIDs(tc.ev))
+		})
+	}
 }

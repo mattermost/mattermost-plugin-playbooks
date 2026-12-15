@@ -68,3 +68,26 @@ func TestSerializeKeysMatchPluginManifest(t *testing.T) {
 		}
 	})
 }
+
+func TestExposeMCPExternalDefaultsToDisabled(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "plugin.json"))
+	require.NoError(t, err)
+
+	var manifest struct {
+		SettingsSchema struct {
+			Settings []struct {
+				Key     string `json:"key"`
+				Default any    `json:"default"`
+			} `json:"settings"`
+		} `json:"settings_schema"`
+	}
+	require.NoError(t, json.Unmarshal(data, &manifest))
+
+	for _, setting := range manifest.SettingsSchema.Settings {
+		if setting.Key == "ExposeMCPExternal" {
+			assert.Equal(t, false, setting.Default)
+			return
+		}
+	}
+	require.Fail(t, "plugin.json should declare the ExposeMCPExternal setting")
+}

@@ -1,7 +1,7 @@
 # FIPS-compliant Linux/amd64 build. Linux/amd64 is the only platform
 # mattermost-server's FIPS release path supports.
 
-FIPS_IMAGE ?= cgr.dev/mattermost.com/go-msft-fips:1.26.7.1-dev@sha256:ae345a37a612265894a7e7f318be45680663346cb7992613916e196daf38e839
+FIPS_IMAGE ?= cgr.dev/mattermost.com/go-openssl-fips:1.27.4-dev@sha256:f12de93e63ae33e4bfe93e5237e79e03255396ad92e2d0bd07da2371a87d93b4
 # Same filename as the non-FIPS bundle on purpose: `make upload-to-server`
 # (called from .github/actions/e2e-test) expects `dist/$(BUNDLE_NAME)`. The
 # FIPS variant lives in dist-fips/, so there's no collision. delivery-platform's
@@ -37,7 +37,7 @@ server-fips:
 .PHONY: verify-fips
 verify-fips:
 	@test -f $(FIPS_BIN) || (echo "verify-fips: $(FIPS_BIN) not built" && exit 1)
-	$(GO) version -m $(FIPS_BIN) | grep -q "GOEXPERIMENT=systemcrypto" || (echo "ERROR: missing GOEXPERIMENT=systemcrypto" && exit 1)
+	$(GO) version -m $(FIPS_BIN) | grep -q "microsoft_systemcrypto=1" || (echo "ERROR: missing microsoft_systemcrypto=1" && exit 1)
 	$(GO) version -m $(FIPS_BIN) | grep "\-tags" | grep -q "requirefips" || (echo "ERROR: missing -tags=requirefips" && exit 1)
 	$(GO) tool nm $(FIPS_BIN) | grep -qE "func_go_openssl_OpenSSL_version|_mkcgo_OpenSSL_version" || (echo "ERROR: missing OpenSSL integration" && exit 1)
 	@echo "verify-fips: OK"

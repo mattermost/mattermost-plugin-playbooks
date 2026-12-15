@@ -183,6 +183,64 @@ func TestTaskStateChangesRacingOtherWrites(t *testing.T) {
 	})
 }
 
+func TestTaskStateChangesOnARunThatFinishedMeanwhile(t *testing.T) {
+	// The run was active when the request was let through and is finished when the change is written.
+	for name, change := range map[string]func(svc *PlaybookRunServiceImpl) error{
+		"closing a task": func(svc *PlaybookRunServiceImpl) error {
+			return svc.ModifyCheckedState("run1", "user1", ChecklistItemStateClosed, 0, 0)
+		},
+		"skipping a task":   func(svc *PlaybookRunServiceImpl) error { return svc.SkipChecklistItem("run1", "user1", 0, 0) },
+		"skipping the list": func(svc *PlaybookRunServiceImpl) error { return svc.SkipChecklist("run1", "user1", 0) },
+		"toggling the task": func(svc *PlaybookRunServiceImpl) error { return svc.ToggleCheckedState("run1", "user1", 0, 0) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newTaskStateService(t, itemWithState("item1", ChecklistItemStateOpen))
+			h.store.finished = true
+
+			err := change(h.svc)
+
+			require.ErrorIs(t, err, ErrPlaybookRunNotActive)
+			assert.Equal(t, 1, h.store.attempts, "a finished run is not retried")
+			assert.Equal(t, ChecklistItemStateOpen, h.store.item().State)
+			assert.Empty(t, h.store.stateChanges)
+			assert.Empty(t, h.store.events)
+		})
+	}
+}
+
+func TestKeywordTaskActionsLeaveFinishedRunsAlone(t *testing.T) {
+	withKeywordAction := func(t *testing.T) taskStateService {
+		t.Helper()
+		item := itemWithState("item1", ChecklistItemStateOpen)
+		item.TaskActions = []TaskAction{{
+			Trigger: Trigger{Type: KeywordsByUsersTriggerType, Payload: `{"keywords":["resolved"],"user_ids":[]}`},
+			Actions: []Action{{Type: MarkItemAsDoneActionType, Payload: `{"enabled":true}`}},
+		}}
+		return newTaskStateService(t, item)
+	}
+	post := &model.Post{ChannelId: "channel1", UserId: "user1", Message: "resolved"}
+
+	t.Run("a post with the keyword closes the task of an active run", func(t *testing.T) {
+		h := withKeywordAction(t)
+		h.store.run.CurrentStatus = StatusInProgress
+
+		h.svc.MessageHasBeenPosted(post)
+
+		assert.Equal(t, ChecklistItemStateClosed, h.store.item().State)
+	})
+
+	t.Run("a finished run is not written to", func(t *testing.T) {
+		h := withKeywordAction(t)
+		h.store.run.CurrentStatus = StatusFinished
+		h.store.run.EndAt = 5000
+
+		h.svc.MessageHasBeenPosted(post)
+
+		assert.Zero(t, h.store.attempts)
+		assert.Equal(t, ChecklistItemStateOpen, h.store.item().State)
+	})
+}
+
 func TestTaskStateChangesOnRunsWithoutItemIDs(t *testing.T) {
 	h := newTaskStateService(t, itemWithState("", ChecklistItemStateOpen))
 	h.store.run.Checklists[0].ID = ""

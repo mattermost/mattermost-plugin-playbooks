@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -20,10 +21,151 @@ import (
 	"github.com/mattermost/mattermost-plugin-agents/public/mcphelper"
 	"github.com/mattermost/mattermost-plugin-playbooks/server/api"
 	"github.com/mattermost/mattermost-plugin-playbooks/server/config"
+	"github.com/mattermost/mattermost/server/public/plugin"
+	"github.com/mattermost/mattermost/server/public/plugin/plugintest"
+	"github.com/mattermost/mattermost/server/public/pluginapi"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+type mcpRegistrationCall struct {
+	path    string
+	payload map[string]any
+}
+
+// mcpConfigTestAPI serves a mutable stored plugin configuration and records
+// MCP registration calls sent to the Agents plugin.
+type mcpConfigTestAPI struct {
+	plugintest.API
+
+	mu     sync.Mutex
+	stored config.Configuration
+	calls  chan mcpRegistrationCall
+}
+
+func (a *mcpConfigTestAPI) setStored(cfg config.Configuration) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.stored = cfg
+}
+
+func (a *mcpConfigTestAPI) GetPluginConfig() map[string]any {
+	return map[string]any{}
+}
+
+func (a *mcpConfigTestAPI) LoadPluginConfiguration(dest any) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	*dest.(*config.Configuration) = a.stored
+	return nil
+}
+
+func (a *mcpConfigTestAPI) PluginHTTP(req *http.Request) *http.Response {
+	var payload map[string]any
+	if req.Body != nil {
+		_ = json.NewDecoder(req.Body).Decode(&payload)
+	}
+	a.calls <- mcpRegistrationCall{path: req.URL.Path, payload: payload}
+	return &http.Response{
+		StatusCode: http.StatusOK,
+		Body:       io.NopCloser(strings.NewReader("{}")),
+	}
+}
+
+func newMCPConfigTestPlugin(t *testing.T, stored config.Configuration) (*Plugin, *mcpConfigTestAPI) {
+	t.Helper()
+	api := &mcpConfigTestAPI{stored: stored, calls: make(chan mcpRegistrationCall, 64)}
+	p := &Plugin{MattermostPlugin: plugin.MattermostPlugin{API: api}}
+	p.config = config.NewConfigService(pluginapi.NewClient(api, nil), manifest)
+	t.Cleanup(p.unregisterMCPServerBestEffort)
+	return p, api
+}
+
+func waitForMCPRegistrationCall(t *testing.T, calls <-chan mcpRegistrationCall, pathSuffix string) mcpRegistrationCall {
+	t.Helper()
+	timeout := time.After(5 * time.Second)
+	for {
+		select {
+		case call := <-calls:
+			if strings.HasSuffix(call.path, pathSuffix) {
+				return call
+			}
+		case <-timeout:
+			require.FailNowf(t, "timed out", "waiting for MCP call to %q", pathSuffix)
+		}
+	}
+}
+
+func TestMCPServerEnabledByDefault(t *testing.T) {
+	p, api := newMCPConfigTestPlugin(t, config.Configuration{})
+
+	require.NoError(t, p.OnConfigurationChange())
+
+	require.NotNil(t, p.getMCPServer())
+	call := waitForMCPRegistrationCall(t, api.calls, "/mcp/register")
+	assert.Equal(t, playbooksMCPEndpoint, call.payload["path"])
+	assert.Equal(t, false, call.payload["expose_external"])
+
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Header.Set("Mattermost-Plugin-ID", bridgeclient.AiPluginID)
+		r.Header.Set("Mattermost-User-Id", "user-id")
+		r.Header.Set("X-Mattermost-UserID", "user-id")
+		if !p.serveMCPIfMatch(w, r) {
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(ts.Close)
+
+	client := mcp.NewClient(&mcp.Implementation{Name: "playbooks-test-client", Version: "0.0.1"}, nil)
+	session, err := client.Connect(context.Background(), &mcp.StreamableClientTransport{Endpoint: ts.URL + playbooksMCPEndpoint}, nil)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_ = session.Close()
+	})
+
+	tools, err := session.ListTools(context.Background(), nil)
+	require.NoError(t, err)
+	assert.NotEmpty(t, tools.Tools)
+}
+
+func TestMCPServerDoesNotDependOnExperimentalFeatures(t *testing.T) {
+	for _, experimental := range []bool{false, true} {
+		t.Run(fmt.Sprintf("experimental=%t", experimental), func(t *testing.T) {
+			p, api := newMCPConfigTestPlugin(t, config.Configuration{EnableExperimentalFeatures: experimental})
+
+			require.NoError(t, p.OnConfigurationChange())
+			server := p.getMCPServer()
+			require.NotNil(t, server)
+			waitForMCPRegistrationCall(t, api.calls, "/mcp/register")
+
+			api.setStored(config.Configuration{EnableExperimentalFeatures: !experimental})
+			require.NoError(t, p.OnConfigurationChange())
+			assert.Same(t, server, p.getMCPServer(), "toggling experimental features must not replace or remove the MCP server")
+		})
+	}
+}
+
+func TestExposeMCPExternalToggle(t *testing.T) {
+	p, api := newMCPConfigTestPlugin(t, config.Configuration{})
+
+	require.NoError(t, p.OnConfigurationChange())
+	call := waitForMCPRegistrationCall(t, api.calls, "/mcp/register")
+	assert.Equal(t, false, call.payload["expose_external"])
+	assert.False(t, p.currentMCPExposeExternal())
+
+	api.setStored(config.Configuration{ExposeMCPExternal: true})
+	require.NoError(t, p.OnConfigurationChange())
+	call = waitForMCPRegistrationCall(t, api.calls, "/mcp/register")
+	assert.Equal(t, true, call.payload["expose_external"])
+	assert.True(t, p.currentMCPExposeExternal())
+
+	api.setStored(config.Configuration{})
+	require.NoError(t, p.OnConfigurationChange())
+	call = waitForMCPRegistrationCall(t, api.calls, "/mcp/register")
+	assert.Equal(t, false, call.payload["expose_external"])
+	assert.False(t, p.currentMCPExposeExternal())
+}
 
 func TestPluginMCPClientUsesLocalAPIPath(t *testing.T) {
 	var capturedReq *http.Request

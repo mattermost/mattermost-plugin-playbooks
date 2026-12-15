@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/mattermost/mattermost/server/public/model"
 
@@ -118,11 +119,28 @@ func TestActionCreation(t *testing.T) {
 		assert.NoError(t, err)
 		assert.NotEmpty(t, actionID)
 
+		// Turn the action off, which keeps it in the channel
+		actions, err := e.PlaybooksClient.Actions.List(context.Background(), channel.Id, client.ChannelActionListOptions{})
+		require.NoError(t, err)
+		require.Len(t, actions, 1)
+		actions[0].Enabled = false
+		require.NoError(t, e.PlaybooksClient.Actions.Update(context.Background(), actions[0]))
+
 		// Try to create the same action again
 		_, err = e.PlaybooksClient.Actions.Create(context.Background(), channel.Id, action)
 
-		// Verify that the API fails with a 500 error
-		requireErrorWithStatusCode(t, err, http.StatusInternalServerError)
+		// Verify that the API fails with a 409 that points at the existing action
+		requireErrorWithStatusCode(t, err, http.StatusConflict)
+		var existsErr *client.ChannelActionExistsError
+		require.ErrorAs(t, err, &existsErr)
+		assert.Equal(t, actionID, existsErr.ExistingActionID)
+		assert.Contains(t, existsErr.Error(), `an action with action type "categorize_channel" and trigger type "new_member_joins" already exists in this channel`)
+
+		// Verify that no second action was created
+		actions, err = e.PlaybooksClient.Actions.List(context.Background(), channel.Id, client.ChannelActionListOptions{})
+		require.NoError(t, err)
+		require.Len(t, actions, 1)
+		assert.Equal(t, actionID, actions[0].ID)
 	})
 
 	t.Run("create invalid action - wrong action type", func(t *testing.T) {
