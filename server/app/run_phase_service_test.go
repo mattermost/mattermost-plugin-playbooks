@@ -64,7 +64,7 @@ func newPhaseServiceHarness(t *testing.T, run *PlaybookRun) (*PlaybookRunService
 	svc.store = store
 
 	// Nobody is a member of the run's channel, and everyone can read it.
-	svc.api.(*plugintest.API).On("HasPermissionToChannel", mock.Anything, mock.Anything, model.PermissionReadChannel).Return(true).Maybe()
+	svc.api.(*plugintest.API).On("HasPermissionToChannel", mock.Anything, mock.Anything, model.PermissionReadChannelContent).Return(true).Maybe()
 	svc.permissions = NewPermissionsService(nil, svc, svc.pluginAPI, nil, nil)
 	svc.poster.(*mock_bot.MockPoster).EXPECT().PublishWebsocketEventToUserReliable(playbookRunUpdatedWSEvent, gomock.Any(), gomock.Any()).
 		Do(func(_ string, _ any, userID string) { store.notified = append(store.notified, userID) }).AnyTimes()

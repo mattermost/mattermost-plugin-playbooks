@@ -700,8 +700,7 @@ func (p *PermissionsService) runViewWithPlaybook(cache teamPermCache, userID str
 
 	// For channelChecklists (including DM/GM runs), use channel-based permissions
 	if p.RunViewIsChannelScoped(run) {
-		// Check if user has permission to read the channel
-		if p.pluginAPI.User.HasPermissionToChannel(userID, run.ChannelID, model.PermissionReadChannel) {
+		if p.ChannelContentView(userID, run.ChannelID) == nil {
 			return nil
 		}
 
@@ -774,11 +773,18 @@ func (p *PermissionsService) ChannelActionCreate(userID, channelID string) error
 }
 
 func (p *PermissionsService) ChannelView(userID, channelID string) error {
-	if p.pluginAPI.User.HasPermissionToChannel(userID, channelID, model.PermissionReadChannel) {
+	return p.ChannelContentView(userID, channelID)
+}
+
+// ChannelContentView must guard any path that exposes channel contents (posts, checklists).
+// Unlike read_channel, read_channel_content is withheld from delegated admin roles that hold
+// read_channel system-wide.
+func (p *PermissionsService) ChannelContentView(userID, channelID string) error {
+	if p.pluginAPI.User.HasPermissionToChannel(userID, channelID, model.PermissionReadChannelContent) {
 		return nil
 	}
 
-	return errors.Wrapf(ErrNoPermissions, "user `%s` does not have permission to view channel `%s`", userID, channelID)
+	return errors.Wrapf(ErrNoPermissions, "user `%s` does not have permission to read content of channel `%s`", userID, channelID)
 }
 
 func (p *PermissionsService) ChannelManageMembers(userID, channelID string) error {
@@ -893,7 +899,7 @@ func (p *PermissionsService) RunToggleRetrospective(userID, runID string) error 
 	if IsSystemAdmin(userID, p.pluginAPI) {
 		return nil
 	}
-	if !p.pluginAPI.User.HasPermissionToChannel(userID, run.ChannelID, model.PermissionReadChannel) {
+	if p.ChannelContentView(userID, run.ChannelID) != nil {
 		return errors.Wrapf(ErrNoPermissions, "user %s does not have channel access to toggle retrospective for run %s", userID, runID)
 	}
 	if run.OwnerUserID == userID {
