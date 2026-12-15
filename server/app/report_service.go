@@ -345,8 +345,11 @@ func (s *ReportService) fetchTranscript(ctx context.Context, channelID string, s
 				lastPage = true
 				continue
 			}
-			if post.Type != "" {
+			if strings.HasPrefix(post.Type, model.PostSystemMessagePrefix) {
 				cov.SystemMessages++
+				continue
+			}
+			if post.Type == runUpdatePostType {
 				continue
 			}
 
@@ -440,7 +443,7 @@ func withAttachmentText(post *model.Post) string {
 			lines = append(lines, a.Fallback)
 		}
 		if len(lines) > 0 {
-			parts = append(parts, "> "+strings.Join(lines, "\n>\n> "))
+			parts = append(parts, quoteMarkdown(strings.Join(lines, "\n\n")))
 		}
 	}
 	return strings.Join(parts, "\n\n")

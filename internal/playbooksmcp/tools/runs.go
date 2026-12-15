@@ -36,7 +36,7 @@ type CreateChecklistArgs struct {
 
 type RunPlaybookArgs struct {
 	PlaybookID string `json:"playbook_id" jsonschema:"ID of the playbook to run. Call list_playbooks first to find it."`
-	Name       string `json:"name,omitempty" jsonschema:"Name of the run, usually a short title of what the user described"`
+	Name       string `json:"name,omitempty" jsonschema:"Name of the run, usually a short title of what the user described. Required when the run creates a new channel, unless the playbook sets a fixed run name."`
 	Summary    string `json:"summary,omitempty" jsonschema:"Optional summary of the run, from the user's description"`
 	ChannelID  string `json:"channel_id,omitempty" jsonschema:"Optional existing channel to run in. If omitted, the playbook's channel settings apply, usually creating a new channel."`
 }
@@ -141,7 +141,7 @@ func (p *PlaybooksToolProvider) addMCPHelperRunTools(server *mcphelper.Server) {
 		toolCreateChecklist)
 
 	addMCPHelperTool(server, p.clientFactory, "run_playbook",
-		"Start a playbook run from a playbook, with the authenticated user as owner. Use this when the user describes a situation that a playbook covers, such as an incident or a release. Call list_playbooks first to pick the playbook that best matches the request, and confirm the choice with the user if more than one could fit. If none fits, offer create_checklist instead. Returns the created run and its URL. Example: {\"playbook_id\": \"abc123...\", \"name\": \"Checkout errors after deploy\", \"summary\": \"Customers see 500s at checkout since the 14:00 deploy.\"}",
+		"Start a playbook run from a playbook. The authenticated user becomes the owner unless the playbook has a default owner, who then owns the run. Use this when the user describes a situation that a playbook covers, such as an incident or a release. Call list_playbooks first to pick the playbook that best matches the request, and confirm the choice with the user if more than one could fit. If none fits, offer create_checklist instead. Returns the created run and its URL. Example: {\"playbook_id\": \"abc123...\", \"name\": \"Checkout errors after deploy\", \"summary\": \"Customers see 500s at checkout since the 14:00 deploy.\"}",
 		toolRunPlaybook)
 
 	addMCPHelperTool(server, p.clientFactory, "get_run",

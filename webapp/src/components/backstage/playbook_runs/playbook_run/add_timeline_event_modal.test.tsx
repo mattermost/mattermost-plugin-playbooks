@@ -70,7 +70,7 @@ describe('AddTimelineEventModal', () => {
     });
 
     it("does not close another run's modal when an earlier save finishes", async () => {
-        let finishSave: () => void = () => {};
+        let finishSave: (() => void) | undefined;
         jest.mocked(clientAddTimelineEvent).mockReturnValue(new Promise((resolve) => {
             finishSave = () => resolve(undefined);
         }));
@@ -92,7 +92,7 @@ describe('AddTimelineEventModal', () => {
         });
         rerender(modal('run2'));
         await act(async () => {
-            finishSave();
+            finishSave?.();
         });
 
         expect(clientAddTimelineEvent).toHaveBeenCalledWith('run1', expect.anything());

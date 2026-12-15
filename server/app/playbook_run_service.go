@@ -45,6 +45,8 @@ const (
 
 	noAssigneeName = "No Assignee"
 
+	runUpdatePostType = "custom_run_update"
+
 	// runAudiencePerPage is the page size used to walk a run channel's members when
 	// resolving websocket recipients.
 	runAudiencePerPage = 200
@@ -1275,7 +1277,7 @@ func (s *PlaybookRunServiceImpl) buildStatusUpdatePost(statusUpdate, playbookRun
 
 	return &model.Post{
 		Message: statusUpdate,
-		Type:    "custom_run_update",
+		Type:    runUpdatePostType,
 		Props: map[string]interface{}{
 			"numTasksChecked": numTasksChecked,
 			"numTasks":        numTasks,

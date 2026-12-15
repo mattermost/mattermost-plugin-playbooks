@@ -47,6 +47,11 @@ jest.mock('src/hooks/redux', () => ({
     useAppSelector: (selector: (state: unknown) => unknown) => selector(mockState),
 }));
 
+jest.mock('react-redux', () => ({
+    ...jest.requireActual('react-redux'),
+    useStore: () => ({getState: () => mockState}),
+}));
+
 jest.mock('mattermost-redux/selectors/entities/preferences', () => ({
     get: (state: {preferredAgent?: string}) => state.preferredAgent ?? '',
 }));
@@ -119,6 +124,22 @@ describe('AskAIReportMenuItem', () => {
         expect(mockDispatch).toHaveBeenCalledWith({type: 'UPDATE_RHS_STATE', state: 'plugin', pluggableId: 'ai-rhs'});
         expect(mockDispatch).toHaveBeenCalledWith({type: 'AI_RHS_SET_TAB', tab: 'new'});
         expect(navigateToUrl).not.toHaveBeenCalled();
+    });
+
+    it('keeps an unsent draft in the DM and copies the request instead', async () => {
+        mockState = {...agentsPanel, storage: {storage: {draft_dm1: {value: {message: 'my half-written question'}}}}};
+        jest.mocked(fetchAIAgents).mockResolvedValue([agent]);
+        await renderItem();
+
+        await act(async () => {
+            fireEvent.click(screen.getByTestId('ask-ai-report'));
+        });
+
+        expect(saveChannelDraft).not.toHaveBeenCalled();
+        expect(copyToClipboard).toHaveBeenCalledWith(expect.stringContaining('run ID run1'));
+        expect(mockAddToast).toHaveBeenCalled();
+        expect(mockDispatch).not.toHaveBeenCalledWith(expect.objectContaining({type: 'SET_GLOBAL_ITEM'}));
+        expect(mockDispatch).toHaveBeenCalledWith({type: 'UPDATE_RHS_STATE', state: 'plugin', pluggableId: 'ai-rhs'});
     });
 
     it("drafts to the user's selected agent, then the default one", async () => {

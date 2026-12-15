@@ -467,8 +467,30 @@ func TestReportServiceFetchTranscript(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, posts, 2)
 		require.Equal(t, []report.RenderFile{{Name: "app.log", Size: 2048}, {Name: "shot.png", Size: 10}, {Unreadable: true}}, posts[0].Files)
-		require.Equal(t, "> JIRA-1 created\n>\n> Login fails\n>\n> **Priority**: High", posts[1].Message)
+		require.Equal(t, "> JIRA-1 created\n> \n> Login fails\n> \n> **Priority**: High", posts[1].Message)
 		require.Equal(t, report.RenderCoverage{SystemMessages: 1, EditedMessages: 1}, cov)
+	})
+
+	t.Run("keeps custom integration posts and leaves out status update posts", func(t *testing.T) {
+		api := &plugintest.API{}
+		defer api.AssertExpectations(t)
+		bot := &model.Post{Id: "bot", UserId: userID, Type: "custom_alert", CreateAt: 50}
+		bot.AddProp(model.PostPropsAttachments, []*model.MessageAttachment{{Title: "CPU high"}})
+		api.On("GetPostsForChannel", channelID, 0, transcriptPageSize).Return(&model.PostList{
+			Order: []string{"bot", "update"},
+			Posts: map[string]*model.Post{
+				"bot":    bot,
+				"update": {Id: "update", UserId: userID, Message: "All clear", Type: runUpdatePostType, CreateAt: 40},
+			},
+		}, nil)
+		api.On("GetPostsForChannel", channelID, 1, transcriptPageSize).Return(&model.PostList{}, nil)
+
+		var cov report.RenderCoverage
+		posts, _, err := newTestReportService(api).fetchTranscript(context.Background(), channelID, 10, 100, &cov)
+		require.NoError(t, err)
+		require.Len(t, posts, 1)
+		require.Equal(t, "> CPU high", posts[0].Message)
+		require.Equal(t, report.RenderCoverage{}, cov)
 	})
 
 	t.Run("reads past pages from after the run", func(t *testing.T) {
@@ -868,12 +890,18 @@ func TestWithAttachmentText(t *testing.T) {
 	t.Run("keeps the message's code indentation", func(t *testing.T) {
 		post := &model.Post{Message: "    curl example.test\n"}
 		post.AddProp(model.PostPropsAttachments, card)
-		require.Equal(t, "    curl example.test\n\n> Alert\n>\n> CPU high", withAttachmentText(post))
+		require.Equal(t, "    curl example.test\n\n> Alert\n> \n> CPU high", withAttachmentText(post))
 	})
 
 	t.Run("leaves out an empty message", func(t *testing.T) {
 		post := &model.Post{Message: "  "}
 		post.AddProp(model.PostPropsAttachments, card)
-		require.Equal(t, "> Alert\n>\n> CPU high", withAttachmentText(post))
+		require.Equal(t, "> Alert\n> \n> CPU high", withAttachmentText(post))
+	})
+
+	t.Run("quotes every line of the card", func(t *testing.T) {
+		post := &model.Post{Message: "see card"}
+		post.AddProp(model.PostPropsAttachments, []*model.MessageAttachment{{Text: "CPU high\n\n# Recovery"}})
+		require.Equal(t, "see card\n\n> CPU high\n> \n> # Recovery", withAttachmentText(post))
 	})
 }

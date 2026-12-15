@@ -3,6 +3,7 @@
 
 import {useCallback, useEffect, useState} from 'react';
 import {useIntl} from 'react-intl';
+import {useStore} from 'react-redux';
 import {Client4} from 'mattermost-redux/client';
 import {getCurrentUserId} from 'mattermost-redux/selectors/entities/users';
 import {get as getPreference} from 'mattermost-redux/selectors/entities/preferences';
@@ -39,6 +40,13 @@ const pickAgent = (agents: AIAgent[], preferredId: string) => (
     agents.find((a) => a.id === preferredId) ?? agents.find((a) => a.isDefault) ?? agents[0] ?? null
 );
 
+type DraftState = {storage?: {storage?: Record<string, {value?: {message?: string, fileInfos?: unknown[]}}>}};
+
+const hasUnsentDraft = (state: GlobalState, channelId: string) => {
+    const draft = (state as GlobalState & DraftState).storage?.storage?.[`draft_${channelId}`]?.value;
+    return Boolean(draft?.message?.trim() || draft?.fileInfos?.length);
+};
+
 type PluginsState = {plugins?: {components?: {RightHandSidebarComponent?: Array<{id: string, pluginId: string}>}}};
 
 const selectAgentsRHSId = (state: GlobalState) => {
@@ -48,11 +56,13 @@ const selectAgentsRHSId = (state: GlobalState) => {
 
 // useAskAgent finds the user's agent in the Agents plugin. askAgent saves the message as a draft in
 // the user's DM with it and opens the Agents chat panel on a new chat, so the user can review or
-// complete the message before sending. Without the panel it opens the DM instead.
+// complete the message before sending. An unsent draft already in that DM is kept and the message is
+// copied instead. Without the panel it opens the DM.
 export const useAskAgent = () => {
     const {formatMessage} = useIntl();
     const {add: addToast} = useToaster();
     const dispatch = useAppDispatch();
+    const store = useStore<GlobalState>();
     const currentUserId = useAppSelector(getCurrentUserId);
     const preferredAgentId = useAppSelector((state) => getPreference(state, 'agents', 'selected_agent', ''));
     const agentsRHSId = useAppSelector(selectAgentsRHSId);
@@ -76,22 +86,30 @@ export const useAskAgent = () => {
         if (!agent) {
             return;
         }
-        let saved = false;
+        let ready = false;
         try {
             const channelId = agent.dmChannelID || (await Client4.createDirectChannel([currentUserId, agent.id])).id;
-            await saveChannelDraft(currentUserId, channelId, message);
-            saved = true;
+            if (hasUnsentDraft(store.getState(), channelId)) {
+                copyToClipboard(message);
+                addToast({
+                    content: formatMessage({defaultMessage: 'You have an unsent message to the agent, so this request is copied. Paste it when ready.'}),
+                    toastStyle: ToastStyle.Informational,
+                });
+            } else {
+                await saveChannelDraft(currentUserId, channelId, message);
 
-            // The composer reads the local draft, which the server's draft event may not have updated yet.
-            const now = Date.now();
-            dispatch({
-                type: 'SET_GLOBAL_ITEM',
-                data: {
-                    name: `draft_${channelId}`,
-                    value: {message, fileInfos: [], uploadsInProgress: [], channelId, rootId: '', createAt: now, updateAt: now, show: true},
-                    timestamp: new Date(),
-                },
-            });
+                // The composer reads the local draft, which the server's draft event may not have updated yet.
+                const now = Date.now();
+                dispatch({
+                    type: 'SET_GLOBAL_ITEM',
+                    data: {
+                        name: `draft_${channelId}`,
+                        value: {message, fileInfos: [], uploadsInProgress: [], channelId, rootId: '', createAt: now, updateAt: now, show: true},
+                        timestamp: new Date(),
+                    },
+                });
+            }
+            ready = true;
         } catch {
             copyToClipboard(message);
             addToast({
@@ -100,13 +118,13 @@ export const useAskAgent = () => {
             });
         }
 
-        if (saved && agentsRHSId) {
+        if (ready && agentsRHSId) {
             dispatch({type: 'UPDATE_RHS_STATE', state: 'plugin', pluggableId: agentsRHSId});
             dispatch({type: 'AI_RHS_SET_TAB', tab: 'new'});
             return;
         }
         navigateToUrl(`/${teamName}/messages/@${agent.username}`);
-    }, [agent, agentsRHSId, currentUserId, dispatch, addToast, formatMessage]);
+    }, [agent, agentsRHSId, currentUserId, dispatch, store, addToast, formatMessage]);
 
     return {agent, askAgent};
 };
