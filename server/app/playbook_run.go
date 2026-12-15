@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -266,6 +267,9 @@ type PlaybookRun struct {
 	// the playbook never changes the numbers of runs already started.
 	TimingMetrics []TimingMetric `json:"timing_metrics"`
 	Exercise      bool           `json:"exercise"`
+
+	// DisabledTaskStates is snapshotted from the playbook at run creation.
+	DisabledTaskStates []string `json:"disabled_task_states"`
 
 	// TaskTotal and TaskCompleted are computed from Checklists; not persisted. Hidden items are
 	// excluded; Skipped items count as completed. See ComputeTaskProgress.
@@ -849,6 +853,15 @@ func GetChecklistItemUpdates(previous, current []ChecklistItem) ItemChanges {
 			if prev.ConditionReason != item.ConditionReason {
 				fields["condition_reason"] = item.ConditionReason
 			}
+			if prev.BlockedReason != item.BlockedReason {
+				fields["blocked_reason"] = item.BlockedReason
+			}
+			if !slices.Equal(prev.BlockedByUserIDs, item.BlockedByUserIDs) {
+				fields["blocked_by_user_ids"] = item.BlockedByUserIDs
+			}
+			if !reflect.DeepEqual(prev.BlockHandback, item.BlockHandback) {
+				fields["block_handback"] = item.BlockHandback
+			}
 
 			// Only add update if there are changes
 			if len(fields) > 0 {
@@ -915,6 +928,7 @@ func (r *PlaybookRun) Clone() *PlaybookRun {
 	newPlaybookRun.WebhookOnStatusUpdateURLs = append([]string(nil), r.WebhookOnStatusUpdateURLs...)
 	newPlaybookRun.MetricsData = append([]RunMetricData(nil), r.MetricsData...)
 	newPlaybookRun.TimingMetrics = append([]TimingMetric(nil), r.TimingMetrics...)
+	newPlaybookRun.DisabledTaskStates = append([]string(nil), r.DisabledTaskStates...)
 	newPlaybookRun.CustomPhases = append([]CustomPhase(nil), r.CustomPhases...)
 	newPlaybookRun.BroadcastChannelIDs = append([]string(nil), r.BroadcastChannelIDs...)
 
@@ -1151,6 +1165,7 @@ const (
 	PhaseDone              timelineEventType = "phase_done"
 	PhaseReopened          timelineEventType = "phase_reopened"
 	CurrentPhaseChanged    timelineEventType = "current_phase_changed"
+	ManualEvent            timelineEventType = "manual_event"
 )
 
 type TimelineEvent struct {
@@ -1192,6 +1207,12 @@ type TimelineEvent struct {
 
 	// CreatorUserID is the identifier of the user that created the event.
 	CreatorUserID string `json:"creator_user_id"`
+
+	// ChainSeq, PrevHash and Hash place the event in the run's hash chain, see
+	// VerifyTimelineChain. They are empty for events recorded before the chain existed.
+	ChainSeq int64  `json:"-"`
+	PrevHash string `json:"-"`
+	Hash     string `json:"-"`
 }
 
 // GetPlaybookRunsResults collects the results of the GetPlaybookRuns call: the list of PlaybookRuns matching
@@ -1365,6 +1386,12 @@ type PlaybookRunService interface {
 
 	// RemoveTimelineEvent removes the timeline event (sets the DeleteAt to the current time).
 	RemoveTimelineEvent(playbookRunID, userID, eventID string) error
+
+	// AddManualTimelineEvent adds an event written by a user, which may be backdated.
+	AddManualTimelineEvent(playbookRunID, userID string, eventAt int64, summary, details string) (*TimelineEvent, error)
+
+	// VerifyTimeline re-checks the run's timeline chain and receipts.
+	VerifyTimeline(playbookRunID string) (*TimelineVerification, error)
 
 	// UpdateStatus updates a playbook run's status.
 	UpdateStatus(playbookRunID, userID string, options StatusUpdateOptions) error
@@ -1737,6 +1764,19 @@ type PlaybookRunStore interface {
 
 	// GetTimelineEventsByIDs gets the timeline events for playbook runs.
 	GetTimelineEventsByIDs(playbookRunID []string) ([]TimelineEvent, error)
+
+	// GetTimelineChain gets all of a run's timeline events, deleted ones included, with their
+	// place in the hash chain.
+	GetTimelineChain(playbookRunID string) ([]TimelineEvent, error)
+
+	// GetUnchainedTimelineEventCount gets how many of a run's events predate the hash chain.
+	GetUnchainedTimelineEventCount(playbookRunID string) (int, error)
+
+	// CreateTimelineReceipt stores the run's current chain head in a receipt.
+	CreateTimelineReceipt(receipt TimelineReceipt) (*TimelineReceipt, error)
+
+	// GetTimelineReceipts gets a run's receipts, oldest first.
+	GetTimelineReceipts(playbookRunID string) ([]TimelineReceipt, error)
 
 	// GetMetricsByIDs gets the metrics for playbook runs.
 	GetMetricsByIDs(playbookRunID []string) (map[string][]RunMetricData, error)

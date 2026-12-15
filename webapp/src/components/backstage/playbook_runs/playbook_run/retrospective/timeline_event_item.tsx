@@ -201,6 +201,8 @@ const TimelineEventItem = (props: Props) => {
 
     const getSummary = (event: TimelineEvent, parsedDetails: unknown) => {
         switch (event.event_type) {
+        case TimelineEventType.ManualEvent:
+            return event.details;
         case TimelineEventType.AssigneeChanged:
         case TimelineEventType.RanSlashCommand:
             return event.subject_display_name + ' ' + event.summary;
@@ -301,6 +303,7 @@ const TimelineEventItem = (props: Props) => {
         case TimelineEventType.RanSlashCommand:
             return formatMessage({defaultMessage: 'Slash Command Executed'});
         case TimelineEventType.EventFromPost:
+        case TimelineEventType.ManualEvent:
             return event.summary;
         case TimelineEventType.UserJoinedLeft: {
             const details = parsedDetails as UserJoinedLeftDetails;
@@ -385,6 +388,7 @@ const TimelineEventItem = (props: Props) => {
         case TimelineEventType.RanSlashCommand:
         case TimelineEventType.PublishedRetrospective:
         case TimelineEventType.EventFromPost:
+        case TimelineEventType.ManualEvent:
             return 'icon-pencil-outline';
         case TimelineEventType.UserJoinedLeft:
         case TimelineEventType.ParticipantsChanged:

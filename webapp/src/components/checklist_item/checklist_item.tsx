@@ -35,6 +35,7 @@ import {
     AssigneeTypePropertyUser,
     ChecklistItemState,
     ChecklistItem as ChecklistItemType,
+    OptionalTaskState,
     TaskAction as TaskActionType,
     TaskRequirement,
     isRoleBasedAssigneeType,
@@ -57,6 +58,7 @@ import {useAppSelector} from 'src/hooks/redux';
 import {selectTaskRequirementsEnabled} from 'src/selectors';
 
 import ChecklistItemHoverMenu, {HoverMenu} from './hover_menu';
+import TaskStatusMenu from './task_status_menu';
 import ChecklistItemDescription from './description';
 import ChecklistItemTitle from './title';
 import AssignTo, {EXTRA_OPTION_PREFIX_PROPERTY_USER, EXTRA_OPTION_PREFIX_ROLE} from './assign_to';
@@ -127,6 +129,7 @@ interface ChecklistItemProps {
     isChannelChecklist?: boolean;
     runOwnerId?: string;
     runCreatorId?: string;
+    disabledTaskStates?: OptionalTaskState[] | null;
     bulkEditMode?: boolean;
     isSelected?: boolean;
     onItemSelect?: () => void;
@@ -553,9 +556,7 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
     const canChangeAssignee = !props.playbookRunId || !isLockedToAssignee ||
         currentUserId === props.runOwnerId ||
         Boolean(assigneeID && assigneeID === currentUserId);
-    const assigneeDisabledReason = props.playbookRunId && isLockedToAssignee && !canChangeAssignee ?
-        formatMessage({defaultMessage: 'Only the assignee or run owner can change the assignee'}) :
-        undefined;
+    const assigneeDisabledReason = props.playbookRunId && isLockedToAssignee && !canChangeAssignee ? formatMessage({defaultMessage: 'Only the assignee or run owner can change the assignee'}) : undefined;
 
     // Renders the assignee editor above the toolbar — only when actively editing.
     // Kept separate from renderAssignTo so the toolbar Row remains unaffected.
@@ -588,30 +589,42 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
             return null;
         }
 
+        const waitingOn = props.checklistItem.state === ChecklistItemState.Blocked && Boolean(props.checklistItem.block_handback);
+
         return (
-            <AssignTo
-                participantUserIds={props.participantUserIds}
-                assignee_id={assigneeID || ''}
-                assignee_type={assigneeType}
-                assignee_property_field_id={assigneePropertyFieldID}
-                assignee_only_complete={assigneeOnlyComplete}
-                editable={canChangeAssignee && !props.readOnly && !isSkipped()}
-                disabledReason={assigneeDisabledReason}
-                onSelectedChange={onAssigneeChange}
-                onExtraOptionSelected={onExtraOptionSelected}
-                onAssigneeOnlyCompleteChange={canChangeAssignee ? onAssigneeOnlyCompleteChange : undefined}
-                onOpenChange={onAssigneeMenuOpenChange}
-                roleOptions={roleOptions}
-                propertyFields={props.propertyFields}
-                propertyValues={props.propertyValues}
-                runOwnerUserId={props.runOwnerId}
-                runCreatorUserId={props.runCreatorId}
-                mode={props.playbookRunId ? 'run' : 'template'}
-                placement={'bottom-start'}
-                isEditing={false}
-                teamId={props.teamId}
-                channelId={props.channelId}
-            />
+            <AssigneeGroup>
+                {waitingOn && (
+                    <WaitingOnLabel
+                        data-testid='task-waiting-on'
+                        title={formatMessage({defaultMessage: 'Assigned while the task is blocked. It goes back to the previous assignee when unblocked.'})}
+                    >
+                        {formatMessage({defaultMessage: 'Waiting on'})}
+                    </WaitingOnLabel>
+                )}
+                <AssignTo
+                    participantUserIds={props.participantUserIds}
+                    assignee_id={assigneeID || ''}
+                    assignee_type={assigneeType}
+                    assignee_property_field_id={assigneePropertyFieldID}
+                    assignee_only_complete={assigneeOnlyComplete}
+                    editable={canChangeAssignee && !props.readOnly && !isSkipped()}
+                    disabledReason={assigneeDisabledReason}
+                    onSelectedChange={onAssigneeChange}
+                    onExtraOptionSelected={onExtraOptionSelected}
+                    onAssigneeOnlyCompleteChange={canChangeAssignee ? onAssigneeOnlyCompleteChange : undefined}
+                    onOpenChange={onAssigneeMenuOpenChange}
+                    roleOptions={roleOptions}
+                    propertyFields={props.propertyFields}
+                    propertyValues={props.propertyValues}
+                    runOwnerUserId={props.runOwnerId}
+                    runCreatorUserId={props.runCreatorId}
+                    mode={props.playbookRunId ? 'run' : 'template'}
+                    placement={'bottom-start'}
+                    isEditing={false}
+                    teamId={props.teamId}
+                    channelId={props.channelId}
+                />
+            </AssigneeGroup>
         );
     };
 
@@ -663,9 +676,7 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
             return null;
         }
 
-        const taskActionsDisabledReason = isPlaybookEditor && betaFeaturesEnabled && requirements.length > 0 ?
-            formatMessage({defaultMessage: 'Remove task requirements before adding a message trigger.'}) :
-            undefined;
+        const taskActionsDisabledReason = isPlaybookEditor && betaFeaturesEnabled && requirements.length > 0 ? formatMessage({defaultMessage: 'Remove task requirements before adding a message trigger.'}) : undefined;
 
         return (
             <TaskActions
@@ -815,8 +826,28 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
     };
 
     const isAssigneeOnlyLocked = Boolean(
-        assigneeOnlyComplete && assigneeID && assigneeID !== currentUserId,
+        assigneeOnlyComplete && assigneeID && assigneeID !== currentUserId &&
+        props.checklistItem.block_handback?.assignee_id !== currentUserId,
     );
+
+    const changeStatus = async (next: ChecklistItemState) => {
+        if (next === ChecklistItemState.Blocked) {
+            setShowBlockModal(true);
+            return;
+        }
+        if (next === ChecklistItemState.Closed && betaFeaturesEnabled && requirements.length > 0) {
+            setFillRequirementsEditMode(false);
+            setShowFillRequirementsModal(true);
+            return;
+        }
+        const response = await props.onChange?.(next);
+        if (response?.error) {
+            toaster.add({
+                content: formatMessage({defaultMessage: "Couldn't change the task status."}),
+                toastStyle: ToastStyle.Failure,
+            });
+        }
+    };
 
     const checkBoxButton = (
         <CheckBoxButton
@@ -892,6 +923,7 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
                         roleOptions={roleOptions}
                         runOwnerId={props.runOwnerId}
                         runCreatorId={props.runCreatorId}
+                        disabledTaskStates={props.disabledTaskStates}
                         due_date={props.checklistItem.due_date}
                         onDueDateChange={onDueDateChange}
                         onDuplicateChecklistItem={props.onDuplicateChecklistItem}
@@ -910,9 +942,7 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
                         onAddRequirement={isPlaybookEditor && betaFeaturesEnabled ? () => setShowAddRequirementModal(true) : undefined}
                         hasRequirements={requirements.length > 0}
                         requirementsDisabledReason={
-                            isPlaybookEditor && betaFeaturesEnabled && haveAtleastOneEnabledAction(taskActions) && requirements.length === 0 ?
-                                formatMessage({defaultMessage: 'Disable the message trigger before adding task requirements.'}) :
-                                undefined
+                            isPlaybookEditor && betaFeaturesEnabled && haveAtleastOneEnabledAction(taskActions) && requirements.length === 0 ? formatMessage({defaultMessage: 'Disable the message trigger before adding task requirements.'}) : undefined
                         }
                         itemState={props.checklistItem.state}
                         onBlock={() => setShowBlockModal(true)}
@@ -983,6 +1013,18 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
                             setShowFillRequirementsModal(true);
                         } : undefined}
                     />
+                )}
+                {props.playbookRunId && !props.isChannelChecklist && !props.newItem && !isEditing && (
+                    <StatusRow>
+                        <TaskStatusMenu
+                            state={props.checklistItem.state}
+                            disabledStates={props.disabledTaskStates}
+                            readOnly={props.readOnly || isAssigneeOnlyLocked}
+                            readOnlyReason={isAssigneeOnlyLocked ? formatMessage({defaultMessage: 'Only the assignee can change this task'}) : undefined}
+                            onSelect={changeStatus}
+                            onOpenChange={setIsHoverMenuItemOpen}
+                        />
+                    </StatusRow>
                 )}
                 {props.playbookRunId && !props.isChannelChecklist && !isEditing && (
                     <TaskTiming item={props.checklistItem}/>
@@ -1089,6 +1131,23 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
 
 const AssigneeOnlyLockedCheckboxWrapper = styled.span`
     display: inline-flex;
+`;
+
+const AssigneeGroup = styled.div`
+    display: inline-flex;
+    align-items: center;
+    gap: var(--spacing-xxxs);
+`;
+
+const WaitingOnLabel = styled.span`
+    color: rgba(var(--center-channel-color-rgb), 0.64);
+    font-size: 12px;
+    line-height: 16px;
+`;
+
+const StatusRow = styled.div`
+    display: flex;
+    margin: 4px 0 0 36px;
 `;
 
 export const CheckboxContainer = styled.div`

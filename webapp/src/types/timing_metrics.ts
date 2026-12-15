@@ -10,6 +10,8 @@ export enum TimingPointType {
     RunStarted = 'run_started',
     TaskStarted = 'task_started',
     TaskFinished = 'task_finished',
+    PhaseStarted = 'phase_started',
+    PhaseDone = 'phase_done',
 }
 
 export const TIMING_INDUSTRY_NAMES = ['MTTA', 'MTTC', 'MTTR'];
@@ -17,6 +19,7 @@ export const TIMING_INDUSTRY_NAMES = ['MTTA', 'MTTC', 'MTTR'];
 export interface TimingPoint {
     type: TimingPointType;
     item_id?: string;
+    phase_id?: string;
 }
 
 export interface TimingMetric {
@@ -47,6 +50,7 @@ export interface TimingMetricResult {
     ended_at: number;
     value_millis: number;
     status: TimingMetricStatus;
+    reopened?: boolean;
 }
 
 export interface TimingReportMetric {
@@ -59,9 +63,12 @@ export interface TimingReportMetric {
     missed_count: number;
     in_progress_count: number;
     unmeasurable_count: number;
+    not_reached_count: number;
+    reopened_count: number;
     median_millis: number;
     p90_millis: number;
     hit_rate: number;
+    not_reached_rate: number;
 }
 
 export interface TimingReportRow {

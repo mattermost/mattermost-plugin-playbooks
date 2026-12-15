@@ -33,6 +33,7 @@ import {
 } from 'src/types/playbook';
 import {AdminNotificationType} from 'src/constants';
 import {ChannelAction} from 'src/types/channel_actions';
+import {TimelineEvent, TimelineVerification} from 'src/types/rhs';
 import {EmptyPlaybookStats, PlaybookStats, SiteStats} from 'src/types/stats';
 
 import manifest from './manifest';
@@ -592,6 +593,14 @@ export async function clientRemoveTimelineEvent(playbookRunID: string, entryID: 
         method: 'delete',
         body: '',
     });
+}
+
+export async function clientAddTimelineEvent(playbookRunID: string, event: {event_at: number, summary: string, details: string}) {
+    return doPost<TimelineEvent>(`${apiUrl}/runs/${playbookRunID}/timeline`, JSON.stringify(event));
+}
+
+export async function clientVerifyTimeline(playbookRunID: string) {
+    return doGet<TimelineVerification>(`${apiUrl}/runs/${playbookRunID}/timeline/verify`);
 }
 
 // fetchSiteStats collect the stats we want to expose in system console

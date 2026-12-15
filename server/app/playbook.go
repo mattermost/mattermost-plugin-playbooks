@@ -110,6 +110,9 @@ type Playbook struct {
 
 	TimingMetrics []TimingMetric `json:"timing_metrics" export:"timing_metrics"`
 
+	// DisabledTaskStates are the OptionalTaskStates people cannot move this playbook's tasks to.
+	DisabledTaskStates []string `json:"disabled_task_states" export:"disabled_task_states"`
+
 	// Deprecated: preserved for backwards compatibility with v1.27
 	BroadcastEnabled             bool `json:"broadcast_enabled" export:"-"`
 	WebhookOnStatusUpdateEnabled bool `json:"webhook_on_status_update_enabled" export:"-"`
@@ -179,6 +182,7 @@ func (p Playbook) Clone() Playbook {
 	newPlaybook.Checklists = newChecklists
 	newPlaybook.Metrics = append([]PlaybookMetricConfig(nil), p.Metrics...)
 	newPlaybook.TimingMetrics = append([]TimingMetric(nil), p.TimingMetrics...)
+	newPlaybook.DisabledTaskStates = append([]string(nil), p.DisabledTaskStates...)
 	if p.CustomPhases != nil {
 		newPlaybook.CustomPhases = append([]CustomPhase{}, p.CustomPhases...)
 	}
@@ -362,6 +366,10 @@ type ChecklistItem struct {
 
 	// BlockedByUserIDs are the users the item is waiting on. Only set while State is "blocked".
 	BlockedByUserIDs []string `json:"blocked_by_user_ids,omitempty" export:"-"`
+
+	// BlockHandback is set while the item is blocked and was assigned to the first user it is
+	// blocked by. Unblocking restores this assignment.
+	BlockHandback *BlockHandback `json:"block_handback,omitempty" export:"-"`
 
 	// AssigneeID is the identifier of the user to whom this item is assigned.
 	AssigneeID string `json:"assignee_id" export:"-"`

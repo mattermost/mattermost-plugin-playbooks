@@ -5,7 +5,7 @@ import {PlaybookRunType, RunStatus} from 'src/graphql/generated/graphql';
 import {PropertyField, PropertyValue} from 'src/types/properties';
 
 import {TimelineEvent} from 'src/types/rhs';
-import {Checklist, ChecklistItem} from 'src/types/playbook';
+import {Checklist, ChecklistItem, OptionalTaskState} from 'src/types/playbook';
 import {TimingMetric} from 'src/types/timing_metrics';
 
 // Re-export for backward compatibility
@@ -62,6 +62,7 @@ export interface PlaybookRun {
     metrics_data: RunMetricData[];
     timing_metrics?: TimingMetric[];
     exercise?: boolean;
+    disabled_task_states?: OptionalTaskState[] | null;
 
     /** Whether a channel member should be created when a new participant joins the run */
     create_channel_member_on_new_participant: boolean;

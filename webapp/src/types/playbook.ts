@@ -85,6 +85,7 @@ export interface PlaybookWithChecklist extends Playbook {
 
     playbook_type?: PlaybookType;
     timing_metrics?: TimingMetric[];
+    disabled_task_states?: OptionalTaskState[] | null;
 
     run_number_prefix: string;
     next_run_number: number;
@@ -139,12 +140,24 @@ export enum ChecklistItemState {
     Blocked = 'blocked',
 }
 
+export type OptionalTaskState = ChecklistItemState.InProgress | ChecklistItemState.Blocked | ChecklistItemState.Skip;
+
+export const OPTIONAL_TASK_STATES: OptionalTaskState[] = [ChecklistItemState.InProgress, ChecklistItemState.Blocked, ChecklistItemState.Skip];
+
+export const isTaskStateDisabled = (disabled: OptionalTaskState[] | null | undefined, state: ChecklistItemState) => Boolean(disabled?.includes(state as OptionalTaskState));
+
 export const AssigneeTypeOwner = 'owner';
 export const AssigneeTypeCreator = 'creator';
 export const AssigneeTypePropertyUser = 'property_user';
 
 export const isRoleBasedAssigneeType = (type: string): boolean =>
     type === AssigneeTypeOwner || type === AssigneeTypeCreator || type === AssigneeTypePropertyUser;
+
+export interface BlockHandback {
+    assignee_id: string;
+    assignee_type: string;
+    assignee_property_field_id: string;
+}
 
 export interface ChecklistItem {
     id?: string;
@@ -154,6 +167,7 @@ export interface ChecklistItem {
     state_modified: number;
     blocked_reason?: string;
     blocked_by_user_ids?: string[];
+    block_handback?: BlockHandback;
     assignee_id: string;
     assignee_type: string;
     assignee_modified: number;
