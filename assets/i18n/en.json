@@ -483,6 +483,10 @@
     "translation": "Running"
   },
   {
+    "id": "app.report.run.timing.status.unmeasurable",
+    "translation": "Can't be measured"
+  },
+  {
     "id": "app.report.run.timing.still_blocked",
     "translation": "still blocked"
   },

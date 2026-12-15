@@ -232,9 +232,9 @@ func TestPlaybookRunStore_TimelineChain(t *testing.T) {
 		receipts, err := iStore.GetTimelineReceipts(run.ID)
 		require.NoError(t, err)
 		require.Len(t, receipts, 1)
-		legacy, err := iStore.GetUnchainedTimelineEventCount(run.ID)
+		state, err := iStore.GetTimelineChainState(run.ID)
 		require.NoError(t, err)
-		return app.VerifyTimelineChain(events, receipts, legacy)
+		return app.VerifyTimelineChain(events, receipts, state)
 	}
 
 	result := verify()
@@ -257,4 +257,47 @@ func TestPlaybookRunStore_TimelineChain(t *testing.T) {
 	result = verify()
 	require.False(t, result.Valid)
 	require.Equal(t, second.ID, result.BrokenAtEventID)
+}
+
+func TestPlaybookRunStore_TimelineChainTail(t *testing.T) {
+	db := setupTestDB(t)
+	iStore := setupPlaybookRunStore(t, db)
+	store := setupSQLStore(t, db)
+	setupChannelsTable(t, db)
+	setupPostsTable(t, db)
+
+	run := NewBuilder(nil).WithName("chained run").ToPlaybookRun()
+	run, err := iStore.CreatePlaybookRun(run)
+	require.NoError(t, err)
+	createPlaybookRunChannel(t, store, run)
+
+	addEvent := func(summary string) *app.TimelineEvent {
+		event, err := iStore.CreateTimelineEvent(&app.TimelineEvent{PlaybookRunID: run.ID, EventAt: 1, EventType: app.ManualEvent, Summary: summary})
+		require.NoError(t, err)
+		return event
+	}
+	verify := func() app.TimelineVerification {
+		events, err := iStore.GetTimelineChain(run.ID)
+		require.NoError(t, err)
+		receipts, err := iStore.GetTimelineReceipts(run.ID)
+		require.NoError(t, err)
+		state, err := iStore.GetTimelineChainState(run.ID)
+		require.NoError(t, err)
+		return app.VerifyTimelineChain(events, receipts, state)
+	}
+
+	addEvent("first")
+	last := addEvent("second")
+	state, err := iStore.GetTimelineChainState(run.ID)
+	require.NoError(t, err)
+	require.Equal(t, app.TimelineChainState{HeadSeq: last.ChainSeq, HeadHash: last.Hash}, state)
+	require.True(t, verify().Valid)
+
+	_, err = db.Exec("DELETE FROM IR_TimelineEvent WHERE ID = $1", last.ID)
+	require.NoError(t, err)
+	require.False(t, verify().Valid, "the newest event was removed")
+
+	next := addEvent("third")
+	require.Equal(t, last.ChainSeq+1, next.ChainSeq, "chaining continues from the recorded head")
+	require.False(t, verify().Valid, "a new event does not hide the removal")
 }

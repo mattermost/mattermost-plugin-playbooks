@@ -154,7 +154,7 @@ type RenderTimingMetric struct {
 	IndustryName string
 	TargetMs     int64
 	ValueMs      int64
-	// Status is "met", "missed", "done", "running" or "not_started".
+	// Status is "met", "missed", "done", "running", "not_started" or "unmeasurable".
 	Status   string
 	Reopened bool
 }

@@ -49,7 +49,7 @@ func (p *PlaybooksToolProvider) addMCPHelperReportTools(server *mcphelper.Server
 		toolExportRunReport)
 
 	addMCPHelperTool(server, p.clientFactory, "list_report_templates",
-		"List the report templates an admin configured, with the sections each includes, such as a board pack or an auditor record. Pass a template's id to export_run_report.",
+		"List the report templates an admin configured, with the sections each includes, such as a board pack or an auditor record. Pass a template's id to export_run_report. Example: {}",
 		toolListReportTemplates)
 }
 

@@ -861,3 +861,19 @@ func TestReportServiceStopsWaitingForPicturesAtTheDeadline(t *testing.T) {
 	require.Empty(t, users["slow-0"].Avatar)
 	api.AssertNotCalled(t, "GetProfileImage", fmt.Sprintf("slow-%d", 2*avatarFetchConcurrency-1))
 }
+
+func TestWithAttachmentText(t *testing.T) {
+	card := []*model.MessageAttachment{{Title: "Alert", Text: "CPU high"}}
+
+	t.Run("keeps the message's code indentation", func(t *testing.T) {
+		post := &model.Post{Message: "    curl example.test\n"}
+		post.AddProp(model.PostPropsAttachments, card)
+		require.Equal(t, "    curl example.test\n\n> Alert\n>\n> CPU high", withAttachmentText(post))
+	})
+
+	t.Run("leaves out an empty message", func(t *testing.T) {
+		post := &model.Post{Message: "  "}
+		post.AddProp(model.PostPropsAttachments, card)
+		require.Equal(t, "> Alert\n>\n> CPU high", withAttachmentText(post))
+	})
+}

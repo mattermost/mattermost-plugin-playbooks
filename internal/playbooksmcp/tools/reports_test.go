@@ -61,6 +61,10 @@ func TestToolExportRunReport(t *testing.T) {
 			_, err := toolExportRunReport(context.Background(), client, args)
 			assert.Error(t, err)
 			assert.Empty(t, client.getEndpoint)
+			assert.Empty(t, client.postEndpoint)
+			assert.Empty(t, client.putEndpoint)
+			assert.Empty(t, client.putEndpoints)
+			assert.Empty(t, client.deleteEndpoint)
 		})
 	}
 }

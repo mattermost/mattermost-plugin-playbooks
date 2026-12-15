@@ -124,6 +124,8 @@ func (b *builder) metricStatus(status string) string {
 		return b.T("app.report.run.timing.status.done")
 	case "running":
 		return b.T("app.report.run.timing.status.running")
+	case "unmeasurable":
+		return b.T("app.report.run.timing.status.unmeasurable")
 	default:
 		return b.T("app.report.run.timing.status.not_started")
 	}

@@ -18,6 +18,12 @@ func TestParseTemplates(t *testing.T) {
 		assert.Empty(t, templates)
 	})
 
+	t.Run("counts characters, not bytes", func(t *testing.T) {
+		templates, err := ParseTemplates(`[{"id":"a","name":"` + strings.Repeat("é", 120) + `","marking":"` + strings.Repeat("機", 120) + `"}]`)
+		require.NoError(t, err)
+		require.Len(t, templates, 1)
+	})
+
 	t.Run("parses a valid template", func(t *testing.T) {
 		templates, err := ParseTemplates(`[{"id":"acme","name":"ACME","default":true,"logo":"data:image/png;base64,iVBORw0KGgo=","marking":"CONFIDENTIAL","sections":["timing","summary"]}]`)
 		require.NoError(t, err)

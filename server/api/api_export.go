@@ -250,7 +250,8 @@ func (h *ExportHandler) exportRun(c *Context, w http.ResponseWriter, r *http.Req
 // downloads it or, for HTML, browser-prints it to PDF. The HTML report
 // carries its own Content-Security-Policy for when it's opened. An inline
 // HTML report opens in the browser, ready to print, in a sandbox with no
-// scripts and no access to the site's origin.
+// scripts and no access to the site's origin. The sandbox allows modals
+// because browsers block printing without them.
 func (h *ExportHandler) writeReportResponse(w http.ResponseWriter, format string, data []byte, filename string, trunc report.Truncation, inline bool) {
 	contentType := "text/html; charset=utf-8"
 	if format == formatMarkdown {
@@ -261,7 +262,7 @@ func (h *ExportHandler) writeReportResponse(w http.ResponseWriter, format string
 	disposition := buildContentDisposition(filename, format)
 	if inline {
 		disposition = "inline" + strings.TrimPrefix(disposition, "attachment")
-		w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+		w.Header().Set("Content-Security-Policy", "sandbox allow-modals; default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 	}
 	w.Header().Set("Content-Disposition", disposition)
 	w.Header().Set("Cache-Control", "no-store")

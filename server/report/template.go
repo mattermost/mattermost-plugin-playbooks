@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 )
 
 // Section keys, as used by ?sections= and by a template's section order.
@@ -112,16 +113,16 @@ func (t Template) validate() error {
 	if !templateIDPattern.MatchString(t.ID) {
 		return fmt.Errorf("id must be 1 to 64 lowercase letters, digits, - or _")
 	}
-	if strings.TrimSpace(t.Name) == "" || len(t.Name) > maxTemplateText {
+	if strings.TrimSpace(t.Name) == "" || utf8.RuneCountInString(t.Name) > maxTemplateText {
 		return fmt.Errorf("name must be 1 to %d characters", maxTemplateText)
 	}
-	if len(t.Organization) > maxTemplateText || len(t.Marking) > maxTemplateText {
+	if utf8.RuneCountInString(t.Organization) > maxTemplateText || utf8.RuneCountInString(t.Marking) > maxTemplateText {
 		return fmt.Errorf("organization and marking must be at most %d characters", maxTemplateText)
 	}
-	if len(t.Footer) > maxTemplateFooter {
+	if utf8.RuneCountInString(t.Footer) > maxTemplateFooter {
 		return fmt.Errorf("footer must be at most %d characters", maxTemplateFooter)
 	}
-	if len(t.Letterhead) > maxTemplateFooter || strings.Count(t.Letterhead, "\n") >= maxLetterheadLines {
+	if utf8.RuneCountInString(t.Letterhead) > maxTemplateFooter || strings.Count(t.Letterhead, "\n") >= maxLetterheadLines {
 		return fmt.Errorf("letterhead must be at most %d lines and %d characters", maxLetterheadLines, maxTemplateFooter)
 	}
 	if t.Logo != "" {

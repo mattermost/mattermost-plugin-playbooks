@@ -353,6 +353,9 @@ func (s *ReportService) fetchTranscript(ctx context.Context, channelID string, s
 			if len(posts) >= maxTranscriptPosts {
 				return posts, report.Truncation{Hit: true, Reason: "posts"}, nil
 			}
+			if err := ctx.Err(); err != nil {
+				return posts, report.Truncation{Hit: true, Reason: "timeout"}, err
+			}
 			message := withAttachmentText(post)
 			if bytes += int64(len(message)); bytes > maxTranscriptBytes {
 				return posts, report.Truncation{Hit: true, Reason: "bytes"}, nil
@@ -366,7 +369,7 @@ func (s *ReportService) fetchTranscript(ctx context.Context, channelID string, s
 				CreateAt: post.CreateAt,
 				Message:  message,
 				RootID:   post.RootId,
-				Files:    s.postFiles(post),
+				Files:    s.postFiles(ctx, post),
 			})
 		}
 		if lastPage {
@@ -376,8 +379,8 @@ func (s *ReportService) fetchTranscript(ctx context.Context, channelID string, s
 }
 
 // postFiles names a post's attached files, from its metadata when the post
-// carries it.
-func (s *ReportService) postFiles(post *model.Post) []report.RenderFile {
+// carries it. Once ctx ends, files not in the metadata are left unreadable.
+func (s *ReportService) postFiles(ctx context.Context, post *model.Post) []report.RenderFile {
 	if len(post.FileIds) == 0 {
 		return nil
 	}
@@ -392,7 +395,7 @@ func (s *ReportService) postFiles(post *model.Post) []report.RenderFile {
 	files := make([]report.RenderFile, 0, len(post.FileIds))
 	for _, id := range post.FileIds {
 		info := known[id]
-		if info == nil {
+		if info == nil && ctx.Err() == nil {
 			info, _ = s.pluginAPI.File.GetInfo(id)
 		}
 		if info == nil || info.DeleteAt != 0 {
@@ -411,7 +414,10 @@ func withAttachmentText(post *model.Post) string {
 	if len(attachments) == 0 {
 		return post.Message
 	}
-	parts := []string{post.Message}
+	var parts []string
+	if strings.TrimSpace(post.Message) != "" {
+		parts = append(parts, strings.TrimRight(post.Message, " \t\n"))
+	}
 	for _, a := range attachments {
 		if a == nil {
 			continue
@@ -437,7 +443,7 @@ func withAttachmentText(post *model.Post) string {
 			parts = append(parts, "> "+strings.Join(lines, "\n>\n> "))
 		}
 	}
-	return strings.TrimSpace(strings.Join(parts, "\n\n"))
+	return strings.Join(parts, "\n\n")
 }
 
 // buildTiming measures the run's timing, naming each task that has any.

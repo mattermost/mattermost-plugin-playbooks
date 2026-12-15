@@ -140,6 +140,6 @@ func TestExport_WriteReportResponse(t *testing.T) {
 		w := httptest.NewRecorder()
 		h.writeReportResponse(w, formatHTML, []byte("<html></html>"), "run", report.Truncation{}, true)
 		assert.True(t, strings.HasPrefix(w.Header().Get("Content-Disposition"), "inline;"))
-		assert.True(t, strings.HasPrefix(w.Header().Get("Content-Security-Policy"), "sandbox;"))
+		assert.True(t, strings.HasPrefix(w.Header().Get("Content-Security-Policy"), "sandbox allow-modals;"))
 	})
 }
