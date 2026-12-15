@@ -40,11 +40,11 @@ const pickAgent = (agents: AIAgent[], preferredId: string) => (
     agents.find((a) => a.id === preferredId) ?? agents.find((a) => a.isDefault) ?? agents[0] ?? null
 );
 
-type DraftState = {storage?: {storage?: Record<string, {value?: {message?: string, fileInfos?: unknown[]}}>}};
+type DraftState = {storage?: {storage?: Record<string, {value?: {message?: string, fileInfos?: unknown[], uploadsInProgress?: unknown[]}}>}};
 
 const hasUnsentDraft = (state: GlobalState, channelId: string) => {
     const draft = (state as GlobalState & DraftState).storage?.storage?.[`draft_${channelId}`]?.value;
-    return Boolean(draft?.message?.trim() || draft?.fileInfos?.length);
+    return Boolean(draft?.message?.trim() || draft?.fileInfos?.length || draft?.uploadsInProgress?.length);
 };
 
 type PluginsState = {plugins?: {components?: {RightHandSidebarComponent?: Array<{id: string, pluginId: string}>}}};

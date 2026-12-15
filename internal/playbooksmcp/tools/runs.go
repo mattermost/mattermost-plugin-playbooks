@@ -6,12 +6,15 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"strings"
 
 	"github.com/mattermost/mattermost-plugin-agents/public/mcphelper"
 )
+
+const linkExistingChannelMode = "link_existing_channel"
 
 // --- Argument structs ---
 
@@ -38,7 +41,7 @@ type RunPlaybookArgs struct {
 	PlaybookID string `json:"playbook_id" jsonschema:"ID of the playbook to run. Call list_playbooks first to find it."`
 	Name       string `json:"name,omitempty" jsonschema:"Name of the run, usually a short title of what the user described. Required when the run creates a new channel, unless the playbook sets a fixed run name."`
 	Summary    string `json:"summary,omitempty" jsonschema:"Optional summary of the run, from the user's description"`
-	ChannelID  string `json:"channel_id,omitempty" jsonschema:"Optional existing channel to run in. If omitted, the playbook's channel settings apply, usually creating a new channel."`
+	ChannelID  string `json:"channel_id,omitempty" jsonschema:"Existing channel to run in. If omitted, the playbook's channel settings apply: a new channel, or the playbook's linked channel. Required when the playbook runs in an existing channel without a linked one; ask the user which channel."`
 }
 
 type CreateChecklistSection struct {
@@ -292,6 +295,14 @@ func toolRunPlaybook(ctx context.Context, client APIClient, args RunPlaybookArgs
 		return "", fmt.Errorf("failed to get playbook: %w", err)
 	}
 
+	channelID := args.ChannelID
+	if channelID == "" && playbook.ChannelMode == linkExistingChannelMode {
+		if playbook.ChannelID == "" {
+			return "", errors.New("this playbook runs in an existing channel: ask the user which channel to use and pass its channel_id")
+		}
+		channelID = playbook.ChannelID
+	}
+
 	ownerUserID, err := client.GetCurrentUserID(ctx)
 	if err != nil {
 		return "", fmt.Errorf("failed to get current user ID: %w", err)
@@ -303,8 +314,8 @@ func toolRunPlaybook(ctx context.Context, client APIClient, args RunPlaybookArgs
 		"team_id":       playbook.TeamID,
 		"playbook_id":   args.PlaybookID,
 	}
-	if args.ChannelID != "" {
-		body["channel_id"] = args.ChannelID
+	if channelID != "" {
+		body["channel_id"] = channelID
 	}
 	if summary := strings.TrimSpace(args.Summary); summary != "" {
 		body["summary"] = summary

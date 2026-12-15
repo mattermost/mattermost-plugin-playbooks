@@ -142,6 +142,19 @@ describe('AskAIReportMenuItem', () => {
         expect(mockDispatch).toHaveBeenCalledWith({type: 'UPDATE_RHS_STATE', state: 'plugin', pluggableId: 'ai-rhs'});
     });
 
+    it('treats a file still uploading as an unsent draft', async () => {
+        mockState = {...agentsPanel, storage: {storage: {draft_dm1: {value: {message: '', fileInfos: [], uploadsInProgress: ['client-file-1']}}}}};
+        jest.mocked(fetchAIAgents).mockResolvedValue([agent]);
+        await renderItem();
+
+        await act(async () => {
+            fireEvent.click(screen.getByTestId('ask-ai-report'));
+        });
+
+        expect(saveChannelDraft).not.toHaveBeenCalled();
+        expect(copyToClipboard).toHaveBeenCalled();
+    });
+
     it("drafts to the user's selected agent, then the default one", async () => {
         const other = {id: 'bot2', username: 'other', displayName: 'Other', dmChannelID: 'dm2'};
         const fallback = {id: 'bot3', username: 'fallback', displayName: 'Fallback', dmChannelID: 'dm3', isDefault: true};

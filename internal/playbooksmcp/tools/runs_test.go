@@ -60,6 +60,27 @@ func TestToolRunPlaybook(t *testing.T) {
 		assert.Equal(t, channelID, client.postBody.(map[string]any)["channel_id"])
 	})
 
+	t.Run("uses the linked channel of an existing-channel playbook", func(t *testing.T) {
+		client := newClient()
+		client.listPlaybooks.Items[0].ChannelMode = linkExistingChannelMode
+		client.listPlaybooks.Items[0].ChannelID = channelID
+
+		_, err := toolRunPlaybook(context.Background(), client, RunPlaybookArgs{PlaybookID: playbookID, Name: "Run"})
+		require.NoError(t, err)
+
+		assert.Equal(t, channelID, client.postBody.(map[string]any)["channel_id"])
+	})
+
+	t.Run("asks for a channel when an existing-channel playbook has none linked", func(t *testing.T) {
+		client := newClient()
+		client.listPlaybooks.Items[0].ChannelMode = linkExistingChannelMode
+
+		_, err := toolRunPlaybook(context.Background(), client, RunPlaybookArgs{PlaybookID: playbookID, Name: "Run"})
+
+		assert.ErrorContains(t, err, "ask the user which channel")
+		assert.Empty(t, client.postEndpoint)
+	})
+
 	t.Run("rejects invalid IDs before calling the server", func(t *testing.T) {
 		for _, args := range []RunPlaybookArgs{
 			{PlaybookID: "bad"},
