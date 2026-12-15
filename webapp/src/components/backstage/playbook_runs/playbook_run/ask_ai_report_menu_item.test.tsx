@@ -40,8 +40,15 @@ jest.mock('mattermost-redux/selectors/entities/teams', () => ({
     getCurrentTeam: () => ({name: 'acme'}),
 }));
 
+let mockState: Record<string, unknown> = {};
+const mockDispatch = jest.fn();
 jest.mock('src/hooks/redux', () => ({
-    useAppSelector: (selector: (state: unknown) => unknown) => selector({}),
+    useAppDispatch: () => mockDispatch,
+    useAppSelector: (selector: (state: unknown) => unknown) => selector(mockState),
+}));
+
+jest.mock('mattermost-redux/selectors/entities/preferences', () => ({
+    get: (state: {preferredAgent?: string}) => state.preferredAgent ?? '',
 }));
 
 jest.mock('src/browser_routing', () => ({
@@ -86,6 +93,67 @@ describe('AskAIReportMenuItem', () => {
     beforeEach(() => {
         jest.clearAllMocks();
         resetAIAgentsForTesting();
+        mockState = {};
+    });
+
+    const agentsPanel = {plugins: {components: {RightHandSidebarComponent: [
+        {id: 'pb-rhs', pluginId: 'playbooks'},
+        {id: 'ai-rhs', pluginId: 'mattermost-ai'},
+    ]}}};
+
+    it('opens the Agents chat panel with the draft when the panel is available', async () => {
+        mockState = agentsPanel;
+        jest.mocked(fetchAIAgents).mockResolvedValue([agent]);
+        jest.mocked(saveChannelDraft).mockResolvedValue({} as never);
+        await renderItem();
+
+        await act(async () => {
+            fireEvent.click(screen.getByTestId('ask-ai-report'));
+        });
+
+        expect(saveChannelDraft).toHaveBeenCalledWith('me', 'dm1', expect.stringContaining('run ID run1'));
+        expect(mockDispatch).toHaveBeenCalledWith(expect.objectContaining({
+            type: 'SET_GLOBAL_ITEM',
+            data: expect.objectContaining({name: 'draft_dm1', value: expect.objectContaining({channelId: 'dm1', show: true})}),
+        }));
+        expect(mockDispatch).toHaveBeenCalledWith({type: 'UPDATE_RHS_STATE', state: 'plugin', pluggableId: 'ai-rhs'});
+        expect(mockDispatch).toHaveBeenCalledWith({type: 'AI_RHS_SET_TAB', tab: 'new'});
+        expect(navigateToUrl).not.toHaveBeenCalled();
+    });
+
+    it("drafts to the user's selected agent, then the default one", async () => {
+        const other = {id: 'bot2', username: 'other', displayName: 'Other', dmChannelID: 'dm2'};
+        const fallback = {id: 'bot3', username: 'fallback', displayName: 'Fallback', dmChannelID: 'dm3', isDefault: true};
+        jest.mocked(fetchAIAgents).mockResolvedValue([agent, other, fallback]);
+        jest.mocked(saveChannelDraft).mockResolvedValue({} as never);
+
+        mockState = {...agentsPanel, preferredAgent: 'bot2'};
+        await renderItem();
+        await act(async () => {
+            fireEvent.click(screen.getByTestId('ask-ai-report'));
+        });
+        expect(saveChannelDraft).toHaveBeenLastCalledWith('me', 'dm2', expect.any(String));
+
+        mockState = {...agentsPanel, preferredAgent: 'gone'};
+        await renderItem();
+        await act(async () => {
+            fireEvent.click(screen.getAllByTestId('ask-ai-report')[1]);
+        });
+        expect(saveChannelDraft).toHaveBeenLastCalledWith('me', 'dm3', expect.any(String));
+    });
+
+    it('opens the DM without saving to the panel when the draft fails', async () => {
+        mockState = agentsPanel;
+        jest.mocked(fetchAIAgents).mockResolvedValue([agent]);
+        jest.mocked(saveChannelDraft).mockRejectedValue(new Error('drafts off'));
+        await renderItem();
+
+        await act(async () => {
+            fireEvent.click(screen.getByTestId('ask-ai-report'));
+        });
+
+        expect(mockDispatch).not.toHaveBeenCalled();
+        expect(navigateToUrl).toHaveBeenCalledWith('/acme/messages/@ai');
     });
 
     it('is hidden without an agent', async () => {
@@ -95,7 +163,7 @@ describe('AskAIReportMenuItem', () => {
         expect(screen.queryByTestId('ask-ai-report')).toBeNull();
     });
 
-    it("drafts a request in the agent's DM and opens it", async () => {
+    it("drafts a request in the agent's DM and opens the DM without the Agents panel", async () => {
         jest.mocked(fetchAIAgents).mockResolvedValue([agent]);
         jest.mocked(saveChannelDraft).mockResolvedValue({} as never);
         await renderItem();

@@ -928,6 +928,7 @@ export type AIAgent = {
     username: string;
     displayName: string;
     dmChannelID: string;
+    isDefault?: boolean;
 };
 
 export const fetchAIAgents = async (): Promise<AIAgent[]> => {
