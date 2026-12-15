@@ -44,6 +44,14 @@ describe('TimelineIntegrityNotice', () => {
         expect(renderNotice(verification({unchained_events: 2}))).toContain('2 older events were recorded before checks existed.');
     });
 
+    it('does not claim the timeline is intact when nothing was checked', () => {
+        const text = renderNotice(verification({chained_events: 0, receipts_checked: 0, unchained_events: 3}));
+
+        expect(text).not.toContain('The timeline is intact');
+        expect(text).toContain("There's nothing to check yet");
+        expect(text).toContain("3 events were recorded before checks existed, so they can't be verified.");
+    });
+
     it('warns when the timeline was changed', () => {
         const text = renderNotice(verification({valid: false, reason: 'an event was changed after it was recorded'}));
 

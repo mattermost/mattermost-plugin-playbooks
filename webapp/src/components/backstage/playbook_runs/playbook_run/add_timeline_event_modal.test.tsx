@@ -69,6 +69,36 @@ describe('AddTimelineEventModal', () => {
         expect(onClose).toHaveBeenCalled();
     });
 
+    it("does not close another run's modal when an earlier save finishes", async () => {
+        let finishSave: () => void = () => {};
+        jest.mocked(clientAddTimelineEvent).mockReturnValue(new Promise((resolve) => {
+            finishSave = () => resolve(undefined);
+        }));
+        const onClose = jest.fn();
+        const modal = (runId: string) => (
+            <IntlProvider locale='en'>
+                <AddTimelineEventModal
+                    playbookRunId={runId}
+                    open={true}
+                    onClose={onClose}
+                />
+            </IntlProvider>
+        );
+        const {rerender} = render(modal('run1'));
+
+        fireEvent.change(field('add-timeline-event-summary'), {target: {value: 'Vendor confirmed the outage'}});
+        await act(async () => {
+            fireEvent.click(saveButton());
+        });
+        rerender(modal('run2'));
+        await act(async () => {
+            finishSave();
+        });
+
+        expect(clientAddTimelineEvent).toHaveBeenCalledWith('run1', expect.anything());
+        expect(onClose).not.toHaveBeenCalled();
+    });
+
     it('does not allow a time in the future', () => {
         renderModal();
 

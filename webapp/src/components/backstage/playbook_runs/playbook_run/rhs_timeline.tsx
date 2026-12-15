@@ -47,25 +47,25 @@ const RHSTimeline = ({playbookRun, role, options, selectOption, eventsFilter}: P
     const [addingEvent, setAddingEvent] = useState(false);
     const [verifying, setVerifying] = useState(false);
     const [verification, setVerification] = useState<TimelineVerification | 'error' | null>(null);
-    const currentRunId = useRef(playbookRun.id);
+    const latestVerifyRequest = useRef(0);
 
     useEffect(() => {
-        currentRunId.current = playbookRun.id;
+        latestVerifyRequest.current++;
         setVerification(null);
         setVerifying(false);
         setAddingEvent(false);
     }, [playbookRun.id]);
 
     const verify = async () => {
-        const runId = playbookRun.id;
+        const request = ++latestVerifyRequest.current;
         setVerifying(true);
         let result: TimelineVerification | 'error';
         try {
-            result = (await clientVerifyTimeline(runId)) ?? 'error';
+            result = (await clientVerifyTimeline(playbookRun.id)) ?? 'error';
         } catch {
             result = 'error';
         }
-        if (currentRunId.current === runId) {
+        if (latestVerifyRequest.current === request) {
             setVerification(result);
             setVerifying(false);
         }
