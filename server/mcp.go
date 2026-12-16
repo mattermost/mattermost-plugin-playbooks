@@ -93,6 +93,17 @@ func (c *pluginMCPClient) Get(ctx context.Context, endpoint string, params url.V
 	return c.do(ctx, http.MethodGet, endpoint, nil, result)
 }
 
+func (c *pluginMCPClient) GetText(ctx context.Context, endpoint string, params url.Values) (string, error) {
+	if len(params) > 0 {
+		endpoint += "?" + params.Encode()
+	}
+	var buf bytes.Buffer
+	if err := c.do(ctx, http.MethodGet, endpoint, nil, &buf); err != nil {
+		return "", err
+	}
+	return buf.String(), nil
+}
+
 func (c *pluginMCPClient) Post(ctx context.Context, endpoint string, body any, result any) error {
 	return c.do(ctx, http.MethodPost, endpoint, body, result)
 }
@@ -110,6 +121,10 @@ func (c *pluginMCPClient) GetCurrentUserID(context.Context) (string, error) {
 		return "", fmt.Errorf("missing Mattermost user ID")
 	}
 	return c.userID, nil
+}
+
+func (c *pluginMCPClient) GetSiteURL() string {
+	return strings.TrimRight(c.siteURL, "/")
 }
 
 func (c *pluginMCPClient) GetPlaybookURL(playbookID string) string {
@@ -146,6 +161,12 @@ func (c *pluginMCPClient) do(ctx context.Context, method, endpoint string, body 
 			return fmt.Errorf("API error (status %d); failed to read response body: %w", resp.StatusCode, err)
 		}
 		return fmt.Errorf("API error (status %d): %s", resp.StatusCode, string(data))
+	}
+	if w, ok := result.(io.Writer); ok {
+		if _, err := io.Copy(w, resp.Body); err != nil {
+			return fmt.Errorf("failed to read response: %w", err)
+		}
+		return nil
 	}
 	if result != nil {
 		if err := json.NewDecoder(resp.Body).Decode(result); err != nil {

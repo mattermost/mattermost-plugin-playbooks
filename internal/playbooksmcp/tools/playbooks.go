@@ -191,6 +191,9 @@ type playbookSummary struct {
 	TeamID   string `json:"team_id"`
 	Public   bool   `json:"public"`
 	DeleteAt int64  `json:"delete_at"`
+
+	ChannelMode string `json:"channel_mode,omitempty"`
+	ChannelID   string `json:"channel_id,omitempty"`
 }
 
 type listPlaybooksResponse struct {

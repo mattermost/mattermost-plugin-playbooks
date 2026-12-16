@@ -59,6 +59,18 @@ describe('runsNeedingAttention', () => {
         expect(items[1].overdueSince).toBe(NOW - (1.5 * HOUR));
     });
 
+    it('does not count blocked tasks hidden by a condition', () => {
+        const hidden = run('hidden', {}, 1);
+        hidden.checklists[0].items[0].condition_action = 'hidden';
+        const partlyHidden = run('partly', {}, 2);
+        partlyHidden.checklists[0].items[0].condition_action = 'hidden';
+
+        const items = runsNeedingAttention([hidden, partlyHidden], NOW);
+
+        expect(items.map((item) => item.runId)).toEqual(['partly']);
+        expect(items[0].blockedTasks).toBe(1);
+    });
+
     it('ignores late updates when status updates are off or none is scheduled', () => {
         expect(runsNeedingAttention([
             run('off', {...overdue, status_update_enabled: false}),

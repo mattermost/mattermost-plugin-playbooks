@@ -1160,6 +1160,48 @@ export type ReportSections = {
     checklists?: boolean;
     retrospective?: boolean;
     transcript?: boolean;
+    timing?: boolean;
+    integrity?: boolean;
+};
+
+// ReportTemplate is an admin-configured report layout; sections lists its section keys in order.
+export type ReportTemplate = {
+    id: string;
+    name: string;
+    default: boolean;
+    sections: string[];
+};
+
+export const fetchReportTemplates = () => doGet<ReportTemplate[]>(`${apiUrl}/reports/templates`);
+
+// AIAgent is an agent bot of the Agents plugin. The default agent comes first.
+export type AIAgent = {
+    id: string;
+    username: string;
+    displayName: string;
+    dmChannelID: string;
+    isDefault?: boolean;
+};
+
+export const fetchAIAgents = async (): Promise<AIAgent[]> => {
+    const data = await doGet<{bots?: AIAgent[]}>(`${getSiteUrl()}/plugins/mattermost-ai/ai_bots`);
+    return data?.bots ?? [];
+};
+
+// saveChannelDraft stores a draft that appears in the channel's message box, ready to send.
+export const saveChannelDraft = (userId: string, channelId: string, message: string) => {
+    const now = Date.now();
+    return Client4.upsertDraft({
+        create_at: now,
+        update_at: now,
+        delete_at: 0,
+        user_id: userId,
+        channel_id: channelId,
+        root_id: '',
+        message,
+        props: {},
+        file_ids: [],
+    }, '');
 };
 
 export class ReportExportError extends Error {
@@ -1190,7 +1232,11 @@ const SECTION_KEY_TO_PARAM: Record<keyof ReportSections, string> = {
     checklists: 'tasks',
     retrospective: 'retro',
     transcript: 'transcript',
+    timing: 'timing',
+    integrity: 'integrity',
 };
+
+export const reportSectionParam = (key: keyof ReportSections) => SECTION_KEY_TO_PARAM[key];
 
 const sectionsToQueryString = (sections: ReportSections): string => {
     const keys = Object.keys(sections) as (keyof ReportSections)[];
@@ -1216,9 +1262,12 @@ export type RunReportOptions = {
 
     // timeZone is the IANA time zone the report's times are shown in; empty means the user's own.
     timeZone?: string;
+
+    // template is a report template ID; empty means the default template, if any.
+    template?: string;
 };
 
-export const exportRunReport = async (runID: string, format: ReportFormat, sections: ReportSections, {transcriptMode, timeZone}: RunReportOptions = {}): Promise<ReportExport> => {
+export const exportRunReport = async (runID: string, format: ReportFormat, sections: ReportSections, {transcriptMode, timeZone, template}: RunReportOptions = {}): Promise<ReportExport> => {
     const serverFormat = format === 'md' ? 'md' : 'html';
     const params = new URLSearchParams({format: serverFormat});
     const list = sectionsToQueryString(sections);
@@ -1230,6 +1279,9 @@ export const exportRunReport = async (runID: string, format: ReportFormat, secti
     }
     if (timeZone) {
         params.set('time_zone', timeZone);
+    }
+    if (template) {
+        params.set('template', template);
     }
 
     // The intent is recorded in the server's audit log for HTML exports.

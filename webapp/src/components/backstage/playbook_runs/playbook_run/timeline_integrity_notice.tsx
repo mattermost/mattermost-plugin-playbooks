@@ -39,6 +39,21 @@ const TimelineIntegrityNotice = ({result, onDismiss}: Props) => {
         );
     }
 
+    if (result.chained_events === 0 && result.receipts_checked === 0) {
+        return (
+            <SectionNotice
+                data-testid='timeline-integrity-notice'
+                type='info'
+                title={formatMessage({defaultMessage: "There's nothing to check yet"})}
+                description={result.unchained_events > 0 ? formatMessage(
+                    {defaultMessage: "{count, plural, one {# event was recorded before checks existed, so it can't be verified.} other {# events were recorded before checks existed, so they can't be verified.}}"},
+                    {count: result.unchained_events},
+                ) : undefined}
+                onDismiss={onDismiss}
+            />
+        );
+    }
+
     const description = [
         formatMessage({defaultMessage: '{count, plural, one {# event checked.} other {# events checked.}}'}, {count: result.chained_events}),
         formatMessage({defaultMessage: '{count, plural, one {# receipt matched.} other {# receipts matched.}}'}, {count: result.receipts_checked}),

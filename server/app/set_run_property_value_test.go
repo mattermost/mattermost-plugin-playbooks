@@ -221,7 +221,7 @@ func (s *stubRunStoreGetOnly) GetTimelineEventsByIDs(_ []string) ([]TimelineEven
 func (s *stubRunStoreGetOnly) GetTimelineChain(_ string) ([]TimelineEvent, error) {
 	panic("not implemented")
 }
-func (s *stubRunStoreGetOnly) GetUnchainedTimelineEventCount(_ string) (int, error) {
+func (s *stubRunStoreGetOnly) GetTimelineChainState(_ string) (TimelineChainState, error) {
 	panic("not implemented")
 }
 func (s *stubRunStoreGetOnly) CreateTimelineReceipt(_ TimelineReceipt) (*TimelineReceipt, error) {

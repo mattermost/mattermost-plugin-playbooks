@@ -101,13 +101,30 @@ type TimelineVerification struct {
 	BrokenAtEventID string `json:"broken_at_event_id,omitempty"`
 	Reason          string `json:"reason,omitempty"`
 
+	// HeadSeq and HeadHash identify the last verified event.
+	HeadSeq  int64  `json:"head_seq,omitempty"`
+	HeadHash string `json:"head_hash,omitempty"`
+
+	Receipts []TimelineReceipt `json:"receipts,omitempty"`
+
 	VerifiedAt int64 `json:"verified_at"`
 }
 
-// VerifyTimelineChain checks the events' chain, in any order, and the receipts against it.
-// legacyEvents is how many of the run's events predate the chain; any other event without a hash
-// had it removed.
-func VerifyTimelineChain(events []TimelineEvent, receipts []TimelineReceipt, legacyEvents int) TimelineVerification {
+// TimelineChainState is what the run records about its chain, outside the event rows.
+type TimelineChainState struct {
+	// UnchainedEvents is how many of the run's events predate the chain. Any other event without
+	// a hash had it removed.
+	UnchainedEvents int
+
+	// HeadSeq and HeadHash are the last event chained, so removing events from the end is caught.
+	HeadSeq  int64
+	HeadHash string
+}
+
+// VerifyTimelineChain checks the events' chain, in any order, and the receipts and recorded head
+// against it.
+func VerifyTimelineChain(events []TimelineEvent, receipts []TimelineReceipt, state TimelineChainState) TimelineVerification {
+	legacyEvents := state.UnchainedEvents
 	result := TimelineVerification{Valid: true}
 
 	chained := make([]TimelineEvent, 0, len(events))
@@ -154,6 +171,7 @@ func VerifyTimelineChain(events []TimelineEvent, receipts []TimelineReceipt, leg
 		prevHash = event.Hash
 		hashBySeq[event.ChainSeq] = event.Hash
 		result.ChainedEvents++
+		result.HeadSeq, result.HeadHash = event.ChainSeq, event.Hash
 	}
 
 	for _, receipt := range receipts {
@@ -165,26 +183,32 @@ func VerifyTimelineChain(events []TimelineEvent, receipts []TimelineReceipt, leg
 	if result.ReceiptsMismatched > 0 {
 		result.Valid = false
 		result.Reason = "the timeline no longer matches what was recorded earlier"
+		return result
+	}
+	if state.HeadSeq != 0 && hashBySeq[state.HeadSeq] != state.HeadHash {
+		result.Valid = false
+		result.Reason = "events were removed from the end of the timeline"
 	}
 	return result
 }
 
 // VerifyTimeline re-checks the run's timeline chain and receipts.
 func (s *PlaybookRunServiceImpl) VerifyTimeline(playbookRunID string) (*TimelineVerification, error) {
-	// Receipts first: every receipt read then points at an event that the later read includes.
+	// Receipts and the recorded head first: everything they point at is in the later read of events.
 	receipts, err := s.store.GetTimelineReceipts(playbookRunID)
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to get timeline receipts")
+	}
+	state, err := s.store.GetTimelineChainState(playbookRunID)
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to get timeline chain state")
 	}
 	events, err := s.store.GetTimelineChain(playbookRunID)
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to get timeline chain")
 	}
-	legacyEvents, err := s.store.GetUnchainedTimelineEventCount(playbookRunID)
-	if err != nil {
-		return nil, errors.Wrap(err, "failed to get unchained timeline event count")
-	}
-	result := VerifyTimelineChain(events, receipts, legacyEvents)
+	result := VerifyTimelineChain(events, receipts, state)
+	result.Receipts = receipts
 	result.VerifiedAt = model.GetMillis()
 	return &result, nil
 }
