@@ -10,8 +10,7 @@ import {Section, SectionHeader} from 'src/components/backstage/playbook_runs/pla
 import {formatDuration} from 'src/components/formatted_duration';
 import {liveMillis} from 'src/components/checklist_item/run_timing_context';
 import {useNow, useRunTiming} from 'src/hooks';
-import {PlaybookRun, PlaybookRunStatus} from 'src/types/playbook_run';
-import {PlaybookRunType} from 'src/graphql/generated/graphql';
+import {PlaybookRun, PlaybookRunStatus, PlaybookRunType} from 'src/types/playbook_run';
 import {TimingMetricResult, TimingMetricStatus} from 'src/types/timing_metrics';
 
 interface Props {

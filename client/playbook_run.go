@@ -66,6 +66,9 @@ type PlaybookRun struct {
 	SequentialID                            string          `json:"sequential_id"`
 	TaskTotal                               int             `json:"task_total"`
 	TaskCompleted                           int             `json:"task_completed"`
+	IsFavorite                              bool            `json:"is_favorite"`
+	Followers                               []string        `json:"followers,omitempty"`
+	PlaybookTitle                           string          `json:"playbook_title,omitempty"`
 }
 
 // StatusPost is information added to the playbook run when selecting from the db and sent to the
@@ -231,7 +234,7 @@ type PlaybookRunListOptions struct {
 	ParticipantID string `url:"participant_id,omitempty"`
 
 	// ParticipantOrFollowerID filters playbook runs that have this user as member or as follower. Defaults to blank (no filter). Specify "me" for current user.
-	ParticipantOrFollowerID string `url:"participant_or_follower,omitempty"`
+	ParticipantOrFollowerID string `url:"participant_or_follower_id,omitempty"`
 
 	// SearchTerm returns results of the search term and respecting the other header filter options.
 	// The search term acts as a filter and respects the Sort and Direction fields (i.e., results are
@@ -267,6 +270,30 @@ type PlaybookRunListOptions struct {
 	// A value of 0 (or negative, normalized to 0) means this filter is not applied.
 	// This is sent as the "since" URL parameter.
 	ActivitySince int64 `url:"since,omitempty"`
+
+	// IncludeFavorites expands participant_or_follower_id filtering to also include favorited runs.
+	IncludeFavorites bool `url:"include_favorites,omitempty"`
+
+	// SkipExtras omits timeline events, status posts, and metrics from list results.
+	SkipExtras bool `url:"skip_extras,omitempty"`
+
+	// SkipChecklists omits checklist payloads after computing task progress.
+	SkipChecklists bool `url:"skip_checklists,omitempty"`
+
+	// Types filters by run type (playbook, channelChecklist).
+	Types []string `url:"types,omitempty"`
+
+	// OmitEnded returns only active runs when true.
+	OmitEnded bool `url:"omit_ended,omitempty"`
+
+	// IncludeFavorite attaches is_favorite on each item.
+	IncludeFavorite bool `url:"include_favorite,omitempty"`
+
+	// IncludeFollowers attaches followers on each item.
+	IncludeFollowers bool `url:"include_followers,omitempty"`
+
+	// IncludePlaybookTitle attaches playbook_title on each item.
+	IncludePlaybookTitle bool `url:"include_playbook_title,omitempty"`
 }
 
 // PlaybookRunList contains the paginated result.
@@ -301,8 +328,21 @@ type StatusUpdateOptions struct {
 
 // PlaybookRunUpdateOptions are the fields that can be updated for a playbook run
 type PlaybookRunUpdateOptions struct {
-	Name    *string `json:"name,omitempty"`
-	Summary *string `json:"summary,omitempty"`
+	Name                                    *string   `json:"name,omitempty"`
+	Summary                                 *string   `json:"summary,omitempty"`
+	ChannelID                               *string   `json:"channel_id,omitempty"`
+	CreateChannelMemberOnNewParticipant     *bool     `json:"create_channel_member_on_new_participant,omitempty"`
+	RemoveChannelMemberOnRemovedParticipant *bool     `json:"remove_channel_member_on_removed_participant,omitempty"`
+	StatusUpdateBroadcastChannelsEnabled    *bool     `json:"status_update_broadcast_channels_enabled,omitempty"`
+	StatusUpdateBroadcastWebhooksEnabled    *bool     `json:"status_update_broadcast_webhooks_enabled,omitempty"`
+	BroadcastChannelIDs                     *[]string `json:"broadcast_channel_ids,omitempty"`
+	WebhookOnStatusUpdateURLs               *[]string `json:"webhook_on_status_update_urls,omitempty"`
+}
+
+// PlaybookRunParticipantsOptions are the users to add to or remove from a playbook run.
+type PlaybookRunParticipantsOptions struct {
+	UserIDs           []string `json:"user_ids"`
+	ForceAddToChannel bool     `json:"force_add_to_channel,omitempty"`
 }
 
 type RunMetricData struct {

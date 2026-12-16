@@ -2,7 +2,7 @@
 // See LICENSE.txt for license information.
 
 // Covers "Use task lists as phases": the playbook setting, the phase timeline on the run page,
-// how phases move on their own, how a person takes over the current phase, and the REST/GraphQL
+// how phases move on their own, how a person takes over the current phase, and the REST
 // contract around phases and their timeline events.
 
 import {expect, test, type Page} from '@playwright/test';
@@ -17,7 +17,6 @@ import {
     deleteTimelineEvent,
     finishRun,
     getRun,
-    graphqlQuery,
     moveChecklist,
     phaseEvents,
     phaseOf,
@@ -998,27 +997,6 @@ test.describe('run phases', () => {
             await advanceClock(5 * 60 * 1000);
             await expect(runPage.phases.detail).toHaveText(/^for \d+m, moved automatically$/);
             await expect(runPage.phases.detail).not.toHaveText(stoppedAt);
-        });
-    });
-
-    test.describe('graphql', () => {
-        /**
-         * @objective Phases are only exposed over REST, not over GraphQL.
-         */
-        test('does not expose phases in the GraphQL run query', {tag: '@playbooks'}, async ({page}) => {
-            // # Start a run with phases
-            const {run} = await startRun(page, {phases: true});
-
-            // * The run can be queried without phases
-            const control = await graphqlQuery(page, `{run(id: "${run.id}") {id name}}`);
-            expect(control.ok()).toBe(true);
-            expect((await control.json()).data.run.id).toBe(run.id);
-
-            // * Asking for the phases is an error
-            const response = await graphqlQuery(page, `{run(id: "${run.id}") {id phases {title}}}`);
-            const body = await response.json();
-            expect(body.errors).toHaveLength(1);
-            expect(body.data?.run).toBeFalsy();
         });
     });
 });

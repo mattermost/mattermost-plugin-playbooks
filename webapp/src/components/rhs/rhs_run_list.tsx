@@ -26,7 +26,7 @@ import {WithTooltip} from '@mattermost/shared/components/tooltip';
 import {useAppDispatch, useAppSelector} from 'src/hooks/redux';
 
 import appBarIcon from 'src/components/assets/app-bar-icon.png';
-import {useUpdateRun} from 'src/graphql/hooks';
+import {useUpdateRun} from 'src/hooks/playbooks';
 import {createPlaybookRun} from 'src/client';
 import {HamburgerButton} from 'src/components/assets/icons/three_dots_icon';
 import {SemiBoldHeading} from 'src/styles/headings';
@@ -42,7 +42,7 @@ import {navigateToPluginUrl} from 'src/browser_routing';
 import {useToaster} from 'src/components/backstage/toast_banner';
 import {ToastStyle} from 'src/components/backstage/toast';
 
-import {PlaybookRunType, RunStatus} from 'src/graphql/generated/graphql';
+import {PlaybookRunType, RunStatus} from 'src/types/playbook_run';
 import {useTextOverflow} from 'src/hooks';
 import {RunPermissionFields, useCanModifyRun} from 'src/hooks/run_permissions';
 

@@ -315,6 +315,10 @@ func (s *PlaybookRunServiceImpl) GetPlaybookRuns(requesterInfo RequesterInfo, op
 			results.Items[i].PropertyValues = values
 		}
 		results.Items[i].ComputeTaskProgress()
+		if options.SkipChecklists {
+			results.Items[i].Checklists = nil
+			results.Items[i].ItemsOrder = nil
+		}
 	}
 
 	return results, nil
@@ -2067,7 +2071,8 @@ func (s *PlaybookRunServiceImpl) ToggleRetrospectiveEnabled(playbookRunID, userI
 }
 
 // GraphqlUpdate updates fields based on a setmap.
-func (s *PlaybookRunServiceImpl) GraphqlUpdate(id string, setmap map[string]interface{}) error {
+// userID is the acting user and is recorded on the audit record.
+func (s *PlaybookRunServiceImpl) GraphqlUpdate(id, userID string, setmap map[string]interface{}) error {
 	if len(setmap) == 0 {
 		return nil
 	}
@@ -2075,6 +2080,8 @@ func (s *PlaybookRunServiceImpl) GraphqlUpdate(id string, setmap map[string]inte
 	auditRec := plugin.MakeAuditRecord("graphqlUpdatePlaybookRun", model.AuditStatusFail)
 	defer s.api.LogAuditRec(auditRec)
 
+	auditRec.Actor.UserId = userID
+	model.AddEventParameterToAuditRec(auditRec, "userID", userID)
 	model.AddEventParameterToAuditRec(auditRec, "playbookRunID", id)
 
 	fieldNames := make([]string, 0, len(setmap))
@@ -5254,7 +5261,7 @@ func (s *PlaybookRunServiceImpl) RemoveParticipants(playbookRunID string, userID
 	// Check if any user is the owner
 	for _, userID := range userIDs {
 		if playbookRun.OwnerUserID == userID {
-			return errors.New("owner user can't leave the run")
+			return errors.Wrap(ErrMalformedPlaybookRun, "owner user can't leave the run")
 		}
 	}
 
@@ -5671,6 +5678,15 @@ func (s *PlaybookRunServiceImpl) GetFollowers(playbookRunID string) ([]string, e
 		return nil, errors.Wrapf(err, "failed to get followers for the run `%s`", playbookRunID)
 	}
 
+	return followers, nil
+}
+
+// GetFollowersForRuns returns followers keyed by run ID for the given run IDs.
+func (s *PlaybookRunServiceImpl) GetFollowersForRuns(playbookRunIDs []string) (map[string][]string, error) {
+	followers, err := s.store.GetFollowersForRuns(playbookRunIDs)
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to get followers for runs")
+	}
 	return followers, nil
 }
 

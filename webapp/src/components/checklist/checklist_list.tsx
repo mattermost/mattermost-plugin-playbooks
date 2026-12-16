@@ -25,10 +25,10 @@ import classNames from 'classnames';
 
 import {FloatingPortal} from '@floating-ui/react';
 
+import {PlaybookRun, PlaybookRunStatus, PlaybookRunType} from 'src/types/playbook_run';
+
 import {useAppDispatch} from 'src/hooks/redux';
 
-import {PlaybookRun, PlaybookRunStatus} from 'src/types/playbook_run';
-import {PlaybookRunType, PlaybookUpdates} from 'src/graphql/generated/graphql';
 import {
     conditionCreated,
     conditionDeleted,
@@ -39,6 +39,7 @@ import {Checklist, ChecklistItem} from 'src/types/playbook';
 import {subscribePropertyFieldRenames} from 'src/property_field_rename';
 import {replaceFieldInTemplate} from 'src/utils/template_utils';
 import {
+    PlaybookUpdateFields,
     clientAddChecklist,
     clientDeleteChecklist,
     clientMoveChecklist,
@@ -49,7 +50,7 @@ import {
 import {ButtonsFormat as ItemButtonsFormat} from 'src/components/checklist_item/checklist_item';
 import {useToaster} from 'src/components/backstage/toast_banner';
 import {ToastStyle} from 'src/components/backstage/toast';
-import {FullPlaybook, Loaded, useUpdatePlaybook} from 'src/graphql/hooks';
+import {FullPlaybook, Loaded, useUpdatePlaybook} from 'src/hooks/playbooks';
 import {errorText, isCommandNameRejection, restoreChecklistCommands} from 'src/components/checklist/checklist_save';
 import {usePlaybookAttributes, useProxyState} from 'src/hooks';
 import {useBulkActions} from 'src/hooks/bulk_actions';
@@ -157,7 +158,7 @@ const ChecklistList = ({
             title: cl.title,
             items: cl.items.map(mapChecklistItemToInput),
         }));
-        const updates: PlaybookUpdates = {
+        const updates: PlaybookUpdateFields = {
             checklists: updatedChecklists,
         };
 

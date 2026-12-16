@@ -114,6 +114,25 @@ func (s *PlaybooksService) Update(ctx context.Context, playbook Playbook) error 
 	return nil
 }
 
+// UpdatePartial applies a partial update via PATCH /playbooks/{id}.
+// Only non-nil fields in opts are changed. Returns the updated playbook.
+func (s *PlaybooksService) UpdatePartial(ctx context.Context, playbookID string, opts PlaybookUpdateOptions) (*Playbook, error) {
+	updateURL := fmt.Sprintf("playbooks/%s", playbookID)
+	req, err := s.client.newAPIRequest(http.MethodPatch, updateURL, opts)
+	if err != nil {
+		return nil, err
+	}
+
+	playbook := new(Playbook)
+	resp, err := s.client.do(ctx, req, playbook)
+	if err != nil {
+		return nil, err
+	}
+	resp.Body.Close()
+
+	return playbook, nil
+}
+
 func (s *PlaybooksService) Archive(ctx context.Context, playbookID string) error {
 	updateURL := fmt.Sprintf("playbooks/%s", playbookID)
 	req, err := s.client.newAPIRequest(http.MethodDelete, updateURL, nil)
@@ -221,6 +240,48 @@ func (s *PlaybooksService) Stats(ctx context.Context, playbookID string) (*Playb
 	resp.Body.Close()
 
 	return stats, nil
+}
+
+// AddMember adds a user as a member of the playbook.
+func (s *PlaybooksService) AddMember(ctx context.Context, playbookID, userID string) error {
+	return s.setMember(ctx, http.MethodPut, playbookID, userID)
+}
+
+// RemoveMember removes a user from the playbook.
+func (s *PlaybooksService) RemoveMember(ctx context.Context, playbookID, userID string) error {
+	return s.setMember(ctx, http.MethodDelete, playbookID, userID)
+}
+
+func (s *PlaybooksService) setMember(ctx context.Context, method, playbookID, userID string) error {
+	memberURL := fmt.Sprintf("playbooks/%s/members/%s", playbookID, userID)
+	req, err := s.client.newAPIRequest(method, memberURL, nil)
+	if err != nil {
+		return err
+	}
+
+	_, err = s.client.do(ctx, req, nil)
+	return err
+}
+
+// AddFavorite marks the playbook as a favorite for the current user.
+func (s *PlaybooksService) AddFavorite(ctx context.Context, playbookID string) error {
+	return s.setFavorite(ctx, http.MethodPut, playbookID)
+}
+
+// RemoveFavorite removes the playbook from the current user's favorites.
+func (s *PlaybooksService) RemoveFavorite(ctx context.Context, playbookID string) error {
+	return s.setFavorite(ctx, http.MethodDelete, playbookID)
+}
+
+func (s *PlaybooksService) setFavorite(ctx context.Context, method, playbookID string) error {
+	favoriteURL := fmt.Sprintf("playbooks/%s/favorite", playbookID)
+	req, err := s.client.newAPIRequest(method, favoriteURL, nil)
+	if err != nil {
+		return err
+	}
+
+	_, err = s.client.do(ctx, req, nil)
+	return err
 }
 
 func (s *PlaybooksService) AutoFollow(ctx context.Context, playbookID string, userID string) error {
