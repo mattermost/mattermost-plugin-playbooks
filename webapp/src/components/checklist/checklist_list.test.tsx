@@ -82,6 +82,7 @@ jest.mock('src/client', () => ({
     clientMoveChecklistItem: jest.fn(),
     deletePlaybookCondition: jest.fn(),
     updatePlaybookCondition: jest.fn(),
+    clientFetchPlaybook: jest.fn(() => Promise.resolve(null)),
 }));
 
 jest.mock('src/utils', () => ({

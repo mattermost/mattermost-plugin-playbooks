@@ -829,6 +829,9 @@ func GetChecklistItemUpdates(previous, current []ChecklistItem) ItemChanges {
 			if prev.CommandLastRun != item.CommandLastRun {
 				fields["command_last_run"] = item.CommandLastRun
 			}
+			if prev.AIPrompt != item.AIPrompt {
+				fields["ai_prompt"] = item.AIPrompt
+			}
 			if prev.DueDate != item.DueDate {
 				fields["due_date"] = item.DueDate
 			}
@@ -1473,6 +1476,12 @@ type PlaybookRunService interface {
 
 	// SetCommandToChecklistItem sets command to checklist item
 	SetCommandToChecklistItem(playbookRunID, userID string, checklistNumber, itemNumber int, newCommand string) error
+
+	// SetAIPromptToChecklistItem sets the AI prompt of a checklist item
+	SetAIPromptToChecklistItem(playbookRunID, userID string, checklistNumber, itemNumber int, prompt string) error
+
+	// ResolveChecklistItemAIPrompt returns a checklist item's AI prompt with its variables filled in
+	ResolveChecklistItemAIPrompt(playbookRunID string, checklistNumber, itemNumber int) (string, error)
 
 	// SetDueDate sets absolute due date timestamp for the specified checklist item
 	SetDueDate(playbookRunID, userID string, duedate int64, checklistNumber, itemNumber int) error

@@ -3604,6 +3604,11 @@ func (s *PlaybookRunServiceImpl) AddChecklistItem(playbookRunID, userID string, 
 		auditRec.AddErrorDesc(err.Error())
 		return err
 	}
+	if err := ValidateChecklistItemAIPrompt(checklistItem.AIPrompt); err != nil {
+		err := errors.Wrap(ErrMalformedPlaybookRun, err.Error())
+		auditRec.AddErrorDesc(err.Error())
+		return err
+	}
 	if err := ValidateRequirementsExclusiveOfTaskActions(checklistItem.Requirements, checklistItem.TaskActions); err != nil {
 		err := errors.Wrap(ErrMalformedPlaybookRun, err.Error())
 		auditRec.AddErrorDesc(err.Error())

@@ -393,6 +393,10 @@ type ChecklistItem struct {
 	// slash command was run. 0 if it was never run.
 	CommandLastRun int64 `json:"command_last_run" export:"-"`
 
+	// AIPrompt, if not empty, is a request for an AI agent that can be sent as part of this item.
+	// It may contain the same {variables} as run name templates.
+	AIPrompt string `json:"ai_prompt" export:"ai_prompt"`
+
 	// Description is a string with the markdown content of the long description of the item.
 	Description string `json:"description" export:"description"`
 
@@ -534,6 +538,9 @@ type PlaybookService interface {
 
 	// Update updates a playbook
 	Update(playbook Playbook, userID string) error
+
+	// SetChecklistItemAIPrompt sets the AI prompt of the checklist item with the given ID
+	SetChecklistItemAIPrompt(playbookID, itemID, prompt, userID string) error
 
 	// Archive archives a playbook
 	Archive(playbook Playbook, userID string) error

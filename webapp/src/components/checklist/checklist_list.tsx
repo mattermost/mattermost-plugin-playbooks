@@ -47,6 +47,7 @@ import {
     updatePlaybookCondition,
 } from 'src/client';
 import {ButtonsFormat as ItemButtonsFormat} from 'src/components/checklist_item/checklist_item';
+import {PlaybookAIPromptsProvider} from 'src/components/checklist_item/playbook_ai_prompts';
 import {useToaster} from 'src/components/backstage/toast_banner';
 import {ToastStyle} from 'src/components/backstage/toast';
 import {FullPlaybook, Loaded, useUpdatePlaybook} from 'src/graphql/hooks';
@@ -689,7 +690,7 @@ const ChecklistList = ({
         checklists.some((cl) => cl.items.some((item) => item.condition_id === condition.id)),
     );
 
-    return (
+    const content = (
         <>
             <DragDropContext
                 onDragEnd={onDragEnd}
@@ -811,6 +812,16 @@ const ChecklistList = ({
                 />
             )}
         </>
+    );
+
+    if (playbookRun || !playbookID) {
+        return content;
+    }
+
+    return (
+        <PlaybookAIPromptsProvider playbookId={playbookID}>
+            {content}
+        </PlaybookAIPromptsProvider>
     );
 };
 

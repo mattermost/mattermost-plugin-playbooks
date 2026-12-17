@@ -51,6 +51,7 @@ type CreatePlaybookItem struct {
 	Title       string `json:"title"`
 	Description string `json:"description,omitempty"`
 	Command     string `json:"command,omitempty"`
+	AIPrompt    string `json:"ai_prompt,omitempty" jsonschema:"Optional request a user can send to an AI agent from this task. May use run variables such as {OWNER}, {SEQ}, {RUN_DATE} or a run attribute name in braces."`
 	AssigneeID  string `json:"assignee_id,omitempty"`
 	DueDate     int64  `json:"due_date,omitempty"`
 }
@@ -1067,6 +1068,9 @@ func buildCreatePlaybookItems(items []CreatePlaybookItem, playbook map[string]an
 			"title":       strings.TrimSpace(item.Title),
 			"description": item.Description,
 			"command":     item.Command,
+		}
+		if item.AIPrompt != "" {
+			m["ai_prompt"] = item.AIPrompt
 		}
 		if item.AssigneeID != "" {
 			m["assignee_id"] = item.AssigneeID

@@ -532,6 +532,19 @@ export async function clientSetChecklistItemCommand(playbookRunID: string, check
     return data;
 }
 
+export function clientSetChecklistItemAIPrompt(playbookRunID: string, checklistNum: number, itemNum: number, prompt: string) {
+    return doPut(`${apiUrl}/runs/${playbookRunID}/checklists/${checklistNum}/item/${itemNum}/ai_prompt`, JSON.stringify({ai_prompt: prompt}));
+}
+
+export async function fetchChecklistItemAIPrompt(playbookRunID: string, checklistNum: number, itemNum: number) {
+    const data = await doGet<{prompt: string}>(`${apiUrl}/runs/${playbookRunID}/checklists/${checklistNum}/item/${itemNum}/ai_prompt`);
+    return data?.prompt ?? '';
+}
+
+export function setPlaybookChecklistItemAIPrompt(playbookID: string, itemID: string, prompt: string) {
+    return doPut(`${apiUrl}/playbooks/${playbookID}/checklist_items/${itemID}/ai_prompt`, JSON.stringify({ai_prompt: prompt}));
+}
+
 export async function clientAddChecklist(playbookRunID: string, checklist: Omit<Checklist, 'id'>) {
     const data = await doPost(`${apiUrl}/runs/${playbookRunID}/checklists`,
         JSON.stringify(checklist),

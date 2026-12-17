@@ -419,6 +419,33 @@ type RunItemCommandResult struct {
 }
 
 // RunItemCommandWithResult runs a checklist item's slash command and returns the resolved command.
+// SetItemAIPrompt sets the AI prompt of a run checklist item.
+func (s *PlaybookRunService) SetItemAIPrompt(ctx context.Context, playbookRunID string, checklistIdx, itemIdx int, prompt string) error {
+	updateURL := fmt.Sprintf("runs/%s/checklists/%d/item/%d/ai_prompt", playbookRunID, checklistIdx, itemIdx)
+	req, err := s.client.newAPIRequest(http.MethodPut, updateURL, map[string]string{"ai_prompt": prompt})
+	if err != nil {
+		return err
+	}
+
+	_, err = s.client.do(ctx, req, nil)
+	return err
+}
+
+// GetItemAIPrompt returns a run checklist item's AI prompt with the run's values filled in.
+func (s *PlaybookRunService) GetItemAIPrompt(ctx context.Context, playbookRunID string, checklistIdx, itemIdx int) (string, error) {
+	getURL := fmt.Sprintf("runs/%s/checklists/%d/item/%d/ai_prompt", playbookRunID, checklistIdx, itemIdx)
+	req, err := s.client.newAPIRequest(http.MethodGet, getURL, nil)
+	if err != nil {
+		return "", err
+	}
+
+	var result struct {
+		Prompt string `json:"prompt"`
+	}
+	_, err = s.client.do(ctx, req, &result)
+	return result.Prompt, err
+}
+
 func (s *PlaybookRunService) RunItemCommandWithResult(ctx context.Context, playbookRunID string, checklistIdx int, itemIdx int) (*RunItemCommandResult, error) {
 	createURL := fmt.Sprintf("runs/%s/checklists/%d/item/%d/run", playbookRunID, checklistIdx, itemIdx)
 

@@ -136,6 +136,8 @@ func NewPlaybookRunHandler(
 		checklistItem.HandleFunc("/assignee", withContext(handler.itemSetAssignee)).Methods(http.MethodPut)
 		checklistItem.HandleFunc("/assignee_only_complete", withContext(handler.itemSetAssigneeOnlyComplete)).Methods(http.MethodPut)
 		checklistItem.HandleFunc("/command", withContext(handler.itemSetCommand)).Methods(http.MethodPut)
+		checklistItem.HandleFunc("/ai_prompt", withContext(handler.itemSetAIPrompt)).Methods(http.MethodPut)
+		checklistItem.HandleFunc("/ai_prompt", withContext(handler.itemGetAIPrompt)).Methods(http.MethodGet)
 		checklistItem.HandleFunc("/run", withContext(handler.itemRun)).Methods(http.MethodPost)
 		checklistItem.HandleFunc("/duplicate", withContext(handler.itemDuplicate)).Methods(http.MethodPost)
 		checklistItem.HandleFunc("/duedate", withContext(handler.itemSetDueDate)).Methods(http.MethodPut)
@@ -1902,6 +1904,59 @@ func (h *PlaybookRunHandler) itemSetCommand(c *Context, w http.ResponseWriter, r
 	}
 
 	ReturnJSON(w, map[string]any{}, http.StatusOK)
+}
+
+func (h *PlaybookRunHandler) itemSetAIPrompt(c *Context, w http.ResponseWriter, r *http.Request) {
+	vars := mux.Vars(r)
+	checklistNum, err := strconv.Atoi(vars["checklist"])
+	if err != nil {
+		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "failed to parse checklist", err)
+		return
+	}
+	itemNum, err := strconv.Atoi(vars["item"])
+	if err != nil {
+		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "failed to parse item", err)
+		return
+	}
+	userID := r.Header.Get("Mattermost-User-ID")
+
+	var params struct {
+		AIPrompt string `json:"ai_prompt"`
+	}
+	if err = json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&params); err != nil {
+		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "failed to unmarshal", err)
+		return
+	}
+
+	if err = h.playbookRunService.SetAIPromptToChecklistItem(vars["id"], userID, checklistNum, itemNum, params.AIPrompt); err != nil {
+		handleAIPromptError(h.ErrorHandler, c.logger, w, err)
+		return
+	}
+
+	ReturnJSON(w, map[string]any{}, http.StatusOK)
+}
+
+// itemGetAIPrompt returns the item's AI prompt with the run's values filled in.
+func (h *PlaybookRunHandler) itemGetAIPrompt(c *Context, w http.ResponseWriter, r *http.Request) {
+	vars := mux.Vars(r)
+	checklistNum, err := strconv.Atoi(vars["checklist"])
+	if err != nil {
+		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "failed to parse checklist", err)
+		return
+	}
+	itemNum, err := strconv.Atoi(vars["item"])
+	if err != nil {
+		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "failed to parse item", err)
+		return
+	}
+
+	prompt, err := h.playbookRunService.ResolveChecklistItemAIPrompt(vars["id"], checklistNum, itemNum)
+	if err != nil {
+		handleAIPromptError(h.ErrorHandler, c.logger, w, err)
+		return
+	}
+
+	ReturnJSON(w, map[string]string{"prompt": prompt}, http.StatusOK)
 }
 
 func (h *PlaybookRunHandler) itemRun(c *Context, w http.ResponseWriter, r *http.Request) {

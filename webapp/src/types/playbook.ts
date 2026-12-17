@@ -174,6 +174,7 @@ export interface ChecklistItem {
     assignee_only_complete?: boolean;
     command: string;
     command_last_run: number;
+    ai_prompt?: string;
     due_date: number;
     task_actions: TaskAction[];
     requirements?: TaskRequirement[];
