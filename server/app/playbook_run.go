@@ -1490,6 +1490,10 @@ type PlaybookRunService interface {
 	// property field resolves to on this run.
 	SetPropertyUserAssignee(playbookRunID, userID string, checklistNumber, itemNumber int, propertyFieldID string) error
 
+	// SetGroupAssignee assigns a checklist item to a group. The group's members are added as run
+	// participants and notified; the group is resolved to its members at notification time.
+	SetGroupAssignee(playbookRunID, userID string, checklistNumber, itemNumber int, groupID string) error
+
 	// SetAssigneeOnlyComplete sets whether only the assignee may check/uncheck the checklist item.
 	SetAssigneeOnlyComplete(playbookRunID, userID string, checklistNumber, itemNumber int, assigneeOnlyComplete bool) error
 

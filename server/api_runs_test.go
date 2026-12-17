@@ -2491,6 +2491,65 @@ func TestChecklisItem_SetAssignee(t *testing.T) {
 	})
 }
 
+func TestChecklistItem_SetGroupAssignee(t *testing.T) {
+	e := Setup(t)
+	e.CreateBasic()
+
+	// A referenceable custom group with two members who are team members but not the run owner,
+	// so assigning the group must pull both in as new run participants.
+	groupName := "reviewers-" + model.NewId()
+	group, _, err := e.ServerAdminClient.CreateGroup(context.Background(), &model.Group{
+		Name:           &groupName,
+		DisplayName:    "Core Reviewers",
+		Source:         model.GroupSourceCustom,
+		AllowReference: true,
+	})
+	require.NoError(t, err)
+
+	_, _, err = e.ServerAdminClient.UpsertGroupMembers(context.Background(), group.Id, &model.GroupModifyMembers{
+		UserIds: []string{e.RegularUser2.Id, e.AdminUser.Id},
+	})
+	require.NoError(t, err)
+
+	run, err := e.PlaybooksClient.PlaybookRuns.Create(context.Background(), client.PlaybookRunCreateOptions{
+		Name:        "Group assignee run",
+		OwnerUserID: e.RegularUser.Id,
+		TeamID:      e.BasicTeam.Id,
+		PlaybookID:  e.BasicPlaybook.ID,
+	})
+	require.NoError(t, err)
+
+	checklist := client.Checklist{
+		Title: "Test Checklist",
+		Items: []client.ChecklistItem{{Title: "Test Item"}},
+	}
+	require.NoError(t, e.PlaybooksClient.PlaybookRuns.CreateChecklist(context.Background(), run.ID, checklist))
+
+	run, err = e.PlaybooksClient.PlaybookRuns.Get(context.Background(), run.ID)
+	require.NoError(t, err)
+	require.Len(t, run.Checklists, 1)
+	require.Len(t, run.Checklists[0].Items, 1)
+
+	// Before assignment, neither group member is a participant.
+	require.NotContains(t, run.ParticipantIDs, e.RegularUser2.Id)
+	require.NotContains(t, run.ParticipantIDs, e.AdminUser.Id)
+
+	err = e.PlaybooksClient.PlaybookRuns.SetItemGroupAssignee(context.Background(), run.ID, 0, 0, group.Id)
+	require.NoError(t, err)
+
+	run, err = e.PlaybooksClient.PlaybookRuns.Get(context.Background(), run.ID)
+	require.NoError(t, err)
+
+	item := run.Checklists[0].Items[0]
+	assert.Equal(t, app.AssigneeTypeGroup, item.AssigneeType)
+	assert.Equal(t, group.Id, item.AssigneeGroupID)
+	assert.Empty(t, item.AssigneeID, "group assignments leave AssigneeID empty")
+
+	// Both group members were added as run participants.
+	assert.Contains(t, run.ParticipantIDs, e.RegularUser2.Id)
+	assert.Contains(t, run.ParticipantIDs, e.AdminUser.Id)
+}
+
 func TestChecklistItem_AssigneeOnlyComplete(t *testing.T) {
 	e := Setup(t)
 	e.CreateBasic()

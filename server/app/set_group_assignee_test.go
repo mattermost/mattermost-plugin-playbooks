@@ -1,0 +1,191 @@
+// Copyright (c) 2020-present Mattermost, Inc. All Rights Reserved.
+// See LICENSE.txt for license information.
+
+package app
+
+import (
+	"testing"
+
+	"github.com/golang/mock/gomock"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
+
+	"github.com/mattermost/mattermost/server/public/model"
+	"github.com/mattermost/mattermost/server/public/plugin/plugintest"
+	"github.com/mattermost/mattermost/server/public/pluginapi"
+
+	mock_bot "github.com/mattermost/mattermost-plugin-playbooks/server/bot/mocks"
+)
+
+// newGroupAssigneeHarness builds a PlaybookRunServiceImpl wired with stub store/config and a mock
+// pluginAPI + poster, returning the pieces a test needs to set expectations and assert results.
+// The run's TeamID is left empty by callers so the websocket fan-out stays on the channel-scoped
+// path (only PublishWebsocketEventToChannelReliable, mocked below) and never touches viewer filtering.
+func newGroupAssigneeHarness(t *testing.T, run *PlaybookRun) (*PlaybookRunServiceImpl, *stubRunStoreForCheckedState, *plugintest.API, *mock_bot.MockPoster) {
+	t.Helper()
+
+	store := &stubRunStoreForCheckedState{
+		stubRunStoreGetOnly: stubRunStoreGetOnly{run: run},
+	}
+	mockAPI := &plugintest.API{}
+	mockAPI.On("LogAuditRec", mock.Anything).Return().Maybe()
+	mockAPI.On("GetChannelMembersByIds", mock.Anything, mock.Anything).Return(model.ChannelMembers{}, nil).Maybe()
+	t.Cleanup(func() { mockAPI.AssertExpectations(t) })
+
+	ctrl := gomock.NewController(t)
+	poster := mock_bot.NewMockPoster(ctrl)
+	poster.EXPECT().PublishWebsocketEventToChannelReliable(gomock.Any(), gomock.Any(), gomock.Any()).AnyTimes()
+
+	svc := &PlaybookRunServiceImpl{
+		store:          store,
+		api:            mockAPI,
+		pluginAPI:      pluginapi.NewClient(mockAPI, nil),
+		configService:  &stubConfigService{},
+		licenseChecker: &stubLicenseCheckerNoAttributes{},
+		poster:         poster,
+	}
+	// RunViewIsChannelScoped/isChannelChecklist only read run fields, so a permissions service with
+	// nil playbook/run deps is safe for the channel-scoped WS path exercised here.
+	svc.permissions = NewPermissionsService(nil, nil, svc.pluginAPI, svc.configService, svc.licenseChecker)
+
+	return svc, store, mockAPI, poster
+}
+
+func groupAssigneeRun() *PlaybookRun {
+	return &PlaybookRun{
+		ID:             "run-1",
+		ChannelID:      "channel-1",
+		TeamID:         "",
+		OwnerUserID:    "owner-1",
+		ParticipantIDs: []string{"owner-1", "user-2", "user-3"},
+		Checklists: []Checklist{{
+			ID:    "cl-1",
+			Title: "Tasks",
+			Items: []ChecklistItem{{
+				ID:    "item-1",
+				Title: "Review deploy",
+			}},
+		}},
+	}
+}
+
+func TestSetGroupAssignee(t *testing.T) {
+	t.Run("assigns the group, DMs each member, and records a timeline event", func(t *testing.T) {
+		run := groupAssigneeRun()
+		svc, store, mockAPI, poster := newGroupAssigneeHarness(t, run)
+
+		mockAPI.On("GetGroup", "group-1").Return(&model.Group{
+			Id:             "group-1",
+			DisplayName:    "Core Reviewers",
+			AllowReference: true,
+		}, nil)
+		mockAPI.On("GetUser", "user-1").Return(&model.User{Id: "user-1", Username: "alice"}, nil)
+		mockAPI.On("GetGroupMemberUsers", "group-1", 0, 1000).Return([]*model.User{
+			{Id: "user-2"},
+			{Id: "user-3"},
+		}, nil)
+
+		// Both members are already participants, so no AddParticipants call; each still gets a DM.
+		poster.EXPECT().DM("user-2", gomock.Any()).Return(nil).Times(1)
+		poster.EXPECT().DM("user-3", gomock.Any()).Return(nil).Times(1)
+
+		err := svc.SetGroupAssignee(run.ID, "user-1", 0, 0, "group-1")
+		require.NoError(t, err)
+
+		require.Equal(t, 1, store.updateCalls)
+		require.NotNil(t, store.updatedRun)
+		item := store.updatedRun.Checklists[0].Items[0]
+		assert.Equal(t, AssigneeTypeGroup, item.AssigneeType)
+		assert.Equal(t, "group-1", item.AssigneeGroupID)
+		assert.Empty(t, item.AssigneeID)
+		assert.Empty(t, item.AssigneePropertyFieldID)
+		assert.NotZero(t, item.AssigneeModified)
+
+		require.Len(t, store.timelineEvents, 1)
+		assert.Equal(t, AssigneeChanged, store.timelineEvents[0].EventType)
+		assert.Contains(t, store.timelineEvents[0].Summary, "Core Reviewers")
+	})
+
+	t.Run("is idempotent when already assigned to the same group", func(t *testing.T) {
+		run := groupAssigneeRun()
+		run.Checklists[0].Items[0].AssigneeType = AssigneeTypeGroup
+		run.Checklists[0].Items[0].AssigneeGroupID = "group-1"
+		svc, store, mockAPI, _ := newGroupAssigneeHarness(t, run)
+
+		mockAPI.On("GetGroup", "group-1").Return(&model.Group{
+			Id:             "group-1",
+			DisplayName:    "Core Reviewers",
+			AllowReference: true,
+		}, nil)
+
+		err := svc.SetGroupAssignee(run.ID, "user-1", 0, 0, "group-1")
+		require.NoError(t, err)
+		assert.Equal(t, 0, store.updateCalls)
+	})
+
+	t.Run("rejects an empty group ID", func(t *testing.T) {
+		run := groupAssigneeRun()
+		svc, store, _, _ := newGroupAssigneeHarness(t, run)
+
+		err := svc.SetGroupAssignee(run.ID, "user-1", 0, 0, "")
+		require.Error(t, err)
+		assert.ErrorIs(t, err, ErrMalformedPlaybookRun)
+		assert.Equal(t, 0, store.updateCalls)
+	})
+
+	t.Run("rejects a group that cannot be resolved", func(t *testing.T) {
+		run := groupAssigneeRun()
+		svc, store, mockAPI, _ := newGroupAssigneeHarness(t, run)
+
+		mockAPI.On("GetGroup", "group-1").Return(nil, model.NewAppError("GetGroup", "not_found", nil, "", 404))
+
+		err := svc.SetGroupAssignee(run.ID, "user-1", 0, 0, "group-1")
+		require.Error(t, err)
+		assert.Equal(t, 0, store.updateCalls)
+	})
+
+	t.Run("rejects a non-referenceable group", func(t *testing.T) {
+		run := groupAssigneeRun()
+		svc, store, mockAPI, _ := newGroupAssigneeHarness(t, run)
+
+		mockAPI.On("GetGroup", "group-1").Return(&model.Group{
+			Id:             "group-1",
+			DisplayName:    "Hidden",
+			AllowReference: false,
+		}, nil)
+
+		err := svc.SetGroupAssignee(run.ID, "user-1", 0, 0, "group-1")
+		require.Error(t, err)
+		assert.ErrorIs(t, err, ErrMalformedPlaybookRun)
+		assert.Equal(t, 0, store.updateCalls)
+	})
+}
+
+func TestResolveGroupMemberIDs(t *testing.T) {
+	t.Run("returns all member IDs on a single page", func(t *testing.T) {
+		mockAPI := &plugintest.API{}
+		t.Cleanup(func() { mockAPI.AssertExpectations(t) })
+		mockAPI.On("GetGroupMemberUsers", "group-1", 0, 1000).Return([]*model.User{
+			{Id: "user-2"},
+			{Id: "user-3"},
+		}, nil)
+
+		svc := &PlaybookRunServiceImpl{pluginAPI: pluginapi.NewClient(mockAPI, nil)}
+
+		ids, err := svc.resolveGroupMemberIDs("group-1")
+		require.NoError(t, err)
+		assert.Equal(t, []string{"user-2", "user-3"}, ids)
+	})
+
+	t.Run("propagates the group membership lookup error", func(t *testing.T) {
+		mockAPI := &plugintest.API{}
+		t.Cleanup(func() { mockAPI.AssertExpectations(t) })
+		mockAPI.On("GetGroupMemberUsers", "group-1", 0, 1000).Return([]*model.User(nil), model.NewAppError("GetGroupMemberUsers", "boom", nil, "", 500))
+
+		svc := &PlaybookRunServiceImpl{pluginAPI: pluginapi.NewClient(mockAPI, nil)}
+
+		_, err := svc.resolveGroupMemberIDs("group-1")
+		require.Error(t, err)
+	})
+}

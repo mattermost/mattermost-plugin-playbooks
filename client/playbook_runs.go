@@ -420,6 +420,14 @@ func (s *PlaybookRunService) SetItemPropertyUserAssignee(ctx context.Context, pl
 	}{propertyFieldID})
 }
 
+// SetItemGroupAssignee assigns the specified checklist item to a group. The group's members are
+// added as run participants and notified.
+func (s *PlaybookRunService) SetItemGroupAssignee(ctx context.Context, playbookRunID string, checklistIdx int, itemIdx int, groupID string) error {
+	return s.putItemAssignee(ctx, playbookRunID, checklistIdx, itemIdx, struct {
+		AssigneeGroupID string `json:"assignee_group_id"`
+	}{groupID})
+}
+
 func (s *PlaybookRunService) SetItemAssigneeOnlyComplete(ctx context.Context, playbookRunID string, checklistIdx int, itemIdx int, assigneeOnlyComplete bool) error {
 	url := fmt.Sprintf("runs/%s/checklists/%d/item/%d/assignee_only_complete", playbookRunID, checklistIdx, itemIdx)
 	req, err := s.client.newAPIRequest(http.MethodPut, url, struct {

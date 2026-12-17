@@ -2746,7 +2746,8 @@ func itemHasAssignee(item ChecklistItem) bool {
 	}
 	return item.AssigneeType == AssigneeTypeOwner ||
 		item.AssigneeType == AssigneeTypeCreator ||
-		item.AssigneeType == AssigneeTypePropertyUser
+		item.AssigneeType == AssigneeTypePropertyUser ||
+		(item.AssigneeType == AssigneeTypeGroup && item.AssigneeGroupID != "")
 }
 
 // SetAssigneeOnlyComplete sets whether only the assignee may check/uncheck the checklist item.
@@ -3026,6 +3027,97 @@ func (s *PlaybookRunServiceImpl) SetPropertyUserAssignee(playbookRunID, userID s
 	return nil
 }
 
+// SetGroupAssignee assigns a checklist item to the group identified by groupID. The group must be a
+// referenceable group (AllowReference); its members are added as run participants and each receives a
+// task-assigned DM. Idempotent when the item is already assigned to the same group.
+func (s *PlaybookRunServiceImpl) SetGroupAssignee(playbookRunID, userID string, checklistNumber, itemNumber int, groupID string) error {
+	auditRec := plugin.MakeAuditRecord("setChecklistItemGroupAssignee", model.AuditStatusFail)
+	defer s.api.LogAuditRec(auditRec)
+
+	model.AddEventParameterToAuditRec(auditRec, "userID", userID)
+	model.AddEventParameterToAuditRec(auditRec, "playbookRunID", playbookRunID)
+	model.AddEventParameterToAuditRec(auditRec, "groupID", groupID)
+	model.AddEventParameterToAuditRec(auditRec, "checklistNumber", checklistNumber)
+	model.AddEventParameterToAuditRec(auditRec, "itemNumber", itemNumber)
+
+	if groupID == "" {
+		return errors.Wrap(ErrMalformedPlaybookRun, "groupID must not be empty")
+	}
+
+	group, err := s.pluginAPI.Group.Get(groupID)
+	if err != nil {
+		return errors.Wrapf(err, "failed to resolve group %s", groupID)
+	}
+	if !group.AllowReference {
+		return errors.Wrap(ErrMalformedPlaybookRun, "group does not allow references")
+	}
+
+	playbookRunToModify, err := s.checklistItemParamsVerify(playbookRunID, userID, checklistNumber, itemNumber)
+	if err != nil {
+		return err
+	}
+
+	itemToCheck := &playbookRunToModify.Checklists[checklistNumber].Items[itemNumber]
+	model.AddEventParameterToAuditRec(auditRec, "taskTitle", itemToCheck.Title)
+
+	if itemToCheck.AssigneeType == AssigneeTypeGroup && itemToCheck.AssigneeGroupID == groupID {
+		auditRec.Success()
+		return nil
+	}
+
+	if err := checkAssigneeOnlyChangeAssignee(*itemToCheck, userID, playbookRunToModify.OwnerUserID); err != nil {
+		return err
+	}
+
+	var originalRun *PlaybookRun
+	if s.configService.IsIncrementalUpdatesEnabled() {
+		originalRun = playbookRunToModify.Clone()
+	}
+
+	timestamp := model.GetMillis()
+	itemToCheck.AssigneeType = AssigneeTypeGroup
+	itemToCheck.AssigneeGroupID = groupID
+	itemToCheck.AssigneeID = ""
+	itemToCheck.AssigneePropertyFieldID = ""
+	itemToCheck.BlockHandback = nil
+	itemToCheck.AssigneeModified = timestamp
+	updateChecklistAndItemTimestamp(&playbookRunToModify.Checklists[checklistNumber], itemToCheck, timestamp)
+
+	playbookRunToModify, err = s.store.UpdatePlaybookRun(playbookRunToModify)
+	if err != nil {
+		return errors.Wrapf(err, "failed to update playbook run; it is now in an inconsistent state")
+	}
+
+	runURL := fmt.Sprintf("[%s](%s?from=dm_assignedtask)\n", playbookRunToModify.Name, GetRunDetailsRelativeURL(playbookRunID))
+	var dmMessage string
+	if actor, aErr := s.pluginAPI.User.Get(userID); aErr == nil {
+		dmMessage = fmt.Sprintf("@%s assigned your group **%s** the task **%s** for the run: %s   #taskassigned",
+			actor.Username, group.DisplayName, stripmd.Strip(itemToCheck.Title), runURL)
+	}
+	s.addGroupAssigneeParticipantsAndDM(playbookRunID, userID, groupID, playbookRunToModify.ParticipantIDs, playbookRunToModify.OwnerUserID, dmMessage)
+
+	modifyMessage := fmt.Sprintf("set assignee of checklist item **%s** to group **%s**", stripmd.Strip(itemToCheck.Title), group.DisplayName)
+	event := &TimelineEvent{
+		PlaybookRunID: playbookRunID,
+		CreateAt:      timestamp,
+		EventAt:       timestamp,
+		EventType:     AssigneeChanged,
+		Summary:       modifyMessage,
+		SubjectUserID: userID,
+	}
+	if _, err = s.store.CreateTimelineEvent(event); err != nil {
+		return errors.Wrap(err, "failed to create timeline event")
+	}
+
+	s.sendPlaybookRunObjectUpdatedWS(playbookRunID, originalRun, nil)
+
+	auditRec.Success()
+	model.AddEventParameterToAuditRec(auditRec, "assigneeModified", itemToCheck.AssigneeModified)
+	auditRec.AddEventResultState(*playbookRunToModify)
+
+	return nil
+}
+
 // SetRoleAssignee sets a role-based assignee type ("owner" or "creator") for the specified checklist item.
 func (s *PlaybookRunServiceImpl) SetRoleAssignee(playbookRunID, userID, assigneeType string, checklistNumber, itemNumber int) error {
 	auditRec := plugin.MakeAuditRecord("setChecklistItemRoleAssignee", model.AuditStatusFail)
@@ -3060,7 +3152,7 @@ func (s *PlaybookRunServiceImpl) SetRoleAssignee(playbookRunID, userID, assignee
 		resolvedAssigneeID = playbookRunToModify.ReporterUserID
 	}
 
-	if itemToCheck.AssigneeType == assigneeType && itemToCheck.AssigneeID == resolvedAssigneeID && itemToCheck.AssigneePropertyFieldID == "" {
+	if itemToCheck.AssigneeType == assigneeType && itemToCheck.AssigneeID == resolvedAssigneeID && itemToCheck.AssigneePropertyFieldID == "" && itemToCheck.AssigneeGroupID == "" {
 		auditRec.Success()
 		return nil
 	}
@@ -3078,6 +3170,7 @@ func (s *PlaybookRunServiceImpl) SetRoleAssignee(playbookRunID, userID, assignee
 	itemToCheck.AssigneeType = assigneeType
 	itemToCheck.AssigneeID = resolvedAssigneeID
 	itemToCheck.AssigneePropertyFieldID = ""
+	itemToCheck.AssigneeGroupID = ""
 	itemToCheck.BlockHandback = nil
 	itemToCheck.AssigneeModified = timestamp
 	updateChecklistAndItemTimestamp(&playbookRunToModify.Checklists[checklistNumber], itemToCheck, timestamp)
@@ -6598,9 +6691,10 @@ func resolveOwnerRoleAssignments(checklists []Checklist, ownerID string) {
 // Returns true when the item was already in that state (caller may skip the store write);
 // returns false when role/property-field state must still be persisted, even if AssigneeID is unchanged.
 func applyAssigneeUpdate(item *ChecklistItem, assigneeID string) (noChangeNeeded bool) {
-	noChangeNeeded = assigneeID == item.AssigneeID && item.AssigneeType == AssigneeTypeSpecificUser && item.AssigneePropertyFieldID == ""
+	noChangeNeeded = assigneeID == item.AssigneeID && item.AssigneeType == AssigneeTypeSpecificUser && item.AssigneePropertyFieldID == "" && item.AssigneeGroupID == ""
 	item.AssigneeType = AssigneeTypeSpecificUser
 	item.AssigneePropertyFieldID = ""
+	item.AssigneeGroupID = ""
 	if !noChangeNeeded {
 		item.BlockHandback = nil
 	}
@@ -6612,10 +6706,12 @@ func applyAssigneeUpdate(item *ChecklistItem, assigneeID string) (noChangeNeeded
 func applyPropertyUserAssigneeUpdate(item *ChecklistItem, propertyFieldID string, resolvedUserID string) (noChangeNeeded bool) {
 	noChangeNeeded = propertyFieldID == item.AssigneePropertyFieldID &&
 		item.AssigneeType == AssigneeTypePropertyUser &&
-		resolvedUserID == item.AssigneeID
+		resolvedUserID == item.AssigneeID &&
+		item.AssigneeGroupID == ""
 	item.AssigneeType = AssigneeTypePropertyUser
 	item.AssigneePropertyFieldID = propertyFieldID
 	item.AssigneeID = resolvedUserID
+	item.AssigneeGroupID = ""
 	if !noChangeNeeded {
 		item.BlockHandback = nil
 	}
@@ -6682,6 +6778,44 @@ func (s *PlaybookRunServiceImpl) addAssigneeParticipantAndDM(playbookRunID, acto
 				"playbook_run_id": playbookRunID,
 			}).Warn("failed to send DM to property_user assignee")
 		}
+	}
+}
+
+// resolveGroupMemberIDs returns the user IDs of all members of the given group, paging through the
+// group membership API.
+func (s *PlaybookRunServiceImpl) resolveGroupMemberIDs(groupID string) ([]string, error) {
+	var memberIDs []string
+	perPage := 1000
+	for page := 0; ; page++ {
+		users, err := s.pluginAPI.Group.GetMemberUsers(groupID, page, perPage)
+		if err != nil {
+			return nil, errors.Wrapf(err, "failed to get member users for group %s", groupID)
+		}
+		for _, user := range users {
+			memberIDs = append(memberIDs, user.Id)
+		}
+		if len(users) < perPage {
+			break
+		}
+	}
+	return memberIDs, nil
+}
+
+// addGroupAssigneeParticipantsAndDM resolves the group to its members and, for each member, adds them
+// as a run participant (if not already) and DMs them. Best-effort, mirroring addAssigneeParticipantAndDM:
+// failures are logged and do not abort the caller. For large groups this performs one participant add
+// per member.
+func (s *PlaybookRunServiceImpl) addGroupAssigneeParticipantsAndDM(playbookRunID, actorUserID, groupID string, participantIDs []string, ownerUserID, dmMessage string) {
+	memberIDs, err := s.resolveGroupMemberIDs(groupID)
+	if err != nil {
+		logrus.WithError(err).WithFields(logrus.Fields{
+			"group_id":        groupID,
+			"playbook_run_id": playbookRunID,
+		}).Warn("failed to resolve group members for assignee")
+		return
+	}
+	for _, memberID := range memberIDs {
+		s.addAssigneeParticipantAndDM(playbookRunID, actorUserID, memberID, participantIDs, ownerUserID, dmMessage)
 	}
 }
 
