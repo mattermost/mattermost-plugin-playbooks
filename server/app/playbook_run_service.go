@@ -4405,9 +4405,23 @@ func (s *PlaybookRunServiceImpl) DMTodoDigestToUser(userID string, force bool, s
 	return nil
 }
 
-// GetRunsWithAssignedTasks returns the list of runs that have tasks assigned to userID
+// GetRunsWithAssignedTasks returns the list of runs that have tasks assigned to userID, including
+// tasks assigned to groups the user belongs to.
 func (s *PlaybookRunServiceImpl) GetRunsWithAssignedTasks(userID string) ([]AssignedRun, error) {
-	return s.store.GetRunsWithAssignedTasks(userID)
+	// Resolve the user's groups so group-assigned tasks surface in their digest. A lookup failure
+	// shouldn't drop the user's direct assignments, so log and continue with no groups.
+	var groupIDs []string
+	groups, err := s.pluginAPI.Group.ListForUser(userID)
+	if err != nil {
+		logrus.WithError(err).WithField("user_id", userID).Warn("failed to list groups for user while gathering assigned tasks")
+	} else {
+		groupIDs = make([]string, 0, len(groups))
+		for _, group := range groups {
+			groupIDs = append(groupIDs, group.Id)
+		}
+	}
+
+	return s.store.GetRunsWithAssignedTasks(userID, groupIDs)
 }
 
 // GetParticipatingRuns returns the list of active runs with userID as a participant

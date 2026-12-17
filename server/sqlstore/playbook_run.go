@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -1612,8 +1613,9 @@ func (s *playbookRunStore) toPlaybookRun(rawPlaybookRun sqlPlaybookRun) (*app.Pl
 	return &playbookRun, nil
 }
 
-// GetRunsWithAssignedTasks returns the list of runs that have tasks assigned to userID
-func (s *playbookRunStore) GetRunsWithAssignedTasks(userID string) ([]app.AssignedRun, error) {
+// GetRunsWithAssignedTasks returns the list of runs that have tasks assigned to userID, either
+// directly or via one of the groups in groupIDs (the groups userID belongs to).
+func (s *playbookRunStore) GetRunsWithAssignedTasks(userID string, groupIDs []string) ([]app.AssignedRun, error) {
 	var raw []struct {
 		app.AssignedRun
 		ChecklistsJSON json.RawMessage
@@ -1624,9 +1626,14 @@ func (s *playbookRunStore) GetRunsWithAssignedTasks(userID string) ([]app.Assign
 		Where(sq.Eq{"i.CurrentStatus": app.StatusInProgress}).
 		OrderBy("i.Name")
 
-	// Use sq.Expr with parameterized query to search for userID in JSON text.
-	// Pattern matches "userId" (with quotes) within the JSON to avoid false matches.
-	query = query.Where(sq.Expr(`i.ChecklistsJSON::text LIKE '%"' || ? || '"%'`, userID))
+	// Coarse prefilter: match the user ID or any of the user's group IDs as a quoted token in the
+	// JSON text to avoid false matches. The precise assignee check happens in Go below, so an
+	// over-broad match here (e.g. a group ID that appears only in an invite list) is harmless.
+	tokenMatches := sq.Or{sq.Expr(`i.ChecklistsJSON::text LIKE '%"' || ? || '"%'`, userID)}
+	for _, groupID := range groupIDs {
+		tokenMatches = append(tokenMatches, sq.Expr(`i.ChecklistsJSON::text LIKE '%"' || ? || '"%'`, groupID))
+	}
+	query = query.Where(tokenMatches)
 
 	if err := s.store.selectBuilder(s.store.db, &raw, query); err != nil {
 		return nil, errors.Wrap(err, "failed to query for assigned tasks")
@@ -1642,10 +1649,15 @@ func (s *playbookRunStore) GetRunsWithAssignedTasks(userID string) ([]app.Assign
 			return nil, errors.Wrapf(err, "failed to unmarshal checklists json for playbook run id: %s", rawItem.PlaybookRunID)
 		}
 
-		// Check which item(s) have this user as an assignee and add them to the list
+		// Collect the open items assigned to the user directly or to a group they belong to.
 		for _, checklist := range checklists {
 			for _, item := range checklist.Items {
-				if item.AssigneeID == userID && item.State == "" {
+				if item.State != "" {
+					continue
+				}
+				assignedToUser := item.AssigneeID == userID
+				assignedToGroup := item.AssigneeType == app.AssigneeTypeGroup && slices.Contains(groupIDs, item.AssigneeGroupID)
+				if assignedToUser || assignedToGroup {
 					task := app.AssignedTask{
 						ChecklistID:    checklist.ID,
 						ChecklistTitle: checklist.Title,

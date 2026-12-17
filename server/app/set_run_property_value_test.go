@@ -168,7 +168,7 @@ func (s *stubRunStoreGetOnly) GetBroadcastChannelIDsToRootIDs(_ string) (map[str
 func (s *stubRunStoreGetOnly) SetBroadcastChannelIDsToRootID(_ string, _ map[string]string) error {
 	panic("not implemented")
 }
-func (s *stubRunStoreGetOnly) GetRunsWithAssignedTasks(_ string) ([]AssignedRun, error) {
+func (s *stubRunStoreGetOnly) GetRunsWithAssignedTasks(_ string, _ []string) ([]AssignedRun, error) {
 	panic("not implemented")
 }
 func (s *stubRunStoreGetOnly) GetParticipatingRuns(_ string) ([]RunLink, error) {

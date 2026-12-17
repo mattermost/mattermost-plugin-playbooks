@@ -1738,8 +1738,9 @@ type PlaybookRunStore interface {
 	// SetBroadcastChannelIDsToRootID sets the broadcastChannelID->rootID mappings for playbookRunID
 	SetBroadcastChannelIDsToRootID(playbookRunID string, channelIDsToRootIDs map[string]string) error
 
-	// GetRunsWithAssignedTasks returns the list of runs that have tasks assigned to userID
-	GetRunsWithAssignedTasks(userID string) ([]AssignedRun, error)
+	// GetRunsWithAssignedTasks returns the list of runs that have tasks assigned to userID, either
+	// directly or via one of the groups in groupIDs.
+	GetRunsWithAssignedTasks(userID string, groupIDs []string) ([]AssignedRun, error)
 
 	// GetParticipatingRuns returns the list of active runs with userID as a participant
 	GetParticipatingRuns(userID string) ([]RunLink, error)

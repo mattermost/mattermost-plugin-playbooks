@@ -189,3 +189,47 @@ func TestResolveGroupMemberIDs(t *testing.T) {
 		require.Error(t, err)
 	})
 }
+
+// stubRunStoreCapturingGroups records the arguments passed to GetRunsWithAssignedTasks so the
+// service-level group resolution can be asserted.
+type stubRunStoreCapturingGroups struct {
+	stubRunStoreGetOnly
+	gotUserID   string
+	gotGroupIDs []string
+}
+
+func (s *stubRunStoreCapturingGroups) GetRunsWithAssignedTasks(userID string, groupIDs []string) ([]AssignedRun, error) {
+	s.gotUserID = userID
+	s.gotGroupIDs = groupIDs
+	return nil, nil
+}
+
+func TestGetRunsWithAssignedTasks_ResolvesGroups(t *testing.T) {
+	t.Run("passes the user's group IDs to the store", func(t *testing.T) {
+		mockAPI := &plugintest.API{}
+		t.Cleanup(func() { mockAPI.AssertExpectations(t) })
+		mockAPI.On("GetGroupsForUser", "user-1").Return([]*model.Group{{Id: "g1"}, {Id: "g2"}}, nil)
+
+		store := &stubRunStoreCapturingGroups{}
+		svc := &PlaybookRunServiceImpl{store: store, pluginAPI: pluginapi.NewClient(mockAPI, nil)}
+
+		_, err := svc.GetRunsWithAssignedTasks("user-1")
+		require.NoError(t, err)
+		assert.Equal(t, "user-1", store.gotUserID)
+		assert.Equal(t, []string{"g1", "g2"}, store.gotGroupIDs)
+	})
+
+	t.Run("still queries direct assignments when the group lookup fails", func(t *testing.T) {
+		mockAPI := &plugintest.API{}
+		t.Cleanup(func() { mockAPI.AssertExpectations(t) })
+		mockAPI.On("GetGroupsForUser", "user-1").Return([]*model.Group(nil), model.NewAppError("GetGroupsForUser", "boom", nil, "", 500))
+
+		store := &stubRunStoreCapturingGroups{}
+		svc := &PlaybookRunServiceImpl{store: store, pluginAPI: pluginapi.NewClient(mockAPI, nil)}
+
+		_, err := svc.GetRunsWithAssignedTasks("user-1")
+		require.NoError(t, err)
+		assert.Equal(t, "user-1", store.gotUserID)
+		assert.Empty(t, store.gotGroupIDs)
+	})
+}
