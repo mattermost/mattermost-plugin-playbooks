@@ -1,0 +1,747 @@
+[
+    {
+        "id": "blank",
+        "title": "Blank",
+        "description": "Start with a blank state and create your own masterpiece.",
+        "playbook": {
+            "title": "Blank",
+            "description": "Customize this playbook's description to give an overview of when and how this playbook is run.",
+            "public": true,
+            "reminder_timer_default_seconds": 604800,
+            "status_update_enabled": true,
+            "broadcast_enabled": true,
+            "webhook_on_status_update_enabled": true,
+            "message_on_join": "Welcome! This channel was automatically created as part of a playbook run. You can [learn more about playbooks here](https://docs.mattermost.com/guides/playbooks.html). To see information about this run, such as current owner and checklist of tasks, select the shield icon in the channel header.\n\nHere are some resources that you may find helpful:\n[Mattermost community channel](https://community.mattermost.com/core/channels/developers-playbooks)\n[User guide and documentation](https://docs.mattermost.com/guides/playbooks.html)",
+            "retrospective_template": "### Summary\nThis should contain 2-3 sentences that give a reader an overview of what happened, what was the cause, and what was done. The briefer the better as this is what future teams will look at first for reference.\n\n### What was the impact?\nThis section describes the impact of this playbook run as experienced by internal and external customers as well as stakeholders.\n\n### What were the contributing factors?\nThis playbook may be a reactive protocol to a situation that is otherwise undesirable. If that's the case, this section explains the reasons that caused the situation in the first place. There may be multiple root causes - this helps stakeholders understand why.\n\n### What was done?\nThis section tells the story of how the team collaborated throughout the event to achieve the outcome. This will help future teams learn from this experience on what they could try.\n\n### What did we learn?\nThis section should include perspective from everyone that was involved to celebrate the victories and identify areas for improvement. For example: What went well? What didn't go well? What should be done differently next time?\n\n### Follow-up tasks\nThis section lists the action items to turn learnings into changes that help the team become more proficient with iterations. It could include tweaking the playbook, publishing the retrospective, or other improvements. The best follow-ups will have a clear owner as well as due date.\n\n### Timeline highlights\nThis section is a curated log that details the most important moments. It can contain key communications, screen shots, or other artifacts. Use the built-in timeline feature to help you retrace and replay the sequence of events.",
+            "retrospective_enabled": true,
+            "create_channel_member_on_new_participant": true,
+            "remove_channel_member_on_removed_participant": true,
+            "channel_mode": "create_new_channel",
+            "checklists": [
+                {
+                    "title": "Default Section",
+                    "items": [
+                        {}
+                    ]
+                }
+            ]
+        }
+    },
+    {
+        "id": "product_release",
+        "title": "Product Release",
+        "description": "Perfect your release process from ideation to production.",
+        "playbook": {
+            "title": "Product Release",
+            "description": "Customize this playbook to reflect your own product release process.",
+            "public": true,
+            "reminder_message_template": "### Changes since last update\n-\n\n### Outstanding PRs\n- ",
+            "reminder_timer_default_seconds": 86400,
+            "status_update_enabled": true,
+            "broadcast_enabled": true,
+            "webhook_on_status_update_enabled": true,
+            "message_on_join": "Hello and welcome!\n\nThis channel was created as part of the **Product Release** playbook and is where conversations related to this release are held. You can customize this message using markdown so that every new channel member can be welcomed with helpful context and resources.",
+            "message_on_join_enabled": true,
+            "retrospective_template": "### Start\n-\n\n### Stop\n-\n\n### Keep\n- ",
+            "retrospective_enabled": true,
+            "run_summary_template_enabled": true,
+            "run_summary_template": "**About**\n- Version number: TBD\n- Target-date: TBD\n\n**Resources**\n- Jira filtered view: [link TBD](#)\n- Blog post draft: [link TBD](#)",
+            "channel_name_template": "Release (vX.Y)",
+            "create_channel_member_on_new_participant": true,
+            "remove_channel_member_on_removed_participant": true,
+            "channel_mode": "create_new_channel",
+            "checklists": [
+                {
+                    "title": "Prepare code",
+                    "items": [
+                        {
+                            "title": "Triage and check for pending tickets and PRs to merge"
+                        },
+                        {
+                            "title": "Start drafting changelog, feature documentation, and marketing materials"
+                        },
+                        {
+                            "title": "Review and update project dependencies as needed"
+                        },
+                        {
+                            "title": "QA prepares release testing assignments"
+                        },
+                        {
+                            "title": "Merge database upgrade"
+                        }
+                    ]
+                },
+                {
+                    "title": "Release testing",
+                    "items": [
+                        {
+                            "title": "Cut a Release Candidate (RC-1)"
+                        },
+                        {
+                            "title": "QA runs smoke tests on the pre-release build"
+                        },
+                        {
+                            "title": "QA runs automated load tests and upgrade tests on the pre-release build"
+                        },
+                        {
+                            "title": "Triage and merge regression bug fixes"
+                        }
+                    ]
+                },
+                {
+                    "title": "Prepare release for production",
+                    "items": [
+                        {
+                            "title": "QA final approves the release"
+                        },
+                        {
+                            "title": "Cut the final release build and publish"
+                        },
+                        {
+                            "title": "Deploy changelog, upgrade notes, and feature documentation"
+                        },
+                        {
+                            "title": "Confirm minimum server requirements are updated in documentation"
+                        },
+                        {
+                            "title": "Update release download links in relevant docs and webpages"
+                        },
+                        {
+                            "title": "Publish announcements and marketing"
+                        }
+                    ]
+                },
+                {
+                    "title": "Post-release",
+                    "items": [
+                        {
+                            "title": "Schedule a release retrospective"
+                        },
+                        {
+                            "title": "Add dates for the next release to the release calendar and communicate to stakeholders"
+                        },
+                        {
+                            "title": "Compose release metrics"
+                        },
+                        {
+                            "title": "Prepare security update communications"
+                        },
+                        {
+                            "title": "Archive the incident channel and create a new one for the next release"
+                        }
+                    ]
+                }
+            ]
+        }
+    },
+    {
+        "id": "incident_resolution",
+        "title": "Incident Resolution",
+        "description": "Resolving incidents requires speed and accuracy. Streamline your processes for rapid response and resolution.",
+        "playbook": {
+            "title": "Incident Resolution",
+            "description": "Customize this playbook to reflect your own incident resolution process.",
+            "public": true,
+            "reminder_timer_default_seconds": 3600,
+            "status_update_enabled": true,
+            "broadcast_enabled": true,
+            "webhook_on_status_update_enabled": true,
+            "message_on_join": "Hello and welcome!\n\nThis channel was created as part of the **Incident Resolution** playbook and is where conversations related to this release are held. You can customize this message using markdown so that every new channel member can be welcomed with helpful context and resources.",
+            "message_on_join_enabled": true,
+            "retrospective_reminder_interval_seconds": 86400,
+            "retrospective_template": "### Summary\nThis should contain 2-3 sentences that give a reader an overview of what happened, what was the cause, and what was done. The briefer the better as this is what future teams will look at first for reference.\n\n### What was the impact?\nThis section describes the impact of this playbook run as experienced by internal and external customers as well as stakeholders.\n\n### What were the contributing factors?\nThis playbook may be a reactive protocol to a situation that is otherwise undesirable. If that's the case, this section explains the reasons that caused the situation in the first place. There may be multiple root causes - this helps stakeholders understand why.\n\n### What was done?\nThis section tells the story of how the team collaborated throughout the event to achieve the outcome. This will help future teams learn from this experience on what they could try.\n\n### What did we learn?\nThis section should include perspective from everyone that was involved to celebrate the victories and identify areas for improvement. For example: What went well? What didn't go well? What should be done differently next time?\n\n### Follow-up tasks\nThis section lists the action items to turn learnings into changes that help the team become more proficient with iterations. It could include tweaking the playbook, publishing the retrospective, or other improvements. The best follow-ups will have a clear owner assigned as well as due date.\n\n### Timeline highlights\nThis section is a curated log that details the most important moments. It can contain key communications, screen shots, or other artifacts. Use the built-in timeline feature to help you retrace and replay the sequence of events.",
+            "retrospective_enabled": true,
+            "signal_any_keywords": [
+                "sev-1",
+                "sev-2",
+                "#incident",
+                "this is serious"
+            ],
+            "signal_any_keywords_enabled": true,
+            "run_summary_template_enabled": true,
+            "run_summary_template": "**Summary**\n\n**Customer impact**\n\n**About**\n- Severity: #sev-1/2/3\n- Responders:\n- ETA to resolution:",
+            "channel_name_template": "Incident: <name>",
+            "create_channel_member_on_new_participant": true,
+            "remove_channel_member_on_removed_participant": true,
+            "channel_mode": "create_new_channel",
+            "checklists": [
+                {
+                    "title": "Setup for triage",
+                    "items": [
+                        {
+                            "title": "Add on-call engineer to channel"
+                        },
+                        {
+                            "title": "Start bridge call",
+                            "command": "/zoom start"
+                        },
+                        {
+                            "title": "Update description with current situation"
+                        },
+                        {
+                            "title": "Create an incident ticket",
+                            "command": "/jira create"
+                        },
+                        {
+                            "title": "Assign severity in description (ie. #sev-2)"
+                        },
+                        {
+                            "title": "(If #sev-1) Notify @vip"
+                        }
+                    ]
+                },
+                {
+                    "title": "Investigate cause",
+                    "items": [
+                        {
+                            "title": "Add suspected causes here and check off if eliminated"
+                        }
+                    ]
+                },
+                {
+                    "title": "Resolution",
+                    "items": [
+                        {
+                            "title": "Confirm issue has been resolved"
+                        },
+                        {
+                            "title": "Notify customer success managers"
+                        },
+                        {
+                            "title": "(If sev-1) Notify leader team"
+                        }
+                    ]
+                },
+                {
+                    "title": "Retrospective",
+                    "items": [
+                        {
+                            "title": "Send out survey to participants"
+                        },
+                        {
+                            "title": "Schedule post-mortem meeting"
+                        },
+                        {
+                            "title": "Save key messages as timeline entries"
+                        },
+                        {
+                            "title": "Publish retrospective report"
+                        }
+                    ]
+                }
+            ]
+        }
+    },
+    {
+        "id": "customer_onboarding",
+        "title": "Customer Onboarding",
+        "description": "Create a standardized, smooth onboarding experience for new customers to get them up and running quickly. ",
+        "playbook": {
+            "title": "Customer Onboarding",
+            "description": "New Mattermost customers are onboarded following a process similar to this playbook.\n\nCustomize this playbook to reflect your own customer onboarding process.",
+            "public": true,
+            "reminder_timer_default_seconds": 604800,
+            "status_update_enabled": true,
+            "broadcast_enabled": true,
+            "webhook_on_status_update_enabled": true,
+            "message_on_join": "Hello and welcome!\n\nThis channel was created as part of the **Customer Onboarding** playbook and is where conversations related to this customer are held. You can customize this message using markdown so that every new channel member can be welcomed with helpful context and resources.",
+            "message_on_join_enabled": true,
+            "retrospective_template": "### What went well?\n-\n\n### What could have gone better?\n-\n\n### What should be changed for next time?\n- ",
+            "retrospective_enabled": true,
+            "run_summary_template_enabled": true,
+            "run_summary_template": "**About**\n- Account name: [TBD](#)\n- Salesforce opportunity: [TBD](#)\n- Order type:\n- Close date:\n\n**Team**\n- Sales Rep: @TBD\n- Customer Success Manager: @TBD",
+            "channel_name_template": "Customer Onboarding: <name>",
+            "create_channel_member_on_new_participant": true,
+            "remove_channel_member_on_removed_participant": true,
+            "channel_mode": "create_new_channel",
+            "checklists": [
+                {
+                    "title": "Sales to Post-Sales Handoff",
+                    "items": [
+                        {
+                            "title": "AE intro CSM and CSE to key contacts"
+                        },
+                        {
+                            "title": "Create customer account Drive folder"
+                        },
+                        {
+                            "title": "Welcome email within 24hr of Closed Won"
+                        },
+                        {
+                            "title": "Schedule initial kickoff call with customer"
+                        },
+                        {
+                            "title": "Create account plan (Tier 1 or 2)"
+                        },
+                        {
+                            "title": "Send discovery Survey"
+                        }
+                    ]
+                },
+                {
+                    "title": "Customer Technical Onboarding",
+                    "items": [
+                        {
+                            "title": "Schedule technical discovery call"
+                        },
+                        {
+                            "title": "Review current Zendesk tickets and updates"
+                        },
+                        {
+                            "title": "Log customer technical details in Salesforce"
+                        },
+                        {
+                            "title": "Confirm customer received technical discovery summary package"
+                        },
+                        {
+                            "title": "Send current Mattermost \"Pen Test\" report to customer"
+                        },
+                        {
+                            "title": "Schedule plugin/integration planning session"
+                        },
+                        {
+                            "title": "Confirm data migration plans"
+                        },
+                        {
+                            "title": "Extend Mattermost with integrations"
+                        },
+                        {
+                            "title": "Confirm functional & load test plans"
+                        },
+                        {
+                            "title": "Confirm team/channel organization"
+                        },
+                        {
+                            "title": "Sign up for Mattermost blog for releases and announcements"
+                        },
+                        {
+                            "title": "Confirm next upgrade version"
+                        }
+                    ]
+                },
+                {
+                    "title": "Go-Live",
+                    "items": [
+                        {
+                            "title": "Order Mattermost swag package for project team"
+                        },
+                        {
+                            "title": "Confirm end-user roll-out plan"
+                        },
+                        {
+                            "title": "Confirm customer go-live"
+                        },
+                        {
+                            "title": "Perform post go-live retrospective"
+                        }
+                    ]
+                },
+                {
+                    "title": "Optional value prompts after go-live",
+                    "items": [
+                        {
+                            "title": "Intro playbooks and boards"
+                        },
+                        {
+                            "title": "Inform upgrading Mattermost 101"
+                        },
+                        {
+                            "title": "Share tips & tricks w/ DevOps focus"
+                        },
+                        {
+                            "title": "Share tips & tricks w/ efficiency focus"
+                        },
+                        {
+                            "title": "Schedule quarterly roadmap review w/ product team"
+                        },
+                        {
+                            "title": "Review with executives (Tier 1 or 2)"
+                        }
+                    ]
+                }
+            ]
+        }
+    },
+    {
+        "id": "employee_onboarding",
+        "title": "Employee Onboarding",
+        "description": "Set your new hires up for success with input from your entire organization, in one smooth process.",
+        "playbook": {
+            "title": "Employee Onboarding",
+            "description": "Every new Mattermost Staff member completes this onboarding process when joining the company.\n\nCustomize this playbook to reflect your own employee onboarding process.",
+            "public": true,
+            "reminder_timer_default_seconds": 604800,
+            "status_update_enabled": true,
+            "broadcast_enabled": true,
+            "webhook_on_status_update_enabled": true,
+            "message_on_join": "Hello and welcome!\n\nThis channel was created as part of the **Employee Onboarding** playbook and is where conversations related to onboarding this employee are held. You can customize this message using markdown so that every new channel member can be welcomed with helpful context and resources.",
+            "message_on_join_enabled": true,
+            "retrospective_template": "### What went well?\n-\n\n### What could have gone better?\n-\n\n### What should be changed for next time?\n- ",
+            "retrospective_enabled": true,
+            "channel_name_template": "Employee Onboarding: <name>",
+            "create_channel_member_on_new_participant": true,
+            "remove_channel_member_on_removed_participant": true,
+            "channel_mode": "create_new_channel",
+            "checklists": [
+                {
+                    "title": "Pre-day one",
+                    "items": [
+                        {
+                            "title": "Complete the [Onboarding Systems Form in the IT HelpDesk](https://helpdesk.mattermost.com/support/home)"
+                        },
+                        {
+                            "title": "Complete the onboarding template prior to your new staff member's start date",
+                            "description": "Managers play a large role in setting their new direct report up for success and making them feel welcome by setting clear expectations and preparing the team and internal stakeholders for how they can help new colleagues integrate and connect organizationally and culturally.\n* **Onboarding Objectives:** Clarify the areas and projects your new team member should focus on in their first 90 days. Use the _Overview of the Role_ that you completed when you opened the role.\n* **AOR clarity:** Identify AORs that are relevant for your new hire, and indicate any AORs that your new hire will [DRI](https://handbook.mattermost.com/company/about-mattermost/list-of-terms#dri) or act as backup DRI. As needed, clarify AOR transitions with internal stakeholders ahead of your new hire's start date. See [AOR page](https://handbook.mattermost.com/operations/operations/areas-of-responsibility) Include the interview panel and their respective focus areas.\n* **Assign an Onboarding Peer:** The Onboarding Peer or peers should be an individual or group of people that can help answer questions about the team, department and Mattermost. In many ways, an Onboarding Peer may be an [end-boss](https://handbook.mattermost.com/company/about-mattermost/mindsets#mini-boss-end-boss) for specific AORs. Managers should ask permission of a potential Onboarding Peer prior to assignment."
+                        }
+                    ]
+                },
+                {
+                    "title": "Week one",
+                    "items": [
+                        {
+                            "title": "Introduce our new staff member in the [Welcome Channel](https://community.mattermost.com/private-core/channels/welcome)",
+                            "description": "All new hires are asked to complete a short bio and share with their Managers. Managers should include this bio in the welcome message.\n\nBe sure to include the hashtag #newcolleague when posting your message."
+                        },
+                        {
+                            "title": "Review Team [AORs](https://handbook.mattermost.com/operations/operations/areas-of-responsibility)",
+                            "description": "This is also a good time to review the new hire's AOR and onboarding expectations."
+                        },
+                        {
+                            "title": "Review list of key internal partners",
+                            "description": "These are individuals the new staff member will work with and who the new staff member should set up meetings with during their first month or two."
+                        },
+                        {
+                            "title": "Add to Mattermost channels",
+                            "description": "Ensure your team member is added to appropriate channels based on team and role."
+                        },
+                        {
+                            "title": "Share team cadences",
+                            "description": "Review specific team cadences, operating norms and relevant playbooks."
+                        }
+                    ]
+                },
+                {
+                    "title": "Month one",
+                    "items": [
+                        {
+                            "title": "Review Company and Team [V2MOMs](https://handbook.mattermost.com/company/how-to-guides-for-staff/how-to-v2mom)"
+                        },
+                        {
+                            "title": "Align on role responsibilities and expectations"
+                        },
+                        {
+                            "title": "COM Introduction",
+                            "description": "New team members are invited to introduce themselves at [COM](https://handbook.mattermost.com/operations/operations/company-cadence#customer-obsession-meeting-aka-com) during their second week. If they're not comfortable doing their own introduction, Managers will do so on their behalf."
+                        },
+                        {
+                            "title": "[Shoulder Check](https://handbook.mattermost.com/company/about-mattermost/mindsets#shoulder-check)",
+                            "description": "Assess potential blindspots and ask for feedback."
+                        }
+                    ]
+                },
+                {
+                    "title": "Month two",
+                    "items": [
+                        {
+                            "title": "90-day New Colleague Feedback",
+                            "description": "Managers are notified to kick off the [New Colleague Review Process](https://handbook.mattermost.com/contributors/onboarding#new-colleague-90-day-feedback-process) on their new staff member's 65th day. The feedback will include a summary of the new staff member's responsibilities during the first 90 days. Managers should communicate these responsibilities to the new staff member during their first week."
+                        }
+                    ]
+                },
+                {
+                    "title": "Month three",
+                    "items": [
+                        {
+                            "title": "Deliver New Colleague Feedback"
+                        }
+                    ]
+                }
+            ]
+        }
+    },
+    {
+        "id": "feature_lifecycle",
+        "title": "Feature Lifecycle",
+        "description": "Create transparent workflows across development teams to ensure your feature development process is seamless.",
+        "playbook": {
+            "title": "Feature Lifecycle",
+            "description": "Customize this playbook to reflect your own feature lifecycle process.",
+            "public": true,
+            "create_public_playbook_run": true,
+            "reminder_message_template": "### Demo\n<Insert_GIF_here>\n\n### Changes since last week\n-\n\n### Risks\n- ",
+            "reminder_timer_default_seconds": 86400,
+            "status_update_enabled": true,
+            "broadcast_enabled": true,
+            "webhook_on_status_update_enabled": true,
+            "message_on_join": "Hello and welcome!\n\nThis channel was created as part of the **Feature Lifecycle** playbook and is where conversations related to developing this feature are held. You can customize this message using Markdown so that every new channel member can be welcomed with helpful context and resources.",
+            "message_on_join_enabled": true,
+            "retrospective_template": "### Start\n-\n\n### Stop\n-\n\n### Keep\n- ",
+            "retrospective_enabled": true,
+            "run_summary_template_enabled": true,
+            "run_summary_template": "**One-liner**\n<ie. Enable users to prescribe a description template so it's consistent for every run and therefore easier to read.>\n\n**Targets release**\n- Code complete: date\n- Customer release: month\n\n**Resources**\n- Jira Epic: <link>\n- UX prototype: <link>\n- Technical design: <link>\n- User docs: <link>",
+            "channel_name_template": "Feature: <name>",
+            "create_channel_member_on_new_participant": true,
+            "remove_channel_member_on_removed_participant": true,
+            "channel_mode": "create_new_channel",
+            "checklists": [
+                {
+                    "title": "Plan",
+                    "items": [
+                        {
+                            "title": "Explain what the problem is and why it's important"
+                        },
+                        {
+                            "title": "Explain proposal for potential solutions"
+                        },
+                        {
+                            "title": "List out open questions and assumptions"
+                        },
+                        {
+                            "title": "Set the target release date"
+                        }
+                    ]
+                },
+                {
+                    "title": "Kickoff",
+                    "items": [
+                        {
+                            "title": "Choose an engineering owner for the feature",
+                            "description": "Expectations for the owner:\n- Responsible for setting and meeting expectation for target dates' +\n- Post weekly status update' +\n- Demo feature at R&D meeting' +\n- Ensure technical quality after release"
+                        },
+                        {
+                            "title": "Identify and invite contributors to the feature channel"
+                        },
+                        {
+                            "title": "Schedule kickoff and recurring check-in meetings",
+                            "description": "Expectations leaving the kickoff meeting:\n- Alignment on the precise problem in addition to rough scope and target\n- Clear next steps and deliverables for each individual"
+                        }
+                    ]
+                },
+                {
+                    "title": "Build",
+                    "items": [
+                        {
+                            "title": "Align on scope, quality, and time.",
+                            "description": "There are likely many different efforts to achieve alignment here, this checkbox just symbolizes sign-off from contributors."
+                        },
+                        {
+                            "title": "Breakdown feature milestones and add them to this checklist"
+                        }
+                    ]
+                },
+                {
+                    "title": "Ship",
+                    "items": [
+                        {
+                            "title": "Update documentation and user guides"
+                        },
+                        {
+                            "title": "Merge all feature and bug PRs to master"
+                        },
+                        {
+                            "title": "Demo to the community",
+                            "description": "For example:\n- R&D meeting\n- Developer meeting\n- Company wide meeting"
+                        },
+                        {
+                            "title": "Build telemetry dashboard to measure adoption"
+                        },
+                        {
+                            "title": "Create launch kit for go-to-market teams",
+                            "description": "Including but not exclusive to:\n- release blog post\n- one-pager\n- demo video"
+                        }
+                    ]
+                },
+                {
+                    "title": "Follow up",
+                    "items": [
+                        {
+                            "title": "Schedule meeting to review adoption metrics and user feedback"
+                        },
+                        {
+                            "title": "Plan improvements and next iteration"
+                        }
+                    ]
+                }
+            ]
+        }
+    },
+    {
+        "id": "bug_bash",
+        "title": "Bug Bash",
+        "description": "Customize this playbook to reflect your own bug bash process.",
+        "playbook": {
+            "title": "Bug Bash",
+            "description": "About once or twice a month, the Mattermost Playbooks team uses this playbook to run a 50 minute bug-bash testing the latest version of Playbooks.\n\nCustomize this playbook to reflect your own bug bash process.",
+            "public": true,
+            "create_public_playbook_run": true,
+            "reminder_timer_default_seconds": 604800,
+            "status_update_enabled": true,
+            "broadcast_enabled": true,
+            "webhook_on_status_update_enabled": true,
+            "message_on_join": "Welcome! We're using this channel to run a 50 minute bug-bash the new version of Playbooks. The first 10 minutes will be spent identifying scope and ownership, followed by 30 minutes of targeted testing in the defined areas, and 10 minutes of triage.\n\nWhen you find an issue, post a new thread in this channel tagged #bug and share any screenshots and reproduction steps. The owner of this bash will triage the messages into tickets as needed.",
+            "message_on_join_enabled": true,
+            "retrospective_template": "### Summary\nThis should contain 2-3 sentences that give a reader an overview of what happened, what was the cause, and what was done. The briefer the better as this is what future teams will look at first for reference.\n\n### What was the impact?\nThis section describes the impact of this playbook run as experienced by internal and external customers as well as stakeholders.\n\n### What were the contributing factors?\nThis playbook may be a reactive protocol to a situation that is otherwise undesirable. If that's the case, this section explains the reasons that caused the situation in the first place. There may be multiple root causes - this helps stakeholders understand why.\n\n### What was done?\nThis section tells the story of how the team collaborated throughout the event to achieve the outcome. This will help future teams learn from this experience on what they could try.\n\n### What did we learn?\nThis section should include perspective from everyone that was involved to celebrate the victories and identify areas for improvement. For example: What went well? What didn't go well? What should be done differently next time?\n\n### Follow-up tasks\nThis section lists the action items to turn learnings into changes that help the team become more proficient with iterations. It could include tweaking the playbook, publishing the retrospective, or other improvements. The best follow-ups will have a clear owner as well as due date.\n\n### Timeline highlights\nThis section is a curated log that details the most important moments. It can contain key communications, screen shots, or other artifacts. Use the built-in timeline feature to help you retrace and replay the sequence of events.",
+            "retrospective_enabled": false,
+            "run_summary_template_enabled": true,
+            "run_summary_template": "The playbooks team is executing a bug bash to qualify the next shipping version.\n\nAs we encounter issues, simply start a new thread and tag with #bug (or #feature) to make tracking these easier.\n\n**Release Link**: TBD\n**Zoom**: TBD\n**Triage Filter**: https://mattermost.atlassian.net/secure/RapidBoard.jspa?rapidView=68&projectKey=MM&view=planning.nodetail&quickFilter=332&issueLimit=100\n\n| Servers |\n| -- |\n| [T0](https://playbooks-bug-bash-t0.test.mattermost.cloud) |\n| [E0](https://playbooks-bug-bash-e0.test.mattermost.cloud) |\n| [E10](https://playbooks-bug-bash-e10.test.mattermost.cloud) |\n| [E20](https://playbooks-bug-bash-e20.test.mattermost.cloud) |\n\nLogin with:\n\n| Username | Password |\n| -- | -- |\n| sysadmin | Sys@dmin123 |",
+            "channel_name_template": "Bug Bash (vX.Y)",
+            "create_channel_member_on_new_participant": true,
+            "remove_channel_member_on_removed_participant": true,
+            "channel_mode": "create_new_channel",
+            "checklists": [
+                {
+                    "title": "Setup Testing Environment (Before Meeting)",
+                    "items": [
+                        {
+                            "title": "Deploy the build in question to community-daily"
+                        },
+                        {
+                            "title": "Spin up a cloud instance running T0",
+                            "command": "/cloud create playbooks-bug-bash-t0 --license te --image mattermost/mattermost-team-edition --test-data --version master"
+                        },
+                        {
+                            "title": "Spin up a cloud instance running E0",
+                            "command": "/cloud create playbooks-bug-bash-e0 --license te --test-data --version master"
+                        },
+                        {
+                            "title": "Spin up a cloud instance running E10",
+                            "command": "/cloud create playbooks-bug-bash-e10 --license e10 --test-data --version master"
+                        },
+                        {
+                            "title": "Spin up a cloud instance running E20",
+                            "command": "/cloud create playbooks-bug-bash-e20 --license e20 --test-data --version master"
+                        },
+                        {
+                            "title": "Enable Open Servers & CRT for all Cloud Instances",
+                            "description": "From a command line, login to each server in turn via [`mmctl`](https://github.com/mattermost/mmctl), and configure, e.g.:\n```\nfor server in playbooks-bug-bash-t0 playbooks-bug-bash-e0 playbooks-bug-bash-e10 playbooks-bug-bash-e20; do\n    mmctl auth login https://$server.test.mattermost.cloud --name $server --username sysadmin --password-file <(echo \"Sys@dmin123\");\n    mmctl config set TeamSettings.EnableOpenServer true;\n    mmctl config set ServiceSettings.CollapsedThreads default_on;\ndone\n```"
+                        },
+                        {
+                            "title": "Install the plugin to each instance",
+                            "description": "From a command line, login to each server in turn via [`mmctl`](https://github.com/mattermost/mmctl), and configure, e.g.:\n```\nfor server in playbooks-bug-bash-t0 playbooks-bug-bash-e0 playbooks-bug-bash-e10 playbooks-bug-bash-e20; do\n    mmctl auth login https://$server.test.mattermost.cloud --name $server --username sysadmin --password-file <(echo \"Sys@dmin123\");\n    mmctl plugin install-url --force https://github.com/mattermost/mattermost-plugin-playbooks/releases/download/v1.22.0%2Balpha.3/playbooks-1.22.0+alpha.3.tar.gz\ndone\n```"
+                        },
+                        {
+                            "title": "Announce Bug Bash",
+                            "description": "Make sure the team and community is aware of the upcoming bug bash."
+                        }
+                    ]
+                },
+                {
+                    "title": "Define Scope (10 Minutes)",
+                    "items": [
+                        {
+                            "title": "Review GitHub commit diff"
+                        },
+                        {
+                            "title": "Identify new features to add to target testing areas checklist"
+                        },
+                        {
+                            "title": "Identify existing functionality to add to target testing areas checklist"
+                        },
+                        {
+                            "title": "Add relevant T0/E0/E10/E20 permutations"
+                        },
+                        {
+                            "title": "Assign owners"
+                        }
+                    ]
+                },
+                {
+                    "title": "Target Testing Areas (30 Minutes)",
+                    "items": []
+                },
+                {
+                    "title": "Triage (10 Minutes)",
+                    "items": [
+                        {
+                            "title": "Review issues to identify what to fix for the upcoming release"
+                        },
+                        {
+                            "title": "Assign owners for all required bug fixes"
+                        }
+                    ]
+                },
+                {
+                    "title": "Clean Up",
+                    "items": [
+                        {
+                            "title": "Clean up cloud instance running T0",
+                            "command": "/cloud delete playbooks-bug-bash-t0"
+                        },
+                        {
+                            "title": "Clean up cloud instance running E0",
+                            "command": "/cloud delete playbooks-bug-bash-e0"
+                        },
+                        {
+                            "title": "Clean up cloud instance running E10",
+                            "command": "/cloud delete playbooks-bug-bash-e10"
+                        },
+                        {
+                            "title": "Clean up cloud instance running E20",
+                            "command": "/cloud delete playbooks-bug-bash-e20"
+                        }
+                    ]
+                }
+            ]
+        }
+    },
+    {
+        "id": "learn_how_to_use_playbooks",
+        "title": "Learn how to use playbooks",
+        "description": "New to playbooks? This playbook will help you get familiar with playbooks, configurations, and playbook runs.",
+        "playbook": {
+            "title": "Learn how to use playbooks",
+            "description": "Use this playbook to learn more about playbooks. Go through this page to check out the contents or simply select 'start a test run' in the top right corner.",
+            "public": true,
+            "create_public_playbook_run": true,
+            "reminder_timer_default_seconds": 3000,
+            "status_update_enabled": true,
+            "broadcast_enabled": true,
+            "webhook_on_status_update_enabled": true,
+            "message_on_join": "",
+            "retrospective_template": "### Summary\nThis should contain 2-3 sentences that give a reader an overview of what happened, what was the cause, and what was done. The briefer the better as this is what future teams will look at first for reference.\n\n### What was the impact?\nThis section describes the impact of this playbook run as experienced by internal and external customers as well as stakeholders.\n\n### What were the contributing factors?\nThis playbook may be a reactive protocol to a situation that is otherwise undesirable. If that's the case, this section explains the reasons that caused the situation in the first place. There may be multiple root causes - this helps stakeholders understand why.\n\n### What was done?\nThis section tells the story of how the team collaborated throughout the event to achieve the outcome. This will help future teams learn from this experience on what they could try.\n\n### What did we learn?\nThis section should include perspective from everyone that was involved to celebrate the victories and identify areas for improvement. For example: What went well? What didn't go well? What should be done differently next time?\n\n### Follow-up tasks\nThis section lists the action items to turn learnings into changes that help the team become more proficient with iterations. It could include tweaking the playbook, publishing the retrospective, or other improvements. The best follow-ups will have a clear owner as well as due date.\n\n### Timeline highlights\nThis section is a curated log that details the most important moments. It can contain key communications, screen shots, or other artifacts. Use the built-in timeline feature to help you retrace and replay the sequence of events.",
+            "retrospective_enabled": false,
+            "run_summary_template_enabled": true,
+            "run_summary_template": "This summary area helps everyone involved gather context at a glance. It supports markdown syntax just like a channel message, just click to edit and try it out!\n\n- Start date: 20 Dec, 2021\n- Target date: To be determined\n- User guide: Playbooks docs",
+            "channel_name_template": "Onboarding Run",
+            "create_channel_member_on_new_participant": true,
+            "remove_channel_member_on_removed_participant": true,
+            "channel_mode": "create_new_channel",
+            "checklists": [
+                {
+                    "title": "Learn",
+                    "items": [
+                        {
+                            "title": "Try editing the run name or description in the top section of this page."
+                        },
+                        {
+                            "title": "Try checking off the first two tasks!"
+                        },
+                        {
+                            "title": "Assign a task to yourself or another member."
+                        },
+                        {
+                            "title": "Post your first status update."
+                        },
+                        {
+                            "title": "Complete your first checklist!"
+                        }
+                    ]
+                },
+                {
+                    "title": "Collaborate",
+                    "items": [
+                        {
+                            "title": "Invite other team members that you would like to collaborate with."
+                        },
+                        {
+                            "title": "Skip a task."
+                        },
+                        {
+                            "title": "Finish the run."
+                        }
+                    ]
+                }
+            ]
+        }
+    }
+]

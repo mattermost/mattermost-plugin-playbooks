@@ -24,7 +24,7 @@ const AskAICreatePlaybookButton = () => {
 
     const onClick = () => {
         const request = formatMessage(
-            {defaultMessage: 'Help me create a playbook in the {team} team (team ID {teamId}) for what I describe below. Ask me anything you need, then propose the stages and tasks and confirm them with me before creating it.'},
+            {defaultMessage: 'Help me create a playbook in the {team} team (team ID {teamId}) for what I describe below. Start from the built-in playbook template that fits best, ask me anything you need, and confirm the changes with me before creating it.'},
             {team: team.display_name, teamId: team.id},
         );
         askAgent(`${request}\n\n`, team.name);

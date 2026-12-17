@@ -46,6 +46,7 @@ func (p *PlaybooksToolProvider) ProvideMCPHelperTools(mcpServer *mcphelper.Serve
 	p.addMCPHelperChecklistTools(mcpServer)
 	p.addMCPHelperResolveTools(mcpServer)
 	p.addMCPHelperPlaybookTools(mcpServer)
+	p.addMCPHelperTemplateTools(mcpServer)
 	p.addMCPHelperReportTools(mcpServer)
 }
 
