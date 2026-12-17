@@ -6402,3 +6402,112 @@ func TestAssigneeAutoAddParticipant(t *testing.T) {
 		assert.True(t, receivedDM(t, targetUser.Id, run.Name), "resolved user must receive the assignment DM")
 	})
 }
+
+func TestChecklistItemLongTitle(t *testing.T) {
+	e := Setup(t)
+	e.CreateBasic()
+
+	createRunWithItem := func(t *testing.T, title string) *client.PlaybookRun {
+		run, err := e.PlaybooksClient.PlaybookRuns.Create(context.Background(), client.PlaybookRunCreateOptions{
+			Name:        "Long title run",
+			OwnerUserID: e.RegularUser.Id,
+			TeamID:      e.BasicTeam.Id,
+			PlaybookID:  e.BasicPlaybook.ID,
+		})
+		require.NoError(t, err)
+		err = e.PlaybooksClient.PlaybookRuns.CreateChecklist(context.Background(), run.ID, client.Checklist{
+			Title: "Checklist",
+			Items: []client.ChecklistItem{{Title: title}},
+		})
+		require.NoError(t, err)
+		return run
+	}
+
+	requireTitleTooLong := func(t *testing.T, err error) {
+		t.Helper()
+		requireErrorWithStatusCode(t, err, http.StatusBadRequest)
+		require.ErrorContains(t, err, "checklist item title exceeds maximum length of 1024 characters")
+	}
+
+	t.Run("state and assignee changes on a 1000-character title record timeline events", func(t *testing.T) {
+		title := strings.Repeat("Confirm replication lag is under threshold. ", 23)[:1000]
+		run := createRunWithItem(t, title)
+
+		for _, state := range []string{app.ChecklistItemStateClosed, app.ChecklistItemStateOpen, app.ChecklistItemStateSkipped, app.ChecklistItemStateOpen} {
+			err := e.PlaybooksClient.PlaybookRuns.SetItemState(context.Background(), run.ID, 0, 0, state)
+			require.NoError(t, err, "setting state %q", state)
+		}
+		err := e.PlaybooksClient.PlaybookRuns.SetItemAssignee(context.Background(), run.ID, 0, 0, e.RegularUser2.Id)
+		require.NoError(t, err)
+
+		run, err = e.PlaybooksClient.PlaybookRuns.Get(context.Background(), run.ID)
+		require.NoError(t, err)
+		require.Equal(t, e.RegularUser2.Id, run.Checklists[0].Items[0].AssigneeID)
+
+		var stateEvents, assigneeEvents int
+		for _, event := range run.TimelineEvents {
+			if !strings.Contains(event.Summary, title) {
+				continue
+			}
+			switch event.EventType {
+			case client.TaskStateModified:
+				stateEvents++
+			case client.AssigneeChanged:
+				assigneeEvents++
+			}
+		}
+		require.Equal(t, 4, stateEvents)
+		require.Equal(t, 1, assigneeEvents)
+	})
+
+	t.Run("adding an item accepts 1024 characters and rejects more", func(t *testing.T) {
+		run := createRunWithItem(t, "Short item")
+
+		err := e.PlaybooksClient.PlaybookRuns.AddChecklistItem(context.Background(), run.ID, 0, client.ChecklistItem{
+			Title: strings.Repeat("a", 1024),
+		})
+		require.NoError(t, err)
+
+		err = e.PlaybooksClient.PlaybookRuns.AddChecklistItem(context.Background(), run.ID, 0, client.ChecklistItem{
+			Title: strings.Repeat("a", 1025),
+		})
+		requireTitleTooLong(t, err)
+
+		run, err = e.PlaybooksClient.PlaybookRuns.Get(context.Background(), run.ID)
+		require.NoError(t, err)
+		require.Len(t, run.Checklists[0].Items, 2)
+	})
+
+	t.Run("adding a checklist with an over-long item title is rejected", func(t *testing.T) {
+		run := createRunWithItem(t, "Short item")
+
+		err := e.PlaybooksClient.PlaybookRuns.CreateChecklist(context.Background(), run.ID, client.Checklist{
+			Title: "Second checklist",
+			Items: []client.ChecklistItem{{Title: strings.Repeat("a", 1025)}},
+		})
+		requireTitleTooLong(t, err)
+	})
+
+	t.Run("creating a playbook with an over-long item title is rejected", func(t *testing.T) {
+		_, err := e.PlaybooksClient.Playbooks.Create(context.Background(), client.PlaybookCreateOptions{
+			Title:  "Long title playbook",
+			TeamID: e.BasicTeam.Id,
+			Public: true,
+			Checklists: []client.Checklist{{
+				Title: "Checklist",
+				Items: []client.ChecklistItem{{Title: strings.Repeat("a", 1025)}},
+			}},
+		})
+		requireTitleTooLong(t, err)
+	})
+
+	t.Run("patching a playbook with an over-long item title is rejected", func(t *testing.T) {
+		_, err := e.PlaybooksClient.Playbooks.UpdatePartial(context.Background(), e.BasicPlaybook.ID, client.PlaybookUpdateOptions{
+			Checklists: &[]client.PlaybookChecklistUpdate{{
+				Title: "Checklist",
+				Items: []client.PlaybookChecklistItemUpdate{{Title: strings.Repeat("a", 1025)}},
+			}},
+		})
+		requireTitleTooLong(t, err)
+	})
+}

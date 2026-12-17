@@ -4,11 +4,14 @@
 package sqlstore
 
 import (
+	"strings"
 	"testing"
 
+	"github.com/golang/mock/gomock"
 	"github.com/stretchr/testify/require"
 
 	"github.com/mattermost/mattermost-plugin-playbooks/server/app"
+	mock_sqlstore "github.com/mattermost/mattermost-plugin-playbooks/server/sqlstore/mocks"
 	"github.com/mattermost/mattermost/server/public/model"
 )
 
@@ -257,4 +260,62 @@ func TestPlaybookRunStore_TimelineChain(t *testing.T) {
 	result = verify()
 	require.False(t, result.Valid)
 	require.Equal(t, second.ID, result.BrokenAtEventID)
+}
+
+func TestMigration_0_77_0_TimelineEventSummaryText(t *testing.T) {
+	db := setupTestDB(t)
+	sqlStore := setupTables(t, db)
+
+	last := len(migrations) - 1
+	require.Equal(t, "0.77.0", migrations[last].toVersion.String())
+	for i := range last {
+		runLegacyMigration(t, sqlStore, i)
+	}
+
+	mockCtrl := gomock.NewController(t)
+	runStore := NewPlaybookRunStore(PluginAPIClient{
+		KV:            mock_sqlstore.NewMockKVAPI(mockCtrl),
+		Configuration: mock_sqlstore.NewMockConfigurationAPI(mockCtrl),
+	}, sqlStore)
+
+	run := NewBuilder(nil).WithName("long summaries").ToPlaybookRun()
+	run, err := runStore.CreatePlaybookRun(run)
+	require.NoError(t, err)
+	createPlaybookRunChannel(t, sqlStore, run)
+
+	newEvent := func(summary string) *app.TimelineEvent {
+		now := model.GetMillis()
+		return &app.TimelineEvent{
+			PlaybookRunID: run.ID,
+			CreateAt:      now,
+			EventAt:       now,
+			EventType:     app.TaskStateModified,
+			Summary:       summary,
+			SubjectUserID: model.NewId(),
+			CreatorUserID: model.NewId(),
+		}
+	}
+	longSummary := "checked off checklist item \"" + strings.Repeat("a", 1000) + "\""
+
+	_, err = runStore.CreateTimelineEvent(newEvent("checked off checklist item \"short\""))
+	require.NoError(t, err)
+	_, err = runStore.CreateTimelineEvent(newEvent(longSummary))
+	require.Error(t, err, "a 0.76.0 schema cannot store a summary over 256 characters")
+
+	runLegacyMigration(t, sqlStore, last)
+
+	_, err = runStore.CreateTimelineEvent(newEvent(longSummary))
+	require.NoError(t, err)
+
+	events, err := runStore.GetTimelineChain(run.ID)
+	require.NoError(t, err)
+	require.Len(t, events, 2)
+	require.Equal(t, "checked off checklist item \"short\"", events[0].Summary)
+	require.Equal(t, longSummary, events[1].Summary)
+
+	legacy, err := runStore.GetUnchainedTimelineEventCount(run.ID)
+	require.NoError(t, err)
+	verification := app.VerifyTimelineChain(events, nil, legacy)
+	require.True(t, verification.Valid, verification.Reason)
+	require.Equal(t, 2, verification.ChainedEvents)
 }
