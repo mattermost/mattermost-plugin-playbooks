@@ -2130,6 +2130,14 @@ func wroteSlashCommandVariableError(h *PlaybookRunHandler, c *Context, w http.Re
 	return false
 }
 
+func wroteChecklistItemTitleError(h *PlaybookRunHandler, c *Context, w http.ResponseWriter, err error) bool {
+	if errors.Is(err, app.ErrChecklistItemTitleTooLong) {
+		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, err.Error(), err)
+		return true
+	}
+	return false
+}
+
 func (h *PlaybookRunHandler) itemSetCommand(c *Context, w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	id := vars["id"]
@@ -2302,6 +2310,9 @@ func (h *PlaybookRunHandler) addChecklist(c *Context, w http.ResponseWriter, r *
 	}
 
 	if err := h.playbookRunService.AddChecklist(id, userID, checklist); err != nil {
+		if wroteChecklistItemTitleError(h, c, w, err) {
+			return
+		}
 		if errors.Is(err, app.ErrMalformedPlaybookRun) {
 			h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "invalid checklist", err)
 			return
@@ -2380,6 +2391,9 @@ func (h *PlaybookRunHandler) addChecklistItem(c *Context, w http.ResponseWriter,
 	}
 
 	if err := h.playbookRunService.AddChecklistItem(id, userID, checklistNum, checklistItem); err != nil {
+		if wroteChecklistItemTitleError(h, c, w, err) {
+			return
+		}
 		if errors.Is(err, app.ErrMalformedPlaybookRun) {
 			h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "invalid checklist item", err)
 			return
@@ -2438,6 +2452,9 @@ func (h *PlaybookRunHandler) addChecklistItemDialog(c *Context, w http.ResponseW
 	}
 
 	if err := h.playbookRunService.AddChecklistItem(playbookRunID, userID, checklistNum, checklistItem); err != nil {
+		if wroteChecklistItemTitleError(h, c, w, err) {
+			return
+		}
 		if errors.Is(err, app.ErrMalformedPlaybookRun) {
 			h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "invalid checklist item", err)
 			return
@@ -2657,6 +2674,9 @@ func (h *PlaybookRunHandler) itemEdit(c *Context, w http.ResponseWriter, r *http
 	}
 
 	if err := h.playbookRunService.EditChecklistItem(id, userID, checklistNum, itemNum, params.Title, params.Command, params.Description); err != nil {
+		if wroteChecklistItemTitleError(h, c, w, err) {
+			return
+		}
 		if wroteSlashCommandVariableError(h, c, w, err) {
 			return
 		}

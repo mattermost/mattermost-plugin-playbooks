@@ -3401,6 +3401,10 @@ func (s *PlaybookRunServiceImpl) AddChecklist(playbookRunID, userID string, chec
 	model.AddEventParameterToAuditRec(auditRec, "currentChecklistCount", len(playbookRunToModify.Checklists))
 
 	for _, item := range checklist.Items {
+		if err := ValidateChecklistItemTitle(item.Title); err != nil {
+			auditRec.AddErrorDesc(err.Error())
+			return err
+		}
 		if err := ValidateTaskRequirements(item.Requirements); err != nil {
 			err := errors.Wrap(ErrMalformedPlaybookRun, err.Error())
 			auditRec.AddErrorDesc(err.Error())
@@ -3609,6 +3613,10 @@ func (s *PlaybookRunServiceImpl) AddChecklistItem(playbookRunID, userID string, 
 	model.AddEventParameterToAuditRec(auditRec, "checklistTitle", currentChecklist.Title)
 	model.AddEventParameterToAuditRec(auditRec, "currentItemCount", len(currentChecklist.Items))
 
+	if err := ValidateChecklistItemTitle(checklistItem.Title); err != nil {
+		auditRec.AddErrorDesc(err.Error())
+		return err
+	}
 	if err := ValidateTaskRequirements(checklistItem.Requirements); err != nil {
 		err := errors.Wrap(ErrMalformedPlaybookRun, err.Error())
 		auditRec.AddErrorDesc(err.Error())
@@ -3974,6 +3982,10 @@ func (s *PlaybookRunServiceImpl) EditChecklistItem(playbookRunID, userID string,
 	item := playbookRunToModify.Checklists[checklistNumber].Items[itemNumber]
 	model.AddEventParameterToAuditRec(auditRec, "currentTitle", item.Title)
 	model.AddEventParameterToAuditRec(auditRec, "currentCommand", item.Command)
+	if err := ValidateChecklistItemTitle(newTitle); err != nil {
+		auditRec.AddErrorDesc(err.Error())
+		return err
+	}
 	if err := s.validateRunCommand(playbookRunToModify, newCommand); err != nil {
 		return err
 	}

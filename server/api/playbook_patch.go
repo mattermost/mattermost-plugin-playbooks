@@ -232,6 +232,9 @@ func (h *PlaybookHandler) buildPlaybookPatchSetmap(userID string, current app.Pl
 		if err := validateUpdateTaskActions(converted); err != nil {
 			return nil, errors.Wrapf(app.ErrMalformedPlaybookRun, "failed to validate task actions for playbook id: '%s': %s", current.ID, err.Error())
 		}
+		if err := validateUpdateChecklistItemTitles(converted); err != nil {
+			return nil, errors.Wrap(app.ErrMalformedPlaybookRun, err.Error())
+		}
 		if err := validateUpdateTaskRequirements(converted); err != nil {
 			return nil, errors.Wrapf(app.ErrMalformedPlaybookRun, "failed to validate checklist item requirements for playbook id: '%s': %s", current.ID, err.Error())
 		}
