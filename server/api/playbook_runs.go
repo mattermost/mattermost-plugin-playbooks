@@ -247,6 +247,11 @@ func (h *PlaybookRunHandler) createPlaybookRunFromPost(c *Context, w http.Respon
 		return
 	}
 
+	if err := app.ValidateRunSummary(playbookRunCreateOptions.Summary); err != nil {
+		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, err.Error(), err)
+		return
+	}
+
 	// Set the run type based on whether a playbook ID is provided
 	runType := app.RunTypeChannelChecklist
 	if playbookRunCreateOptions.PlaybookID != "" {
