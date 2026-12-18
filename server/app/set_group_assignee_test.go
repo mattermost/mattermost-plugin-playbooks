@@ -144,6 +144,7 @@ func TestSetGroupAssignee(t *testing.T) {
 
 		err := svc.SetGroupAssignee(run.ID, "user-1", 0, 0, "group-1")
 		require.Error(t, err)
+		assert.ErrorIs(t, err, ErrMalformedPlaybookRun, "an unknown group is a client error (400), not a server error")
 		assert.Equal(t, 0, store.updateCalls)
 	})
 

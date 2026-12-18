@@ -3088,7 +3088,9 @@ func (s *PlaybookRunServiceImpl) SetGroupAssignee(playbookRunID, userID string, 
 
 	group, err := s.pluginAPI.Group.Get(groupID)
 	if err != nil {
-		return errors.Wrapf(err, "failed to resolve group %s", groupID)
+		// An unknown/unresolvable group is a bad request, not a server error — map it to a client
+		// error (handled as 400), matching ValidateChecklistItemAssignee.
+		return errors.Wrapf(ErrMalformedPlaybookRun, "failed to resolve group %s: %s", groupID, err.Error())
 	}
 	if !group.AllowReference {
 		return errors.Wrap(ErrMalformedPlaybookRun, "group does not allow references")

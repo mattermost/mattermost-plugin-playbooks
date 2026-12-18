@@ -90,13 +90,13 @@ func TestGroupAssignee_Adversarial(t *testing.T) {
 		assert.Len(t, run.ParticipantIDs, 1, "an empty group adds no new participants")
 	})
 
-	t.Run("assigning a non-existent group id is rejected", func(t *testing.T) {
+	t.Run("assigning a non-existent group id is rejected with 400, not 500", func(t *testing.T) {
 		run := newRunWithOneItem(t)
-		err := e.PlaybooksClient.PlaybookRuns.SetItemGroupAssignee(ctx, run.ID, 0, 0, model.NewId())
-		require.Error(t, err, "a group id that resolves to nothing must be rejected")
+		resp := rawPut(t, run.ID, "assignee", map[string]interface{}{"assignee_group_id": model.NewId()})
+		assert.Equal(t, http.StatusBadRequest, resp.StatusCode, "an unknown group is a bad request, not a server error")
 
-		run, err2 := e.PlaybooksClient.PlaybookRuns.Get(ctx, run.ID)
-		require.NoError(t, err2)
+		run, err := e.PlaybooksClient.PlaybookRuns.Get(ctx, run.ID)
+		require.NoError(t, err)
 		assert.Empty(t, run.Checklists[0].Items[0].AssigneeGroupID, "failed assignment must not persist")
 		assert.Empty(t, run.Checklists[0].Items[0].AssigneeType)
 	})
