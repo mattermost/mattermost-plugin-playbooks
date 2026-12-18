@@ -237,7 +237,7 @@ func TestGraphQLUpdatePlaybookFails(t *testing.T) {
 		err = gqlTestPlaybookUpdate(e, t, e.BasicPlaybook.ID, map[string]any{"title": strings.Repeat("A", 1025)})
 		require.Error(t, err)
 
-		err = gqlTestPlaybookUpdate(e, t, e.BasicPlaybook.ID, map[string]any{"description": strings.Repeat("A", 4097)})
+		err = gqlTestPlaybookUpdate(e, t, e.BasicPlaybook.ID, map[string]any{"description": strings.Repeat("A", app.MaxPlaybookDescriptionLength+1)})
 		require.Error(t, err)
 	})
 

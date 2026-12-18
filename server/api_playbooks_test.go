@@ -334,7 +334,8 @@ func TestCreateInvalidPlaybook(t *testing.T) {
 			TeamID: e.BasicTeam.Id,
 			Public: true,
 		})
-		requireErrorWithStatusCode(t, err, http.StatusInternalServerError)
+		requireErrorWithStatusCode(t, err, http.StatusBadRequest)
+		require.ErrorContains(t, err, "playbook title exceeds maximum length of 1024 characters")
 		assert.Empty(t, id)
 	})
 
@@ -3116,8 +3117,7 @@ func TestPatchPlaybook(t *testing.T) {
 			"title": strings.Repeat("A", 1025),
 		})
 		defer resp.Body.Close()
-		// Title length is enforced by the DB column (VARCHAR 1024), same as create.
-		require.Equal(t, http.StatusInternalServerError, resp.StatusCode)
+		require.Equal(t, http.StatusBadRequest, resp.StatusCode)
 	})
 
 	t.Run("rejects link_existing_channel mode when new_channel_only is true", func(t *testing.T) {
@@ -3352,4 +3352,79 @@ func stringPtr(s string) *string {
 
 func float64Ptr(f float64) *float64 {
 	return &f
+}
+
+func TestPlaybookLongText(t *testing.T) {
+	e := Setup(t)
+	e.CreateBasic()
+
+	description := strings.Repeat("Escalate to the on-call database engineer. ", 233)[:10000]
+	tooLongDescription := strings.Repeat("d", app.MaxPlaybookDescriptionLength+1)
+	tooLongTitle := strings.Repeat("t", app.MaxPlaybookTitleLength+1)
+
+	requireTooLong := func(t *testing.T, err error, message string) {
+		t.Helper()
+		requireErrorWithStatusCode(t, err, http.StatusBadRequest)
+		require.ErrorContains(t, err, message)
+	}
+
+	t.Run("creating a playbook with a 10000-character description succeeds", func(t *testing.T) {
+		id, err := e.PlaybooksClient.Playbooks.Create(context.Background(), client.PlaybookCreateOptions{
+			Title:       "Long description playbook",
+			Description: description,
+			TeamID:      e.BasicTeam.Id,
+			Public:      true,
+		})
+		require.NoError(t, err)
+
+		playbook, err := e.PlaybooksClient.Playbooks.Get(context.Background(), id)
+		require.NoError(t, err)
+		require.Equal(t, description, playbook.Description)
+	})
+
+	t.Run("creating a playbook over the title or description limit is rejected", func(t *testing.T) {
+		_, err := e.PlaybooksClient.Playbooks.Create(context.Background(), client.PlaybookCreateOptions{
+			Title:  tooLongTitle,
+			TeamID: e.BasicTeam.Id,
+			Public: true,
+		})
+		requireTooLong(t, err, "playbook title exceeds maximum length of 1024 characters")
+
+		_, err = e.PlaybooksClient.Playbooks.Create(context.Background(), client.PlaybookCreateOptions{
+			Title:       "Too long description",
+			Description: tooLongDescription,
+			TeamID:      e.BasicTeam.Id,
+			Public:      true,
+		})
+		requireTooLong(t, err, "playbook description exceeds maximum length of 65535 characters")
+	})
+
+	t.Run("patching a playbook saves a 10000-character description and rejects values over the limits", func(t *testing.T) {
+		updated, err := e.PlaybooksClient.Playbooks.UpdatePartial(context.Background(), e.BasicPlaybook.ID, client.PlaybookUpdateOptions{Description: &description})
+		require.NoError(t, err)
+		require.Equal(t, description, updated.Description)
+
+		_, err = e.PlaybooksClient.Playbooks.UpdatePartial(context.Background(), e.BasicPlaybook.ID, client.PlaybookUpdateOptions{Title: &tooLongTitle})
+		requireTooLong(t, err, "playbook title exceeds maximum length of 1024 characters")
+
+		_, err = e.PlaybooksClient.Playbooks.UpdatePartial(context.Background(), e.BasicPlaybook.ID, client.PlaybookUpdateOptions{Description: &tooLongDescription})
+		requireTooLong(t, err, "playbook description exceeds maximum length of 65535 characters")
+	})
+
+	t.Run("updating a playbook with an over-long title is rejected", func(t *testing.T) {
+		playbook, err := e.PlaybooksClient.Playbooks.Get(context.Background(), e.BasicPlaybook.ID)
+		require.NoError(t, err)
+		originalTitle := playbook.Title
+
+		playbook.Title = tooLongTitle
+		err = e.PlaybooksClient.Playbooks.Update(context.Background(), *playbook)
+		requireTooLong(t, err, "playbook title exceeds maximum length of 1024 characters")
+
+		err = gqlTestPlaybookUpdate(e, t, e.BasicPlaybook.ID, map[string]any{"title": tooLongTitle})
+		require.ErrorContains(t, err, "playbook title exceeds maximum length of 1024 characters")
+
+		playbook, err = e.PlaybooksClient.Playbooks.Get(context.Background(), e.BasicPlaybook.ID)
+		require.NoError(t, err)
+		require.Equal(t, originalTitle, playbook.Title)
+	})
 }

@@ -737,15 +737,16 @@ func TestCreateInvalidRuns(t *testing.T) {
 	e := Setup(t)
 	e.CreateBasic()
 
-	t.Run("fails if summary is longer than 4096", func(t *testing.T) {
+	t.Run("fails if summary is longer than 65535", func(t *testing.T) {
 		run, err := e.PlaybooksClient.PlaybookRuns.Create(context.Background(), client.PlaybookRunCreateOptions{
 			Name:        "test run",
 			OwnerUserID: e.RegularUser.Id,
 			TeamID:      e.BasicTeam.Id,
 			PlaybookID:  e.BasicPlaybook.ID,
-			Summary:     strings.Repeat("A", 4097),
+			Summary:     strings.Repeat("A", app.MaxRunSummaryLength+1),
 		})
-		requireErrorWithStatusCode(t, err, http.StatusInternalServerError)
+		requireErrorWithStatusCode(t, err, http.StatusBadRequest)
+		require.ErrorContains(t, err, "run summary exceeds maximum length of 65535 characters")
 		assert.Nil(t, run)
 	})
 
@@ -6509,5 +6510,141 @@ func TestChecklistItemLongTitle(t *testing.T) {
 			}},
 		})
 		requireTitleTooLong(t, err)
+	})
+}
+
+func TestRunLongText(t *testing.T) {
+	e := Setup(t)
+	e.CreateBasic()
+
+	createRun := func(t *testing.T, playbookID string) *client.PlaybookRun {
+		run, err := e.PlaybooksClient.PlaybookRuns.Create(context.Background(), client.PlaybookRunCreateOptions{
+			Name:        "Long text run",
+			OwnerUserID: e.RegularUser.Id,
+			TeamID:      e.BasicTeam.Id,
+			PlaybookID:  playbookID,
+		})
+		require.NoError(t, err)
+		return run
+	}
+
+	t.Run("a 10000-character summary saves and one over the limit is rejected", func(t *testing.T) {
+		run := createRun(t, e.BasicPlaybook.ID)
+
+		summary := strings.Repeat("Customer impact and mitigation notes. ", 264)[:10000]
+		updated, err := e.PlaybooksClient.PlaybookRuns.Update(context.Background(), run.ID, client.PlaybookRunUpdateOptions{Summary: &summary})
+		require.NoError(t, err)
+		require.Equal(t, summary, updated.Summary)
+
+		tooLong := strings.Repeat("a", app.MaxRunSummaryLength+1)
+		_, err = e.PlaybooksClient.PlaybookRuns.Update(context.Background(), run.ID, client.PlaybookRunUpdateOptions{Summary: &tooLong})
+		requireErrorWithStatusCode(t, err, http.StatusBadRequest)
+		require.ErrorContains(t, err, "run summary exceeds maximum length of 65535 characters")
+
+		run, err = e.PlaybooksClient.PlaybookRuns.Get(context.Background(), run.ID)
+		require.NoError(t, err)
+		require.Equal(t, summary, run.Summary)
+	})
+
+	t.Run("creating a run with a 10000-character summary succeeds", func(t *testing.T) {
+		summary := strings.Repeat("s", 10000)
+		run, err := e.PlaybooksClient.PlaybookRuns.Create(context.Background(), client.PlaybookRunCreateOptions{
+			Name:        "Long summary run",
+			OwnerUserID: e.RegularUser.Id,
+			TeamID:      e.BasicTeam.Id,
+			PlaybookID:  e.BasicPlaybook.ID,
+			Summary:     summary,
+		})
+		require.NoError(t, err)
+
+		run, err = e.PlaybooksClient.PlaybookRuns.Get(context.Background(), run.ID)
+		require.NoError(t, err)
+		require.Equal(t, summary, run.Summary)
+	})
+
+	t.Run("renaming a run accepts 1024 characters and rejects more", func(t *testing.T) {
+		run := createRun(t, e.BasicPlaybook.ID)
+
+		name := strings.Repeat("n", 1024)
+		updated, err := e.PlaybooksClient.PlaybookRuns.Update(context.Background(), run.ID, client.PlaybookRunUpdateOptions{Name: &name})
+		require.NoError(t, err)
+		require.Equal(t, name, updated.Name)
+
+		tooLong := strings.Repeat("n", 1025)
+		_, err = e.PlaybooksClient.PlaybookRuns.Update(context.Background(), run.ID, client.PlaybookRunUpdateOptions{Name: &tooLong})
+		requireErrorWithStatusCode(t, err, http.StatusBadRequest)
+		require.ErrorContains(t, err, "run name exceeds maximum length of 1024 characters")
+
+		response, err := updateRun(e.PlaybooksClient, run.ID, map[string]any{"name": tooLong})
+		require.NoError(t, err)
+		require.NotEmpty(t, response.Errors)
+		require.Contains(t, response.Errors[0].Message, "run name exceeds maximum length of 1024 characters")
+
+		run, err = e.PlaybooksClient.PlaybookRuns.Get(context.Background(), run.ID)
+		require.NoError(t, err)
+		require.Equal(t, name, run.Name)
+	})
+
+	t.Run("checking off an item whose 1024-character title is all ampersands records the event", func(t *testing.T) {
+		run := createRun(t, e.BasicPlaybook.ID)
+		title := strings.Repeat("&", app.MaxChecklistItemTitleLength)
+		err := e.PlaybooksClient.PlaybookRuns.CreateChecklist(context.Background(), run.ID, client.Checklist{
+			Title: "Checklist",
+			Items: []client.ChecklistItem{{Title: title}},
+		})
+		require.NoError(t, err)
+		checklistNum := len(run.Checklists)
+
+		err = e.PlaybooksClient.PlaybookRuns.SetItemState(context.Background(), run.ID, checklistNum, 0, app.ChecklistItemStateClosed)
+		require.NoError(t, err)
+
+		run, err = e.PlaybooksClient.PlaybookRuns.Get(context.Background(), run.ID)
+		require.NoError(t, err)
+		require.Equal(t, app.ChecklistItemStateClosed, run.Checklists[checklistNum].Items[0].State)
+
+		stateEvents := 0
+		for _, event := range run.TimelineEvents {
+			if event.EventType == client.TaskStateModified && strings.Contains(event.Summary, title) {
+				stateEvents++
+			}
+		}
+		require.Equal(t, 1, stateEvents)
+	})
+
+	t.Run("changing a text property between two 3000-character values records the event", func(t *testing.T) {
+		playbookID := e.BasicPlaybook.ID
+		_, err := e.PlaybooksClient.Playbooks.CreatePropertyField(context.Background(), playbookID, client.PropertyFieldRequest{
+			Name: "Incident notes",
+			Type: "text",
+		})
+		require.NoError(t, err)
+
+		run := createRun(t, playbookID)
+		fields, err := e.PlaybooksClient.PlaybookRuns.GetPropertyFields(context.Background(), run.ID)
+		require.NoError(t, err)
+		var fieldID string
+		for _, field := range fields {
+			if field.Name == "Incident notes" {
+				fieldID = field.ID
+			}
+		}
+		require.NotEmpty(t, fieldID)
+
+		for _, value := range []string{strings.Repeat("a", 3000), strings.Repeat("b", 3000)} {
+			raw, err := json.Marshal(value)
+			require.NoError(t, err)
+			_, err = e.PlaybooksClient.PlaybookRuns.SetPropertyValue(context.Background(), run.ID, fieldID, client.PropertyValueRequest{Value: raw})
+			require.NoError(t, err)
+		}
+
+		run, err = e.PlaybooksClient.PlaybookRuns.Get(context.Background(), run.ID)
+		require.NoError(t, err)
+		propertyEvents := 0
+		for _, event := range run.TimelineEvents {
+			if event.EventType == client.TimelineEventType(app.PropertyChanged) {
+				propertyEvents++
+			}
+		}
+		require.Equal(t, 2, propertyEvents, "both the initial value and the change must be on the timeline")
 	})
 }

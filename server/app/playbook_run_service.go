@@ -35,6 +35,23 @@ const propertyValueMaxDisplayLength = 50
 const MaxRunNameLength = 1024
 const maxAuditCommandRunes = 1024
 
+// MaxRunSummaryLength matches the playbook run summary template column, which new runs copy.
+const MaxRunSummaryLength = 65535
+
+func ValidateRunName(name string) error {
+	if utf8.RuneCountInString(name) > MaxRunNameLength {
+		return errors.Errorf("run name exceeds maximum length of %d characters", MaxRunNameLength)
+	}
+	return nil
+}
+
+func ValidateRunSummary(summary string) error {
+	if utf8.RuneCountInString(summary) > MaxRunSummaryLength {
+		return errors.Errorf("run summary exceeds maximum length of %d characters", MaxRunSummaryLength)
+	}
+	return nil
+}
+
 const (
 	// PlaybookRunCreatedWSEvent is for playbook run creation.
 	PlaybookRunCreatedWSEvent = "playbook_run_created"

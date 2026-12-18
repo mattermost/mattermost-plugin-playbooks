@@ -210,6 +210,17 @@ func (r *RunRootResolver) UpdateRun(ctx context.Context, args struct {
 		return "", newGraphQLError(errors.Wrap(err, "cannot modify a finished run"))
 	}
 
+	if args.Updates.Name != nil {
+		if err := app.ValidateRunName(*args.Updates.Name); err != nil {
+			return "", newGraphQLError(err)
+		}
+	}
+	if args.Updates.Summary != nil {
+		if err := app.ValidateRunSummary(*args.Updates.Summary); err != nil {
+			return "", newGraphQLError(err)
+		}
+	}
+
 	now := model.GetMillis()
 
 	// scalar updates
