@@ -832,6 +832,7 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
             !shouldShowCheckedChip(props.checklistItem) &&
             !assigneeID &&
             !hasRoleAssignee &&
+            !hasGroupAssignee &&
             !command &&
             !dueDate &&
             !haveTaskActions

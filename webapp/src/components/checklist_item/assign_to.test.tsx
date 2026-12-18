@@ -263,7 +263,9 @@ describe('AssignTo', () => {
             expect(groupSection.options).toHaveLength(2);
             expect(groupSection.options[0].value).toBe('group:g1');
             expect(groupSection.options[0].isExtraOption).toBe(true);
+            expect(groupSection.options[0].searchValue).toBe('Core Reviewers');
             expect(groupSection.options[1].value).toBe('group:g2');
+            expect(groupSection.options[1].searchValue).toBe('Security');
         });
 
         it('passes an undefined groupSection when the team has no groups', () => {

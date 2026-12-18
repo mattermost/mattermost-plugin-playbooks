@@ -132,6 +132,7 @@ const AssignTo = (props: AssignedToProps) => {
                     </OptionRow>
                 ),
                 isExtraOption: true as const,
+                searchValue: r.label,
             })),
         });
     }
@@ -151,6 +152,7 @@ const AssignTo = (props: AssignedToProps) => {
                     </OptionRow>
                 ),
                 isExtraOption: true as const,
+                searchValue: g.display_name,
             })),
         };
     }, [groups, formatMessage]);

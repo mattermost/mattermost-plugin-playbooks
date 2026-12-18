@@ -36,6 +36,10 @@ export interface ExtraOption {
     value: string;
     label: JSX.Element | string;
     isExtraOption: true;
+
+    // Text used for type-ahead filtering, since `label` is a JSX element and `value` carries a
+    // prefixed id (e.g. "group:<id>") that the user never types.
+    searchValue?: string;
 }
 
 export interface ExtraSection {
@@ -350,6 +354,17 @@ export default function ProfileSelector(props: Props) {
         return [...(props.extraSections ?? []), ...userSections];
     };
 
+    // Type-ahead filter. User options are searchable by their value (the "@username …" string);
+    // extra options (roles/groups) carry a prefixed id as their value, so fall back to searchValue.
+    const filterOption = (candidate: {label: string; value: string; data: AnyOption}, input: string): boolean => {
+        if (!input) {
+            return true;
+        }
+        const searchValue = (candidate.data as ExtraOption).searchValue;
+        const haystack = (typeof searchValue === 'string' && searchValue) || candidate.value || '';
+        return haystack.toLowerCase().includes(input.toLowerCase());
+    };
+
     return (
         <Dropdown
             target={targetWrapped}
@@ -367,6 +382,7 @@ export default function ProfileSelector(props: Props) {
                 isClearable={props.isClearable}
                 menuIsOpen={true}
                 options={getSelectOptions()}
+                filterOption={filterOption}
                 placeholder={formatMessage({defaultMessage: 'Search'})}
                 styles={selectStyles}
                 tabSelectsValue={false}
