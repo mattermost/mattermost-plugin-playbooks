@@ -40,6 +40,7 @@ import {
     OptionalTaskState,
     TaskAction as TaskActionType,
     TaskRequirement,
+    isGroupAssigneeType,
     isRoleBasedAssigneeType,
 } from 'src/types/playbook';
 import {useUpdateRunItemTaskActions} from 'src/hooks/playbooks';
@@ -571,9 +572,10 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
     };
 
     const hasRoleAssignee = isRoleBasedAssigneeType(assigneeType);
+    const hasGroupAssignee = isGroupAssigneeType(assigneeType);
 
     // In a run, locked tasks with an assignee may only be reassigned by the assignee or run owner.
-    const hasAssignee = Boolean(assigneeID) || hasRoleAssignee;
+    const hasAssignee = Boolean(assigneeID) || hasRoleAssignee || hasGroupAssignee;
     const isLockedToAssignee = Boolean(assigneeOnlyComplete && hasAssignee);
     const canChangeAssignee = !props.playbookRunId || !isLockedToAssignee ||
         currentUserId === props.runOwnerId ||
@@ -606,7 +608,7 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
             return null;
         }
 
-        if (!assigneeID && !hasRoleAssignee) {
+        if (!assigneeID && !hasRoleAssignee && !hasGroupAssignee) {
             // hide when nothing is set
             return null;
         }
@@ -634,7 +636,7 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
                     disabledReason={assigneeDisabledReason}
                     onSelectedChange={onAssigneeChange}
                     onExtraOptionSelected={onExtraOptionSelected}
-                    onAssigneeOnlyCompleteChange={canChangeAssignee ? onAssigneeOnlyCompleteChange : undefined}
+                    onAssigneeOnlyCompleteChange={canChangeAssignee && !hasGroupAssignee ? onAssigneeOnlyCompleteChange : undefined}
                     onOpenChange={onAssigneeMenuOpenChange}
                     roleOptions={roleOptions}
                     propertyFields={props.propertyFields}
@@ -941,7 +943,7 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
                         assignee_only_complete={assigneeOnlyComplete}
                         onAssigneeChange={onAssigneeChange}
                         onExtraOptionSelected={onExtraOptionSelected}
-                        onAssigneeOnlyCompleteChange={canChangeAssignee ? onAssigneeOnlyCompleteChange : undefined}
+                        onAssigneeOnlyCompleteChange={canChangeAssignee && !hasGroupAssignee ? onAssigneeOnlyCompleteChange : undefined}
                         assigneeEditable={canChangeAssignee}
                         assigneeDisabledReason={assigneeDisabledReason}
                         roleOptions={roleOptions}

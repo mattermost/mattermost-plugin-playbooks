@@ -24,8 +24,8 @@ import {
 } from 'mattermost-redux/selectors/entities/users';
 import {getChannel as getChannelFromState} from 'mattermost-redux/selectors/entities/channels';
 import {getProfilesByIds, getProfilesInChannel, getProfilesInTeam} from 'mattermost-redux/actions/users';
-import {getAllGroupsAssociatedToTeam} from 'mattermost-redux/actions/groups';
-import {getGroupsAssociatedToTeamForReference} from 'mattermost-redux/selectors/entities/groups';
+import {getAllGroupsAssociatedToTeam, getGroups} from 'mattermost-redux/actions/groups';
+import {getAssociatedGroupsForReference} from 'mattermost-redux/selectors/entities/groups';
 import {Client4} from 'mattermost-redux/client';
 import {getPost as getPostFromState} from 'mattermost-redux/selectors/entities/posts';
 import {UserProfile} from '@mattermost/types/users';
@@ -230,23 +230,30 @@ export function useProfilesInTeam(teamId?: string) {
     return profiles;
 }
 
-// lockGroupsInTeamFetch prevents concurrently fetching a team's referenceable groups from many
-// components, mirroring lockProfilesInTeamFetch.
+// lockGroupsInTeamFetch prevents concurrently fetching referenceable groups from many components,
+// mirroring lockProfilesInTeamFetch.
 const lockGroupsInTeamFetch = new Set<string>();
 
-// useGroupsInTeam returns the referenceable (AllowReference) groups associated with a team, fetching
-// them into Redux on first use. Mirrors useProfilesInTeam's fetch-once / dedup-lock behavior.
+// useGroupsInTeam returns the referenceable (AllowReference) groups selectable in a team context —
+// the same set the @-mention autocomplete offers: global custom groups plus any LDAP groups linked
+// to the team. Custom groups are NOT team-linked, so they must be fetched via getGroups, not via
+// getAllGroupsAssociatedToTeam (which only returns team-linked LDAP groups).
 export function useGroupsInTeam(teamId?: string) {
     const dispatch = useAppDispatch();
     const currentTeamId = useAppSelector(getCurrentTeamId);
     const effectiveTeamId = teamId || currentTeamId;
-    const groups = useAppSelector((state) => getGroupsAssociatedToTeamForReference(state, effectiveTeamId));
+    const groups = useAppSelector((state) => getAssociatedGroupsForReference(state, effectiveTeamId));
 
     useEffect(() => {
         if (!effectiveTeamId || lockGroupsInTeamFetch.has(effectiveTeamId)) {
             return;
         }
         lockGroupsInTeamFetch.add(effectiveTeamId);
+
+        // Custom groups are global and referenceable everywhere.
+        dispatch(getGroups({filter_allow_reference: true, include_member_count: true}));
+
+        // LDAP groups linked to this team.
         dispatch(getAllGroupsAssociatedToTeam(effectiveTeamId, true, true));
     }, [effectiveTeamId, dispatch]);
 
