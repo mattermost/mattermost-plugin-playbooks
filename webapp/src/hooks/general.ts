@@ -24,6 +24,8 @@ import {
 } from 'mattermost-redux/selectors/entities/users';
 import {getChannel as getChannelFromState} from 'mattermost-redux/selectors/entities/channels';
 import {getProfilesByIds, getProfilesInChannel, getProfilesInTeam} from 'mattermost-redux/actions/users';
+import {getAllGroupsAssociatedToTeam, getGroups} from 'mattermost-redux/actions/groups';
+import {getAssociatedGroupsForReference} from 'mattermost-redux/selectors/entities/groups';
 import {Client4} from 'mattermost-redux/client';
 import {getPost as getPostFromState} from 'mattermost-redux/selectors/entities/posts';
 import {UserProfile} from '@mattermost/types/users';
@@ -226,6 +228,54 @@ export function useProfilesInTeam(teamId?: string) {
     }, [effectiveTeamId, profiles, dispatch]);
 
     return profiles;
+}
+
+// lockGroupsInTeamFetch prevents concurrently fetching referenceable groups from many components,
+// mirroring lockProfilesInTeamFetch.
+const lockGroupsInTeamFetch = new Set<string>();
+
+const GROUP_FETCH_PAGE_SIZE = 100;
+
+// GROUP_FETCH_PAGE_CAP bounds the paged fetch (100 pages ≈ 10k groups). At that scale the picker
+// needs server-side search rather than a full list; this cap just prevents a runaway loop.
+const GROUP_FETCH_PAGE_CAP = 100;
+
+// useGroupsInTeam returns the referenceable (AllowReference) groups selectable in a team context —
+// the same set the @-mention autocomplete offers: global custom groups plus any LDAP groups linked
+// to the team. Custom groups are NOT team-linked, so they must be fetched via getGroups, not via
+// getAllGroupsAssociatedToTeam (which only returns team-linked LDAP groups).
+export function useGroupsInTeam(teamId?: string) {
+    const dispatch = useAppDispatch();
+    const currentTeamId = useAppSelector(getCurrentTeamId);
+    const effectiveTeamId = teamId || currentTeamId;
+    const groups = useAppSelector((state) => getAssociatedGroupsForReference(state, effectiveTeamId));
+
+    useEffect(() => {
+        if (!effectiveTeamId || lockGroupsInTeamFetch.has(effectiveTeamId)) {
+            return;
+        }
+        lockGroupsInTeamFetch.add(effectiveTeamId);
+
+        // Custom groups are global and referenceable everywhere. The list endpoint is paginated and
+        // the reducer accumulates by id, so page through all of them — otherwise groups past the
+        // first page silently vanish from the picker (and assigned ones render a nameless pill).
+        (async () => {
+            for (let page = 0; page < GROUP_FETCH_PAGE_CAP; page++) {
+                // Sequential by design: the result count decides whether another page exists.
+                // eslint-disable-next-line no-await-in-loop
+                const result = await dispatch(getGroups({filter_allow_reference: true, include_member_count: true, page, per_page: GROUP_FETCH_PAGE_SIZE}));
+                const fetched = (result as {data?: unknown[]}).data;
+                if (!Array.isArray(fetched) || fetched.length < GROUP_FETCH_PAGE_SIZE) {
+                    break;
+                }
+            }
+        })();
+
+        // LDAP groups linked to this team.
+        dispatch(getAllGroupsAssociatedToTeam(effectiveTeamId, true, true));
+    }, [effectiveTeamId, dispatch]);
+
+    return groups;
 }
 
 // useProfilesForRun returns profiles appropriate for a playbook run context.

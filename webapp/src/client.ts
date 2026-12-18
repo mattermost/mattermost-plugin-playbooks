@@ -638,6 +638,10 @@ export async function setPropertyUserAssignee(
     });
 }
 
+export async function setGroupAssignee(playbookRunId: string, checklistNum: number, itemNum: number, groupId: string) {
+    return putAssignee(playbookRunId, checklistNum, itemNum, {assignee_group_id: groupId});
+}
+
 export async function setAssigneeOnlyComplete(
     playbookRunId: string,
     checklistNum: number,
