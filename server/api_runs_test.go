@@ -737,15 +737,16 @@ func TestCreateInvalidRuns(t *testing.T) {
 	e := Setup(t)
 	e.CreateBasic()
 
-	t.Run("fails if summary is longer than 4096", func(t *testing.T) {
+	t.Run("fails if summary is longer than 65535", func(t *testing.T) {
 		run, err := e.PlaybooksClient.PlaybookRuns.Create(context.Background(), client.PlaybookRunCreateOptions{
 			Name:        "test run",
 			OwnerUserID: e.RegularUser.Id,
 			TeamID:      e.BasicTeam.Id,
 			PlaybookID:  e.BasicPlaybook.ID,
-			Summary:     strings.Repeat("A", 4097),
+			Summary:     strings.Repeat("A", app.MaxRunSummaryLength+1),
 		})
-		requireErrorWithStatusCode(t, err, http.StatusInternalServerError)
+		requireErrorWithStatusCode(t, err, http.StatusBadRequest)
+		require.ErrorContains(t, err, "run summary exceeds maximum length of 65535 characters")
 		assert.Nil(t, run)
 	})
 
@@ -6539,6 +6540,22 @@ func TestRunLongText(t *testing.T) {
 		_, err = e.PlaybooksClient.PlaybookRuns.Update(context.Background(), run.ID, client.PlaybookRunUpdateOptions{Summary: &tooLong})
 		requireErrorWithStatusCode(t, err, http.StatusBadRequest)
 		require.ErrorContains(t, err, "run summary exceeds maximum length of 65535 characters")
+
+		run, err = e.PlaybooksClient.PlaybookRuns.Get(context.Background(), run.ID)
+		require.NoError(t, err)
+		require.Equal(t, summary, run.Summary)
+	})
+
+	t.Run("creating a run with a 10000-character summary succeeds", func(t *testing.T) {
+		summary := strings.Repeat("s", 10000)
+		run, err := e.PlaybooksClient.PlaybookRuns.Create(context.Background(), client.PlaybookRunCreateOptions{
+			Name:        "Long summary run",
+			OwnerUserID: e.RegularUser.Id,
+			TeamID:      e.BasicTeam.Id,
+			PlaybookID:  e.BasicPlaybook.ID,
+			Summary:     summary,
+		})
+		require.NoError(t, err)
 
 		run, err = e.PlaybooksClient.PlaybookRuns.Get(context.Background(), run.ID)
 		require.NoError(t, err)

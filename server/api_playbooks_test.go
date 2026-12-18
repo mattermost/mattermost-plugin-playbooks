@@ -334,7 +334,8 @@ func TestCreateInvalidPlaybook(t *testing.T) {
 			TeamID: e.BasicTeam.Id,
 			Public: true,
 		})
-		requireErrorWithStatusCode(t, err, http.StatusInternalServerError)
+		requireErrorWithStatusCode(t, err, http.StatusBadRequest)
+		require.ErrorContains(t, err, "playbook title exceeds maximum length of 1024 characters")
 		assert.Empty(t, id)
 	})
 
@@ -3116,8 +3117,7 @@ func TestPatchPlaybook(t *testing.T) {
 			"title": strings.Repeat("A", 1025),
 		})
 		defer resp.Body.Close()
-		// Title length is enforced by the DB column (VARCHAR 1024), same as create.
-		require.Equal(t, http.StatusInternalServerError, resp.StatusCode)
+		require.Equal(t, http.StatusBadRequest, resp.StatusCode)
 	})
 
 	t.Run("rejects link_existing_channel mode when new_channel_only is true", func(t *testing.T) {
