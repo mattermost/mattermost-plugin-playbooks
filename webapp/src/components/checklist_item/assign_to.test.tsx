@@ -283,6 +283,23 @@ describe('AssignTo', () => {
             expect(groupSection).toBeUndefined();
         });
 
+        it('passes an undefined groupSection for DM/GM runs (no teamId) even when groups exist', () => {
+            mockUseGroupsInTeam.mockReturnValue([{id: 'g1', display_name: 'Core Reviewers'}]);
+
+            renderer.create(
+                <AssignTo
+                    assignee_id=''
+                    participantUserIds={[]}
+                    editable={true}
+                    channelId='dm-channel'
+                />,
+            );
+
+            expect(MockProfileSelector).toHaveBeenCalled();
+            const {groupSection} = MockProfileSelector.mock.calls[0][0];
+            expect(groupSection).toBeUndefined();
+        });
+
         it('passes a group pill via assignedDisplay when assignee_type is group', () => {
             mockUseGroupsInTeam.mockReturnValue([{id: 'g1', display_name: 'Core Reviewers'}]);
 

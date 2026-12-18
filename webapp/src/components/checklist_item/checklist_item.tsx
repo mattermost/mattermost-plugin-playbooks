@@ -139,7 +139,7 @@ interface ChecklistItemProps {
 }
 
 const itemHasAssignee = (assigneeId?: string, type?: string) =>
-    Boolean(assigneeId) || isRoleBasedAssigneeType(type || '');
+    Boolean(assigneeId) || isRoleBasedAssigneeType(type || '') || isGroupAssigneeType(type || '');
 
 export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => {
     const {formatMessage} = useIntl();

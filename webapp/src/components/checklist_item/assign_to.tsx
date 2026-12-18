@@ -138,7 +138,9 @@ const AssignTo = (props: AssignedToProps) => {
     }
 
     const groupSection: ExtraSection | undefined = useMemo(() => {
-        if (!groups || groups.length === 0) {
+        // Only offer groups in a team context. For DM/GM runs (no teamId) the group list isn't
+        // scoped to the run, and the selector would surface every global custom group.
+        if (!props.teamId || !groups || groups.length === 0) {
             return undefined;
         }
         return {
@@ -155,7 +157,7 @@ const AssignTo = (props: AssignedToProps) => {
                 searchValue: g.display_name,
             })),
         };
-    }, [groups, formatMessage]);
+    }, [groups, props.teamId, formatMessage]);
 
     const groupAssigneeDisplay = useMemo(() => {
         if (!isGroupAssigneeType(props.assignee_type || '')) {
