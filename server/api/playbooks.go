@@ -194,6 +194,10 @@ func (h *PlaybookHandler) validPlaybook(w http.ResponseWriter, logger logrus.Fie
 	for listIndex := range playbook.Checklists {
 		for itemIndex := range playbook.Checklists[listIndex].Items {
 			item := playbook.Checklists[listIndex].Items[itemIndex]
+			if err := app.ValidateChecklistItemTitle(item.Title); err != nil {
+				h.HandleErrorWithCode(w, logger, http.StatusBadRequest, err.Error(), err)
+				return false
+			}
 			if err := validateTaskActions(item.TaskActions); err != nil {
 				h.HandleErrorWithCode(w, logger, http.StatusBadRequest, "invalid task actions", err)
 				return false

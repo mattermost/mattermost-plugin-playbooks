@@ -349,6 +349,9 @@ func (r *PlaybookRootResolver) UpdatePlaybook(ctx context.Context, args struct {
 		if err := validateUpdateTaskActions(*args.Updates.Checklists); err != nil {
 			return "", errors.Wrapf(err, "failed to validate task actions in graphql json for playbook id: '%s'", args.ID)
 		}
+		if err := validateUpdateChecklistItemTitles(*args.Updates.Checklists); err != nil {
+			return "", newGraphQLError(err)
+		}
 		if err := validateUpdateTaskRequirements(*args.Updates.Checklists); err != nil {
 			return "", errors.Wrapf(err, "failed to validate checklist item requirements for playbook id: '%s'", args.ID)
 		}
@@ -625,6 +628,17 @@ func validateUpdateRequirementsExclusiveOfTaskActions(checklists []UpdateCheckli
 				taskActions = *item.TaskActions
 			}
 			if err := app.ValidateRequirementsExclusiveOfTaskActions(requirements, taskActions); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func validateUpdateChecklistItemTitles(checklists []UpdateChecklist) error {
+	for _, checklist := range checklists {
+		for _, item := range checklist.Items {
+			if err := app.ValidateChecklistItemTitle(item.Title); err != nil {
 				return err
 			}
 		}

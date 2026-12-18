@@ -459,6 +459,20 @@ func ValidateTaskRequirements(requirements []TaskRequirement) error {
 	return nil
 }
 
+// MaxChecklistItemTitleLength bounds a checklist item title. Timeline event details embed the
+// title and are stored in a varchar(4096) column.
+const MaxChecklistItemTitleLength = 1024
+
+// ErrChecklistItemTitleTooLong is returned when a checklist item title exceeds MaxChecklistItemTitleLength.
+var ErrChecklistItemTitleTooLong = errors.Errorf("checklist item title exceeds maximum length of %d characters", MaxChecklistItemTitleLength)
+
+func ValidateChecklistItemTitle(title string) error {
+	if utf8.RuneCountInString(title) > MaxChecklistItemTitleLength {
+		return ErrChecklistItemTitleTooLong
+	}
+	return nil
+}
+
 func (ci *ChecklistItem) GetAssigneeID() string {
 	return ci.AssigneeID
 }

@@ -406,3 +406,26 @@ func TestIsValidAssigneeType(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateChecklistItemTitle(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		title   string
+		tooLong bool
+	}{
+		{"empty", "", false},
+		{"at the limit", strings.Repeat("a", MaxChecklistItemTitleLength), false},
+		{"over the limit", strings.Repeat("a", MaxChecklistItemTitleLength+1), true},
+		{"multibyte at the limit counts characters, not bytes", strings.Repeat("é", MaxChecklistItemTitleLength), false},
+		{"multibyte over the limit", strings.Repeat("é", MaxChecklistItemTitleLength+1), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := ValidateChecklistItemTitle(tc.title)
+			if tc.tooLong {
+				require.ErrorIs(t, err, ErrChecklistItemTitleTooLong)
+				return
+			}
+			require.NoError(t, err)
+		})
+	}
+}
