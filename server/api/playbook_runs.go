@@ -2099,6 +2099,10 @@ func (h *PlaybookRunHandler) itemSetAssigneeOnlyComplete(c *Context, w http.Resp
 			h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "assign someone before locking this task", err)
 			return
 		}
+		if errors.Is(err, app.ErrMalformedPlaybookRun) {
+			h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, err.Error(), err)
+			return
+		}
 		h.HandleError(w, c.logger, err)
 		return
 	}
