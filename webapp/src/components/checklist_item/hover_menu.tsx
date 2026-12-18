@@ -45,6 +45,7 @@ export interface Props {
     toggleDescription: () => void;
     assignee_id: string;
     assignee_type?: string;
+    assignee_group_id?: string;
     assignee_only_complete?: boolean;
     onAssigneeChange: (user?: UserProfile) => void;
     onExtraOptionSelected?: (value: string) => void;
@@ -111,6 +112,7 @@ const ChecklistItemHoverMenu = (props: Props) => {
                     participantUserIds={props.participantUserIds}
                     assignee_id={props.assignee_id}
                     assignee_type={props.assignee_type}
+                    assignee_group_id={props.assignee_group_id}
                     assignee_only_complete={props.assignee_only_complete}
                     editable={props.assigneeEditable ?? true}
                     disabledReason={props.assigneeDisabledReason}

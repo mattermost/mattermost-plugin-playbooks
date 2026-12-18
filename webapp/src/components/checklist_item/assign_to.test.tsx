@@ -7,6 +7,7 @@ import React from 'react';
 import renderer from 'react-test-renderer';
 
 import ProfileSelectorDefault from 'src/components/profile/profile_selector';
+import {useGroupsInTeam} from 'src/hooks';
 
 import AssignTo from './assign_to';
 
@@ -17,6 +18,7 @@ jest.mock('src/components/profile/profile_selector', () => ({
 
 jest.mock('src/hooks', () => ({
     useProfilesForRun: jest.fn(() => []),
+    useGroupsInTeam: jest.fn(() => []),
 }));
 
 jest.mock('react-intl', () => {
@@ -33,10 +35,12 @@ jest.mock('src/components/rhs/rhs_shared', () => ({
 }));
 
 const MockProfileSelector = ProfileSelectorDefault as unknown as jest.Mock;
+const mockUseGroupsInTeam = useGroupsInTeam as jest.Mock;
 
 describe('AssignTo', () => {
     beforeEach(() => {
         MockProfileSelector.mockClear();
+        mockUseGroupsInTeam.mockReturnValue([]);
     });
 
     describe('roleOptions → extraSections', () => {
@@ -234,6 +238,67 @@ describe('AssignTo', () => {
             expect(MockProfileSelector).toHaveBeenCalled();
             const {customControlProps} = MockProfileSelector.mock.calls[0][0];
             expect(customControlProps.showCustomReset).toBe(false);
+        });
+    });
+
+    describe('groups → groupSection', () => {
+        it('passes a GROUPS groupSection with group: option values when the team has groups', () => {
+            mockUseGroupsInTeam.mockReturnValue([
+                {id: 'g1', display_name: 'Core Reviewers'},
+                {id: 'g2', display_name: 'Security'},
+            ]);
+
+            renderer.create(
+                <AssignTo
+                    assignee_id=''
+                    participantUserIds={[]}
+                    editable={true}
+                    teamId='team1'
+                />,
+            );
+
+            expect(MockProfileSelector).toHaveBeenCalled();
+            const {groupSection} = MockProfileSelector.mock.calls[0][0];
+            expect(groupSection.label).toBe('GROUPS');
+            expect(groupSection.options).toHaveLength(2);
+            expect(groupSection.options[0].value).toBe('group:g1');
+            expect(groupSection.options[0].isExtraOption).toBe(true);
+            expect(groupSection.options[1].value).toBe('group:g2');
+        });
+
+        it('passes an undefined groupSection when the team has no groups', () => {
+            renderer.create(
+                <AssignTo
+                    assignee_id=''
+                    participantUserIds={[]}
+                    editable={true}
+                    teamId='team1'
+                />,
+            );
+
+            expect(MockProfileSelector).toHaveBeenCalled();
+            const {groupSection} = MockProfileSelector.mock.calls[0][0];
+            expect(groupSection).toBeUndefined();
+        });
+
+        it('passes a group pill via assignedDisplay when assignee_type is group', () => {
+            mockUseGroupsInTeam.mockReturnValue([{id: 'g1', display_name: 'Core Reviewers'}]);
+
+            renderer.create(
+                <AssignTo
+                    assignee_id=''
+                    assignee_type='group'
+                    assignee_group_id='g1'
+                    participantUserIds={[]}
+                    editable={true}
+                    teamId='team1'
+                />,
+            );
+
+            expect(MockProfileSelector).toHaveBeenCalled();
+            const {assignedDisplay, selectedUserId} = MockProfileSelector.mock.calls[0][0];
+            expect(assignedDisplay).toBeTruthy();
+            expect(selectedUserId).toBeUndefined();
         });
     });
 });

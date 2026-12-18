@@ -74,6 +74,7 @@ jest.mock('src/components/backstage/toast', () => ({
 jest.mock('src/hooks', () => ({
     useProfilesInTeam: jest.fn(() => []),
     useProfilesForRun: jest.fn(() => []),
+    useGroupsInTeam: jest.fn(() => []),
 }));
 
 jest.mock('src/hooks/redux', () => ({

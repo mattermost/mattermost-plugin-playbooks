@@ -24,6 +24,8 @@ import {
 } from 'mattermost-redux/selectors/entities/users';
 import {getChannel as getChannelFromState} from 'mattermost-redux/selectors/entities/channels';
 import {getProfilesByIds, getProfilesInChannel, getProfilesInTeam} from 'mattermost-redux/actions/users';
+import {getAllGroupsAssociatedToTeam} from 'mattermost-redux/actions/groups';
+import {getGroupsAssociatedToTeamForReference} from 'mattermost-redux/selectors/entities/groups';
 import {Client4} from 'mattermost-redux/client';
 import {getPost as getPostFromState} from 'mattermost-redux/selectors/entities/posts';
 import {UserProfile} from '@mattermost/types/users';
@@ -226,6 +228,29 @@ export function useProfilesInTeam(teamId?: string) {
     }, [effectiveTeamId, profiles, dispatch]);
 
     return profiles;
+}
+
+// lockGroupsInTeamFetch prevents concurrently fetching a team's referenceable groups from many
+// components, mirroring lockProfilesInTeamFetch.
+const lockGroupsInTeamFetch = new Set<string>();
+
+// useGroupsInTeam returns the referenceable (AllowReference) groups associated with a team, fetching
+// them into Redux on first use. Mirrors useProfilesInTeam's fetch-once / dedup-lock behavior.
+export function useGroupsInTeam(teamId?: string) {
+    const dispatch = useAppDispatch();
+    const currentTeamId = useAppSelector(getCurrentTeamId);
+    const effectiveTeamId = teamId || currentTeamId;
+    const groups = useAppSelector((state) => getGroupsAssociatedToTeamForReference(state, effectiveTeamId));
+
+    useEffect(() => {
+        if (!effectiveTeamId || lockGroupsInTeamFetch.has(effectiveTeamId)) {
+            return;
+        }
+        lockGroupsInTeamFetch.add(effectiveTeamId);
+        dispatch(getAllGroupsAssociatedToTeam(effectiveTeamId, true, true));
+    }, [effectiveTeamId, dispatch]);
+
+    return groups;
 }
 
 // useProfilesForRun returns profiles appropriate for a playbook run context.

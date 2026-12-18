@@ -8,19 +8,25 @@ import {UserProfile} from '@mattermost/types/users';
 import {WithTooltip} from '@mattermost/shared/components/tooltip';
 import {Placement} from '@floating-ui/react';
 
-import {AccountOutlineIcon} from '@mattermost/compass-icons/components';
+import {AccountMultipleOutlineIcon, AccountOutlineIcon} from '@mattermost/compass-icons/components';
 
 import Profile from 'src/components/profile/profile';
 import ProfileSelector, {type ExtraSection} from 'src/components/profile/profile_selector';
-import {useProfilesForRun} from 'src/hooks';
+import {useGroupsInTeam, useProfilesForRun} from 'src/hooks';
 import {ChecklistHoverMenuButton} from 'src/components/rhs/rhs_shared';
-import {AssigneeTypeOwner, AssigneeTypePropertyUser, isRoleBasedAssigneeType} from 'src/types/playbook';
+import {
+    AssigneeTypeOwner,
+    AssigneeTypePropertyUser,
+    isGroupAssigneeType,
+    isRoleBasedAssigneeType,
+} from 'src/types/playbook';
 import {PropertyField, PropertyValue} from 'src/types/properties';
 
 import {AssigneeOnlyCompleteControl} from './assignee_only_complete_control';
 
 export const EXTRA_OPTION_PREFIX_ROLE = 'role:';
 export const EXTRA_OPTION_PREFIX_PROPERTY_USER = 'property_user:';
+export const EXTRA_OPTION_PREFIX_GROUP = 'group:';
 
 export interface RoleOption {
     value: string;
@@ -54,10 +60,27 @@ const RoleUserAvatarIcon = ({variant}: {variant: 'chip' | 'dropdown'}) => {
     );
 };
 
+const GroupAvatarIcon = ({variant}: {variant: 'chip' | 'dropdown'}) => {
+    if (variant === 'dropdown') {
+        return (
+            <DropdownRoleAvatarIcon aria-hidden={true}>
+                <AccountMultipleOutlineIcon size={16}/>
+            </DropdownRoleAvatarIcon>
+        );
+    }
+
+    return (
+        <ChipRoleAvatarIcon aria-hidden={true}>
+            <AccountMultipleOutlineIcon size={CHIP_ROLE_ICON_SIZE_PX}/>
+        </ChipRoleAvatarIcon>
+    );
+};
+
 interface AssignedToProps {
     assignee_id: string;
     assignee_type?: string;
     assignee_property_field_id?: string;
+    assignee_group_id?: string;
     assignee_only_complete?: boolean;
     participantUserIds: string[];
     editable: boolean;
@@ -82,6 +105,7 @@ interface AssignedToProps {
 const AssignTo = (props: AssignedToProps) => {
     const {formatMessage} = useIntl();
     const profiles = useProfilesForRun(props.teamId, props.channelId);
+    const groups = useGroupsInTeam(props.teamId);
     const [profileSelectorToggle, setProfileSelectorToggle] = useState(false);
 
     // For DM/GM runs (empty teamId), profiles are loaded async from channel membership.
@@ -111,6 +135,41 @@ const AssignTo = (props: AssignedToProps) => {
             })),
         });
     }
+
+    const groupSection: ExtraSection | undefined = useMemo(() => {
+        if (!groups || groups.length === 0) {
+            return undefined;
+        }
+        return {
+            label: formatMessage({defaultMessage: 'GROUPS'}),
+            options: groups.map((g) => ({
+                value: `${EXTRA_OPTION_PREFIX_GROUP}${g.id}`,
+                label: (
+                    <OptionRow>
+                        <GroupAvatarIcon variant='dropdown'/>
+                        <RolePillLabel>{g.display_name}</RolePillLabel>
+                    </OptionRow>
+                ),
+                isExtraOption: true as const,
+            })),
+        };
+    }, [groups, formatMessage]);
+
+    const groupAssigneeDisplay = useMemo(() => {
+        if (!isGroupAssigneeType(props.assignee_type || '')) {
+            return null;
+        }
+        const group = groups?.find((g) => g.id === props.assignee_group_id);
+        const label = group?.display_name ?? formatMessage({defaultMessage: 'Group'});
+        return (
+            <RoleAssigneeDisplay data-testid='group-indicator-badge'>
+                <RolePillContent>
+                    <GroupAvatarIcon variant='chip'/>
+                    <RolePillLabel>{label}</RolePillLabel>
+                </RolePillContent>
+            </RoleAssigneeDisplay>
+        );
+    }, [props.assignee_type, props.assignee_group_id, groups, formatMessage]);
 
     const roleAssigneeDisplay = useMemo(() => {
         const assigneeType = props.assignee_type || '';
@@ -178,9 +237,10 @@ const AssignTo = (props: AssignedToProps) => {
         formatMessage,
     ]);
 
+    const assigneeDisplay = roleAssigneeDisplay ?? groupAssigneeDisplay;
     const profileSelectorProps = {
-        selectedUserId: roleAssigneeDisplay ? undefined : props.assignee_id,
-        assignedDisplay: roleAssigneeDisplay ?? undefined,
+        selectedUserId: assigneeDisplay ? undefined : props.assignee_id,
+        assignedDisplay: assigneeDisplay ?? undefined,
     };
 
     const customControlProps = {
@@ -216,6 +276,7 @@ const AssignTo = (props: AssignedToProps) => {
                 onSelectedChange={props.onSelectedChange}
                 onExtraOptionSelected={props.onExtraOptionSelected}
                 extraSections={extraSections.length > 0 ? extraSections : undefined}
+                groupSection={groupSection}
                 selfIsFirstOption={true}
                 customControl={props.editable ? AssigneeOnlyCompleteControl : undefined}
                 customControlProps={props.editable ? customControlProps : undefined}
@@ -278,6 +339,7 @@ const AssignTo = (props: AssignedToProps) => {
                 onSelectedChange={props.onSelectedChange}
                 onExtraOptionSelected={props.onExtraOptionSelected}
                 extraSections={extraSections.length > 0 ? extraSections : undefined}
+                groupSection={groupSection}
                 selfIsFirstOption={true}
                 customControl={AssigneeOnlyCompleteControl}
                 customControlProps={customControlProps}

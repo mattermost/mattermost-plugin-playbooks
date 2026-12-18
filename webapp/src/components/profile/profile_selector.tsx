@@ -89,6 +89,13 @@ interface Props {
      */
     userGroups?: UserGroup;
     extraSections?: ExtraSection[];
+
+    /**
+     * When passed, a dedicated section is rendered between the participant (subset) and
+     * non-participant (default) user groups — i.e. order: Participants, Groups, Not Participating.
+     * Selecting one routes through onExtraOptionSelected like extraSections.
+     */
+    groupSection?: ExtraSection;
     onExtraOptionSelected?: (value: string) => void;
     assignedDisplay?: React.ReactNode;
     dropdownContainerStyles?: ReturnType<typeof css>;
@@ -308,18 +315,39 @@ export default function ProfileSelector(props: Props) {
             ];
         };
 
-        if (!props.extraSections || props.extraSections.length === 0) {
-            return getUserOptions();
+        const groupSection = (props.groupSection && props.groupSection.options.length > 0) ? props.groupSection : null;
+
+        // No groups to interleave → original behavior, unchanged.
+        if (!groupSection) {
+            if (!props.extraSections || props.extraSections.length === 0) {
+                return getUserOptions();
+            }
+
+            // getUserOptions returns grouped sections only when props.userGroups is set AND
+            // both subset and non-subset lists are non-empty. Normalize to grouped for merging.
+            const userOptions = getUserOptions();
+            const isGrouped = props.userGroups && userNotInSubsetOptions.length > 0;
+            const userSections = isGrouped ? userOptions as Array<{label: string; options: Option[]}> : [{label: '', options: userOptions as Option[]}];
+            return [...props.extraSections, ...userSections];
         }
 
-        // getUserOptions returns grouped sections only when props.userGroups is set AND
-        // both subset and non-subset lists are non-empty. Normalize to grouped for merging.
-        const userOptions = getUserOptions();
-        const isGrouped = props.userGroups && userNotInSubsetOptions.length > 0;
-        const userSections = isGrouped ?
-            userOptions as Array<{label: string; options: Option[]}> :
-            [{label: '', options: userOptions as Option[]}];
-        return [...props.extraSections, ...userSections];
+        // Groups present → interleave so order is: [extraSections..., PARTICIPANTS, Groups, NOT PARTICIPATING].
+        const userSections: Array<{label: string; options: AnyOption[]}> = [];
+        if (props.userGroups) {
+            if (userInSubsetOptions.length > 0) {
+                userSections.push({label: props.userGroups.subsetLabel, options: userInSubsetOptions});
+            }
+            userSections.push(groupSection);
+            if (userNotInSubsetOptions.length > 0) {
+                userSections.push({label: props.userGroups.defaultLabel, options: userNotInSubsetOptions});
+            }
+        } else {
+            userSections.push(groupSection);
+            if (userNotInSubsetOptions.length > 0) {
+                userSections.push({label: '', options: userNotInSubsetOptions});
+            }
+        }
+        return [...(props.extraSections ?? []), ...userSections];
     };
 
     return (
@@ -361,13 +389,9 @@ const selectStyles: StylesConfig<Option, boolean> = {
         backgroundColor: 'var(--center-channel-bg)',
         border: 'none',
         borderRadius: '4px',
-        boxShadow: state.isFocused ?
-            'inset 0 0 0 2px var(--button-bg)' :
-            'inset 0 0 0 1px rgba(var(--center-channel-color-rgb), 0.16)',
+        boxShadow: state.isFocused ? 'inset 0 0 0 2px var(--button-bg)' : 'inset 0 0 0 1px rgba(var(--center-channel-color-rgb), 0.16)',
         '&:hover': {
-            boxShadow: state.isFocused ?
-                'inset 0 0 0 2px var(--button-bg)' :
-                'inset 0 0 0 1px rgba(var(--center-channel-color-rgb), 0.24)',
+            boxShadow: state.isFocused ? 'inset 0 0 0 2px var(--button-bg)' : 'inset 0 0 0 1px rgba(var(--center-channel-color-rgb), 0.24)',
         },
     }),
     input: (provided) => ({

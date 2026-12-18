@@ -159,14 +159,18 @@ export const isTaskStateDisabled = (disabled: OptionalTaskState[] | null | undef
 export const AssigneeTypeOwner = 'owner';
 export const AssigneeTypeCreator = 'creator';
 export const AssigneeTypePropertyUser = 'property_user';
+export const AssigneeTypeGroup = 'group';
 
 export const isRoleBasedAssigneeType = (type: string): boolean =>
     type === AssigneeTypeOwner || type === AssigneeTypeCreator || type === AssigneeTypePropertyUser;
+
+export const isGroupAssigneeType = (type: string): boolean => type === AssigneeTypeGroup;
 
 export interface BlockHandback {
     assignee_id: string;
     assignee_type: string;
     assignee_property_field_id: string;
+    assignee_group_id: string;
 }
 
 export interface ChecklistItem {
@@ -192,6 +196,7 @@ export interface ChecklistItem {
     condition_action: string;
     condition_reason: string;
     assignee_property_field_id?: string;
+    assignee_group_id?: string;
 }
 
 export interface TaskRequirement {
