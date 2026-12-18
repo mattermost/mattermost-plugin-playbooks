@@ -160,6 +160,22 @@ func TestSetGroupAssignee(t *testing.T) {
 		assert.ErrorIs(t, err, ErrMalformedPlaybookRun)
 		assert.Equal(t, 0, store.updateCalls)
 	})
+
+	t.Run("does not commit the assignment when member lookup fails", func(t *testing.T) {
+		run := groupAssigneeRun()
+		svc, store, mockAPI, _ := newGroupAssigneeHarness(t, run)
+
+		mockAPI.On("GetGroup", "group-1").Return(&model.Group{
+			Id:             "group-1",
+			DisplayName:    "Core Reviewers",
+			AllowReference: true,
+		}, nil)
+		mockAPI.On("GetGroupMemberUsers", "group-1", 0, 1000).Return([]*model.User(nil), model.NewAppError("GetGroupMemberUsers", "boom", nil, "", 500))
+
+		err := svc.SetGroupAssignee(run.ID, "user-1", 0, 0, "group-1")
+		require.Error(t, err)
+		assert.Equal(t, 0, store.updateCalls, "a membership-lookup failure must leave the assignment uncommitted")
+	})
 }
 
 func TestResolveGroupMemberIDs(t *testing.T) {
@@ -231,5 +247,109 @@ func TestGetRunsWithAssignedTasks_ResolvesGroups(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "user-1", store.gotUserID)
 		assert.Empty(t, store.gotGroupIDs)
+	})
+}
+
+// stubRunStoreForDigest returns a fixed set of assigned runs and serves the full run per ID so the
+// permission filter in GetRunsWithAssignedTasks can resolve each run.
+type stubRunStoreForDigest struct {
+	stubRunStoreGetOnly
+	assigned []AssignedRun
+	runsByID map[string]*PlaybookRun
+}
+
+func (s *stubRunStoreForDigest) GetRunsWithAssignedTasks(_ string, _ []string) ([]AssignedRun, error) {
+	return s.assigned, nil
+}
+
+func (s *stubRunStoreForDigest) GetPlaybookRun(id string) (*PlaybookRun, error) {
+	return s.runsByID[id], nil
+}
+
+func TestGetRunsWithAssignedTasks_FiltersByViewPermission(t *testing.T) {
+	// user-1 can view the team of run-allowed (owner) but not run-denied's team.
+	store := &stubRunStoreForDigest{
+		assigned: []AssignedRun{
+			{PlaybookRunID: "run-allowed"},
+			{PlaybookRunID: "run-denied"},
+		},
+		runsByID: map[string]*PlaybookRun{
+			"run-allowed": {ID: "run-allowed", TeamID: "team-allowed", OwnerUserID: "user-1"},
+			"run-denied":  {ID: "run-denied", TeamID: "team-denied", OwnerUserID: "someone-else"},
+		},
+	}
+
+	mockAPI := &plugintest.API{}
+	t.Cleanup(func() { mockAPI.AssertExpectations(t) })
+	mockAPI.On("GetGroupsForUser", "user-1").Return([]*model.Group{}, nil)
+	mockAPI.On("HasPermissionToTeam", "user-1", "team-allowed", mock.Anything).Return(true)
+	mockAPI.On("HasPermissionToTeam", "user-1", "team-denied", mock.Anything).Return(false)
+
+	svc := &PlaybookRunServiceImpl{
+		store:          store,
+		pluginAPI:      pluginapi.NewClient(mockAPI, nil),
+		configService:  &stubConfigService{},
+		licenseChecker: &stubLicenseCheckerNoAttributes{},
+	}
+	svc.permissions = NewPermissionsService(nil, svc, svc.pluginAPI, svc.configService, svc.licenseChecker)
+
+	runs, err := svc.GetRunsWithAssignedTasks("user-1")
+	require.NoError(t, err)
+	require.Len(t, runs, 1, "the run the user cannot view must be filtered out")
+	assert.Equal(t, "run-allowed", runs[0].PlaybookRunID)
+}
+
+func TestSetAssigneeOnlyComplete_RejectsGroupTask(t *testing.T) {
+	run := groupAssigneeRun()
+	run.Checklists[0].Items[0].AssigneeType = AssigneeTypeGroup
+	run.Checklists[0].Items[0].AssigneeGroupID = "group-1"
+	svc, store, _, _ := newGroupAssigneeHarness(t, run)
+
+	err := svc.SetAssigneeOnlyComplete(run.ID, "user-1", 0, 0, true)
+	require.Error(t, err)
+	assert.ErrorIs(t, err, ErrMalformedPlaybookRun)
+	assert.Equal(t, 0, store.updateCalls, "an inert lock must not be stored on a group task")
+}
+
+func TestValidateChecklistItemAssignee(t *testing.T) {
+	newSvc := func(api *plugintest.API) *PlaybookRunServiceImpl {
+		return &PlaybookRunServiceImpl{pluginAPI: pluginapi.NewClient(api, nil)}
+	}
+
+	t.Run("accepts a specific-user item without touching the group API", func(t *testing.T) {
+		api := &plugintest.API{}
+		t.Cleanup(func() { api.AssertExpectations(t) })
+		err := newSvc(api).validateChecklistItemAssignee(ChecklistItem{AssigneeType: AssigneeTypeSpecificUser, AssigneeID: "u1"})
+		require.NoError(t, err)
+	})
+
+	t.Run("rejects an unknown assignee type", func(t *testing.T) {
+		api := &plugintest.API{}
+		t.Cleanup(func() { api.AssertExpectations(t) })
+		err := newSvc(api).validateChecklistItemAssignee(ChecklistItem{AssigneeType: "bogus"})
+		assert.ErrorIs(t, err, ErrMalformedPlaybookRun)
+	})
+
+	t.Run("rejects a group assignee with no group id", func(t *testing.T) {
+		api := &plugintest.API{}
+		t.Cleanup(func() { api.AssertExpectations(t) })
+		err := newSvc(api).validateChecklistItemAssignee(ChecklistItem{AssigneeType: AssigneeTypeGroup})
+		assert.ErrorIs(t, err, ErrMalformedPlaybookRun)
+	})
+
+	t.Run("rejects a non-referenceable group", func(t *testing.T) {
+		api := &plugintest.API{}
+		t.Cleanup(func() { api.AssertExpectations(t) })
+		api.On("GetGroup", "group-1").Return(&model.Group{Id: "group-1", AllowReference: false}, nil)
+		err := newSvc(api).validateChecklistItemAssignee(ChecklistItem{AssigneeType: AssigneeTypeGroup, AssigneeGroupID: "group-1"})
+		assert.ErrorIs(t, err, ErrMalformedPlaybookRun)
+	})
+
+	t.Run("accepts a referenceable group", func(t *testing.T) {
+		api := &plugintest.API{}
+		t.Cleanup(func() { api.AssertExpectations(t) })
+		api.On("GetGroup", "group-1").Return(&model.Group{Id: "group-1", AllowReference: true}, nil)
+		err := newSvc(api).validateChecklistItemAssignee(ChecklistItem{AssigneeType: AssigneeTypeGroup, AssigneeGroupID: "group-1"})
+		require.NoError(t, err)
 	})
 }
