@@ -75,6 +75,17 @@ func (h *PlaybookHandler) patchPlaybook(c *Context, w http.ResponseWriter, r *ht
 }
 
 func (h *PlaybookHandler) buildPlaybookPatchSetmap(userID string, current app.Playbook, updates client.PlaybookUpdateOptions) (map[string]interface{}, error) {
+	if updates.Title != nil {
+		if err := app.ValidatePlaybookTitle(*updates.Title); err != nil {
+			return nil, errors.Wrap(app.ErrMalformedPlaybookRun, err.Error())
+		}
+	}
+	if updates.Description != nil {
+		if err := app.ValidatePlaybookDescription(*updates.Description); err != nil {
+			return nil, errors.Wrap(app.ErrMalformedPlaybookRun, err.Error())
+		}
+	}
+
 	setmap := map[string]interface{}{}
 	addToSetmap(setmap, "Title", updates.Title)
 	addToSetmap(setmap, "Description", updates.Description)
