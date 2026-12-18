@@ -2755,16 +2755,28 @@ func itemHasAssignee(item ChecklistItem) bool {
 // Group assignees are validated the same way SetGroupAssignee validates them, so a bulk write can't
 // persist an unknown or non-referenceable group.
 func (s *PlaybookRunServiceImpl) validateChecklistItemAssignee(item ChecklistItem) error {
+	return ValidateChecklistItemAssignee(item, s.pluginAPI.Group.Get)
+}
+
+// ValidateChecklistItemAssignee rejects malformed assignee settings on a checklist item written
+// outside the dedicated assignee setters — the run bulk paths (AddChecklist/AddChecklistItem) and
+// playbook create/update/import. getGroup resolves a group by ID (pass pluginAPI.Group.Get). Group
+// assignees are validated the same way SetGroupAssignee validates them, so no path can persist an
+// unknown or non-referenceable group, or an unenforceable completion lock on a group.
+func ValidateChecklistItemAssignee(item ChecklistItem, getGroup func(groupID string) (*model.Group, error)) error {
 	if !IsValidAssigneeType(item.AssigneeType) {
 		return errors.Wrapf(ErrMalformedPlaybookRun, "invalid assignee type %q", item.AssigneeType)
 	}
 	if item.AssigneeType != AssigneeTypeGroup {
 		return nil
 	}
+	if item.AssigneeOnlyComplete {
+		return errors.Wrap(ErrMalformedPlaybookRun, "assignee-only completion is not supported for group-assigned tasks")
+	}
 	if item.AssigneeGroupID == "" {
 		return errors.Wrap(ErrMalformedPlaybookRun, "group assignee requires a group id")
 	}
-	group, err := s.pluginAPI.Group.Get(item.AssigneeGroupID)
+	group, err := getGroup(item.AssigneeGroupID)
 	if err != nil {
 		return errors.Wrapf(ErrMalformedPlaybookRun, "failed to resolve assignee group %s", item.AssigneeGroupID)
 	}
@@ -3117,6 +3129,9 @@ func (s *PlaybookRunServiceImpl) SetGroupAssignee(playbookRunID, userID string, 
 	itemToCheck.AssigneeGroupID = groupID
 	itemToCheck.AssigneeID = ""
 	itemToCheck.AssigneePropertyFieldID = ""
+	// Group tasks can't use assignee-only completion; clear any lock inherited from a prior
+	// user/role assignee so a stale flag can't reactivate if the task is later reassigned.
+	itemToCheck.AssigneeOnlyComplete = false
 	itemToCheck.BlockHandback = nil
 	itemToCheck.AssigneeModified = timestamp
 	updateChecklistAndItemTimestamp(&playbookRunToModify.Checklists[checklistNumber], itemToCheck, timestamp)
@@ -6853,7 +6868,10 @@ func (s *PlaybookRunServiceImpl) addAssigneeParticipantAndDM(playbookRunID, acto
 			}
 		}
 	}
-	if dmMessage != "" && resolvedUserID != actorUserID {
+	// Only DM users who can actually view the run. A group member who has since lost team access may
+	// still be in participantIDs (membership isn't pruned on team removal), and the DM carries the
+	// run and task names.
+	if dmMessage != "" && resolvedUserID != actorUserID && s.permissions.RunView(resolvedUserID, playbookRunID) == nil {
 		if err := s.poster.DM(resolvedUserID, &model.Post{Message: dmMessage}); err != nil {
 			logrus.WithError(err).WithFields(logrus.Fields{
 				"target_user_id":  resolvedUserID,

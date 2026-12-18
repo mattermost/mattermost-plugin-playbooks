@@ -31,6 +31,8 @@ func newGroupAssigneeHarness(t *testing.T, run *PlaybookRun) (*PlaybookRunServic
 	mockAPI := &plugintest.API{}
 	mockAPI.On("LogAuditRec", mock.Anything).Return().Maybe()
 	mockAPI.On("GetChannelMembersByIds", mock.Anything, mock.Anything).Return(model.ChannelMembers{}, nil).Maybe()
+	// Group members pass the run-view check that now gates the assignment DM (channel-scoped run).
+	mockAPI.On("HasPermissionToChannel", mock.Anything, mock.Anything, mock.Anything).Return(true).Maybe()
 	t.Cleanup(func() { mockAPI.AssertExpectations(t) })
 
 	ctrl := gomock.NewController(t)
@@ -45,9 +47,9 @@ func newGroupAssigneeHarness(t *testing.T, run *PlaybookRun) (*PlaybookRunServic
 		licenseChecker: &stubLicenseCheckerNoAttributes{},
 		poster:         poster,
 	}
-	// RunViewIsChannelScoped/isChannelChecklist only read run fields, so a permissions service with
-	// nil playbook/run deps is safe for the channel-scoped WS path exercised here.
-	svc.permissions = NewPermissionsService(nil, nil, svc.pluginAPI, svc.configService, svc.licenseChecker)
+	// svc is wired as the permissions runService so RunView (now gating the assignment DM) can
+	// re-fetch the run through the stub store.
+	svc.permissions = NewPermissionsService(nil, svc, svc.pluginAPI, svc.configService, svc.licenseChecker)
 
 	return svc, store, mockAPI, poster
 }
@@ -176,6 +178,62 @@ func TestSetGroupAssignee(t *testing.T) {
 		require.Error(t, err)
 		assert.Equal(t, 0, store.updateCalls, "a membership-lookup failure must leave the assignment uncommitted")
 	})
+
+	t.Run("clears a stale assignee-only-complete lock inherited from a prior assignee", func(t *testing.T) {
+		run := groupAssigneeRun()
+		run.Checklists[0].Items[0].AssigneeID = "user-9"
+		run.Checklists[0].Items[0].AssigneeOnlyComplete = true
+		svc, store, mockAPI, poster := newGroupAssigneeHarness(t, run)
+
+		mockAPI.On("GetGroup", "group-1").Return(&model.Group{Id: "group-1", DisplayName: "Core Reviewers", AllowReference: true}, nil)
+		mockAPI.On("GetUser", "owner-1").Return(&model.User{Id: "owner-1", Username: "owner"}, nil)
+		mockAPI.On("GetGroupMemberUsers", "group-1", 0, 1000).Return([]*model.User{{Id: "user-2"}}, nil)
+		poster.EXPECT().DM("user-2", gomock.Any()).Return(nil).AnyTimes()
+
+		// The run owner is allowed to reassign a locked task.
+		err := svc.SetGroupAssignee(run.ID, "owner-1", 0, 0, "group-1")
+		require.NoError(t, err)
+		require.Equal(t, 1, store.updateCalls)
+		assert.False(t, store.updatedRun.Checklists[0].Items[0].AssigneeOnlyComplete, "an inherited lock must be cleared on group assignment")
+	})
+}
+
+// TestSetGroupAssignee_DMGatedByRunView verifies the assignment DM is skipped for a group member
+// who cannot view the run (e.g. still in ParticipantIDs but no longer on the team).
+func TestSetGroupAssignee_DMGatedByRunView(t *testing.T) {
+	run := groupAssigneeRun() // channel-scoped (empty TeamID) so RunView uses the channel-read check
+	// Both members are already participants, so SetGroupAssignee only DMs them (no AddParticipants).
+	run.ParticipantIDs = []string{"owner-1", "viewer", "blocked"}
+
+	store := &stubRunStoreForCheckedState{stubRunStoreGetOnly: stubRunStoreGetOnly{run: run}}
+	mockAPI := &plugintest.API{}
+	mockAPI.On("LogAuditRec", mock.Anything).Return().Maybe()
+	mockAPI.On("GetChannelMembersByIds", mock.Anything, mock.Anything).Return(model.ChannelMembers{}, nil).Maybe()
+	mockAPI.On("GetGroup", "group-1").Return(&model.Group{Id: "group-1", DisplayName: "Core Reviewers", AllowReference: true}, nil)
+	mockAPI.On("GetUser", "actor").Return(&model.User{Id: "actor", Username: "actor"}, nil)
+	mockAPI.On("GetGroupMemberUsers", "group-1", 0, 1000).Return([]*model.User{{Id: "viewer"}, {Id: "blocked"}}, nil)
+	// RunView (channel-scoped): "viewer" can read the channel, "blocked" cannot.
+	mockAPI.On("HasPermissionToChannel", "viewer", "channel-1", mock.Anything).Return(true)
+	mockAPI.On("HasPermissionToChannel", "blocked", "channel-1", mock.Anything).Return(false)
+	t.Cleanup(func() { mockAPI.AssertExpectations(t) })
+
+	ctrl := gomock.NewController(t)
+	poster := mock_bot.NewMockPoster(ctrl)
+	poster.EXPECT().PublishWebsocketEventToChannelReliable(gomock.Any(), gomock.Any(), gomock.Any()).AnyTimes()
+	poster.EXPECT().DM("viewer", gomock.Any()).Return(nil).Times(1)
+	// "blocked" must receive NO DM — any call here fails the test.
+
+	svc := &PlaybookRunServiceImpl{
+		store:          store,
+		api:            mockAPI,
+		pluginAPI:      pluginapi.NewClient(mockAPI, nil),
+		configService:  &stubConfigService{},
+		licenseChecker: &stubLicenseCheckerNoAttributes{},
+		poster:         poster,
+	}
+	svc.permissions = NewPermissionsService(nil, svc, svc.pluginAPI, svc.configService, svc.licenseChecker)
+
+	require.NoError(t, svc.SetGroupAssignee(run.ID, "actor", 0, 0, "group-1"))
 }
 
 func TestResolveGroupMemberIDs(t *testing.T) {
@@ -351,5 +409,17 @@ func TestValidateChecklistItemAssignee(t *testing.T) {
 		api.On("GetGroup", "group-1").Return(&model.Group{Id: "group-1", AllowReference: true}, nil)
 		err := newSvc(api).validateChecklistItemAssignee(ChecklistItem{AssigneeType: AssigneeTypeGroup, AssigneeGroupID: "group-1"})
 		require.NoError(t, err)
+	})
+
+	t.Run("rejects a group assignee with the assignee-only-complete lock set", func(t *testing.T) {
+		api := &plugintest.API{}
+		t.Cleanup(func() { api.AssertExpectations(t) })
+		// Rejected before any group lookup — the lock is unenforceable for groups.
+		err := newSvc(api).validateChecklistItemAssignee(ChecklistItem{
+			AssigneeType:         AssigneeTypeGroup,
+			AssigneeGroupID:      "group-1",
+			AssigneeOnlyComplete: true,
+		})
+		assert.ErrorIs(t, err, ErrMalformedPlaybookRun)
 	})
 }
