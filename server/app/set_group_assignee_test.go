@@ -4,6 +4,7 @@
 package app
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/golang/mock/gomock"
@@ -178,6 +179,29 @@ func TestSetGroupAssignee(t *testing.T) {
 		err := svc.SetGroupAssignee(run.ID, "user-1", 0, 0, "group-1")
 		require.Error(t, err)
 		assert.Equal(t, 0, store.updateCalls, "a membership-lookup failure must leave the assignment uncommitted")
+	})
+
+	t.Run("still delivers the assignment update when the timeline event fails", func(t *testing.T) {
+		run := groupAssigneeRun()
+		svc, store, mockAPI, poster := newGroupAssigneeHarness(t, run)
+		store.timelineErr = errors.New("timeline store down")
+
+		mockAPI.On("GetGroup", "group-1").Return(&model.Group{
+			Id:             "group-1",
+			DisplayName:    "Core Reviewers",
+			AllowReference: true,
+		}, nil)
+		mockAPI.On("GetUser", "user-1").Return(&model.User{Id: "user-1", Username: "alice"}, nil)
+		mockAPI.On("GetGroupMemberUsers", "group-1", 0, 1000).Return([]*model.User{{Id: "user-2"}}, nil)
+		poster.EXPECT().DM("user-2", gomock.Any()).Return(nil).Times(1)
+
+		// The method sends the websocket update immediately before returning, so a nil error
+		// here proves the committed assignment was still broadcast despite the timeline failure.
+		err := svc.SetGroupAssignee(run.ID, "user-1", 0, 0, "group-1")
+		require.NoError(t, err, "a timeline-event failure must not fail a committed assignment")
+		require.Equal(t, 1, store.updateCalls)
+		require.Len(t, store.timelineEvents, 1, "the timeline write must have been attempted")
+		assert.Equal(t, AssigneeTypeGroup, store.updatedRun.Checklists[0].Items[0].AssigneeType)
 	})
 
 	t.Run("clears a stale assignee-only-complete lock inherited from a prior assignee", func(t *testing.T) {

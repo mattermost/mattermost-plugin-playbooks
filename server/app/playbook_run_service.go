@@ -3160,8 +3160,12 @@ func (s *PlaybookRunServiceImpl) SetGroupAssignee(playbookRunID, userID string, 
 		Summary:       modifyMessage,
 		SubjectUserID: userID,
 	}
+	// The assignment is already committed and members/DMs were sent, so a timeline-event
+	// failure must not drop the websocket update: a same-group retry no-ops at the
+	// idempotency guard above and would never deliver it. Log and continue, matching how
+	// owner reassignment treats a failed AssigneeChanged event.
 	if _, err = s.store.CreateTimelineEvent(event); err != nil {
-		return errors.Wrap(err, "failed to create timeline event")
+		logrus.WithError(err).WithField("playbook_run_id", playbookRunID).Warn("failed to create AssigneeChanged timeline event for group task")
 	}
 
 	s.sendPlaybookRunObjectUpdatedWS(playbookRunID, originalRun, nil)
