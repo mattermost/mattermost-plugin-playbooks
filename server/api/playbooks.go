@@ -214,6 +214,10 @@ func (h *PlaybookHandler) validPlaybook(w http.ResponseWriter, logger logrus.Fie
 				h.HandleErrorWithCode(w, logger, http.StatusBadRequest, err.Error(), err)
 				return false
 			}
+			if err := app.ValidateChecklistItemAssignee(item, h.pluginAPI.Group.Get); err != nil {
+				h.HandleErrorWithCode(w, logger, http.StatusBadRequest, err.Error(), err)
+				return false
+			}
 		}
 	}
 

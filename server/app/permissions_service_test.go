@@ -700,7 +700,7 @@ func (s *stubRunService) ToggleCheckedState(string, string, int, int) error {
 func (s *stubRunService) SetAssignee(string, string, string, int, int) error {
 	panic("stubRunService: SetAssignee not implemented")
 }
-func (s *stubRunService) SetGroupAssignee(string, string, string, int, int) error {
+func (s *stubRunService) SetGroupAssignee(string, string, int, int, string) error {
 	panic("stubRunService: SetGroupAssignee not implemented")
 }
 func (s *stubRunService) SetRoleAssignee(string, string, string, int, int) error {

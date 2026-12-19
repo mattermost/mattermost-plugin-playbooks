@@ -15,6 +15,7 @@ type BlockHandback struct {
 	AssigneeID              string `json:"assignee_id"`
 	AssigneeType            string `json:"assignee_type"`
 	AssigneePropertyFieldID string `json:"assignee_property_field_id"`
+	AssigneeGroupID         string `json:"assignee_group_id"`
 }
 
 // assignToBlocker assigns a newly blocked item to the first user it is blocked by and remembers
@@ -32,10 +33,12 @@ func assignToBlocker(item *ChecklistItem, timestamp int64) bool {
 		AssigneeID:              item.AssigneeID,
 		AssigneeType:            item.AssigneeType,
 		AssigneePropertyFieldID: item.AssigneePropertyFieldID,
+		AssigneeGroupID:         item.AssigneeGroupID,
 	}
 	item.AssigneeID = blocker
 	item.AssigneeType = AssigneeTypeSpecificUser
 	item.AssigneePropertyFieldID = ""
+	item.AssigneeGroupID = ""
 	item.AssigneeModified = timestamp
 	return true
 }
@@ -73,6 +76,7 @@ func handBackFromBlocker(item *ChecklistItem, run *PlaybookRun, timestamp int64)
 	item.AssigneeID = handback.AssigneeID
 	item.AssigneeType = handback.AssigneeType
 	item.AssigneePropertyFieldID = handback.AssigneePropertyFieldID
+	item.AssigneeGroupID = handback.AssigneeGroupID
 	switch handback.AssigneeType {
 	case AssigneeTypeOwner:
 		item.AssigneeID = run.OwnerUserID

@@ -43,6 +43,7 @@ type stubRunStoreForCheckedState struct {
 	updatedRun     *PlaybookRun
 	updateCalls    int
 	timelineEvents []*TimelineEvent
+	timelineErr    error
 	stateChanges   []ChecklistItemStateChange
 }
 
@@ -59,6 +60,9 @@ func (s *stubRunStoreForCheckedState) UpdatePlaybookRunWithStateChanges(run *Pla
 
 func (s *stubRunStoreForCheckedState) CreateTimelineEvent(event *TimelineEvent) (*TimelineEvent, error) {
 	s.timelineEvents = append(s.timelineEvents, event)
+	if s.timelineErr != nil {
+		return nil, s.timelineErr
+	}
 	return event, nil
 }
 

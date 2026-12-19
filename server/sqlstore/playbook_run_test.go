@@ -856,7 +856,7 @@ func TestTasksAndRunsDigest(t *testing.T) {
 	createChannels(t, store, channels)
 
 	t.Run("gets assigned tasks only", func(t *testing.T) {
-		runs, err := playbookRunStore.GetRunsWithAssignedTasks(userID)
+		runs, err := playbookRunStore.GetRunsWithAssignedTasks(userID, nil)
 		require.NoError(t, err)
 
 		total := 0
@@ -876,6 +876,47 @@ func TestTasksAndRunsDigest(t *testing.T) {
 				require.Contains(t, expected[run.Name], task.Title)
 			}
 		}
+	})
+
+	t.Run("gets group-assigned tasks for members of the group", func(t *testing.T) {
+		groupID := model.NewId()
+		channelG := model.Channel{Id: model.NewId(), Type: "O", Name: "channel-group"}
+		createChannels(t, store, []model.Channel{channelG})
+
+		incGroup := *NewBuilder(nil).
+			WithName("incGroup - group-assigned task").
+			WithChannel(&channelG).
+			WithTeamID(team1.Id).
+			WithOwnerUserID(otherCommanderUserID).
+			WithChecklists([]int{1}).
+			ToPlaybookRun()
+		incGroup.Checklists[0].Items[0].AssigneeType = app.AssigneeTypeGroup
+		incGroup.Checklists[0].Items[0].AssigneeGroupID = groupID
+		groupTaskTitle := incGroup.Checklists[0].Items[0].Title
+
+		_, err := playbookRunStore.CreatePlaybookRun(&incGroup)
+		require.NoError(t, err)
+
+		hasGroupTask := func(runs []app.AssignedRun) bool {
+			for _, run := range runs {
+				for _, task := range run.Tasks {
+					if task.Title == groupTaskTitle {
+						return true
+					}
+				}
+			}
+			return false
+		}
+
+		// A user who belongs to the group sees the group-assigned task.
+		memberRuns, err := playbookRunStore.GetRunsWithAssignedTasks(model.NewId(), []string{groupID})
+		require.NoError(t, err)
+		require.True(t, hasGroupTask(memberRuns), "a member of the assigned group should see the task")
+
+		// A user who doesn't belong to the group does not.
+		nonMemberRuns, err := playbookRunStore.GetRunsWithAssignedTasks(model.NewId(), nil)
+		require.NoError(t, err)
+		require.False(t, hasGroupTask(nonMemberRuns), "a non-member should not see the group task")
 	})
 
 	t.Run("gets participating runs only", func(t *testing.T) {
