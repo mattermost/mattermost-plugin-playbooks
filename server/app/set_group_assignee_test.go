@@ -242,6 +242,7 @@ func TestSetGroupAssignee(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, 0, store.updateCalls, "a retry must not re-commit the assignment")
 		assert.Equal(t, []string{"user-3"}, store.addedParticipants, "only the missing member is re-added")
+		assert.Contains(t, store.run.ParticipantIDs, "user-3", "the repaired member is now a participant")
 	})
 
 	t.Run("clears a stale assignee-only-complete lock inherited from a prior assignee", func(t *testing.T) {
@@ -484,6 +485,19 @@ func TestValidateChecklistItemAssignee(t *testing.T) {
 			AssigneeType:         AssigneeTypeGroup,
 			AssigneeGroupID:      "group-1",
 			AssigneeOnlyComplete: true,
+		})
+		assert.ErrorIs(t, err, ErrMalformedPlaybookRun)
+	})
+
+	t.Run("rejects a group assignee that also carries a user assignee ID", func(t *testing.T) {
+		api := &plugintest.API{}
+		t.Cleanup(func() { api.AssertExpectations(t) })
+		// Rejected before any group lookup — a group task must not also name a user, or the
+		// digest would list it for that user even though they aren't a member.
+		err := newSvc(api).validateChecklistItemAssignee(ChecklistItem{
+			AssigneeType:    AssigneeTypeGroup,
+			AssigneeGroupID: "group-1",
+			AssigneeID:      "user-9",
 		})
 		assert.ErrorIs(t, err, ErrMalformedPlaybookRun)
 	})

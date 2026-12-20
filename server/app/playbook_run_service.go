@@ -2773,6 +2773,11 @@ func ValidateChecklistItemAssignee(item ChecklistItem, getGroup func(groupID str
 	if item.AssigneeOnlyComplete {
 		return errors.Wrap(ErrMalformedPlaybookRun, "assignee-only completion is not supported for group-assigned tasks")
 	}
+	if item.AssigneeID != "" {
+		// A bulk write could otherwise persist a group item that still carries a user assignee,
+		// which would surface the task in that user's digest even though they aren't a member.
+		return errors.Wrap(ErrMalformedPlaybookRun, "group-assigned tasks cannot also have a user assignee")
+	}
 	if item.AssigneeGroupID == "" {
 		return errors.Wrap(ErrMalformedPlaybookRun, "group assignee requires a group id")
 	}
@@ -3108,7 +3113,16 @@ func (s *PlaybookRunServiceImpl) SetGroupAssignee(playbookRunID, userID string, 
 		// The assignment is unchanged, but an earlier attempt may have failed to add some
 		// members as participants. Reconcile only members not yet in the run so a transient
 		// add failure is repaired, without re-DMing members who were already added.
-		s.repairMissingGroupMembers(playbookRunToModify, userID, groupID, group.DisplayName, itemToCheck.Title)
+		var originalRun *PlaybookRun
+		if s.configService.IsIncrementalUpdatesEnabled() {
+			originalRun = playbookRunToModify.Clone()
+		}
+		if repairedRun := s.repairMissingGroupMembers(playbookRunToModify, userID, groupID, group.DisplayName, itemToCheck.Title); repairedRun != nil {
+			// Broadcast the repaired membership so cached clients don't keep stale participant
+			// and timeline data (the per-member Follow update captures its before-state after
+			// the insert, so it omits the participant change).
+			s.sendPlaybookRunObjectUpdatedWS(playbookRunID, originalRun, repairedRun)
+		}
 		auditRec.Success()
 		return nil
 	}
@@ -6935,11 +6949,14 @@ func (s *PlaybookRunServiceImpl) groupAssigneeDMMessage(playbookRun *PlaybookRun
 // already added. A member who was added but whose DM failed is already a participant, so they are
 // skipped here and not re-notified. A membership-lookup failure leaves the (correct) assignment
 // untouched and is logged rather than surfaced as an error.
-func (s *PlaybookRunServiceImpl) repairMissingGroupMembers(playbookRun *PlaybookRun, actorUserID, groupID, groupDisplayName, taskTitle string) {
+//
+// It returns the post-repair run when membership actually changed (for the caller to broadcast),
+// or nil when there was nothing to repair or no add succeeded.
+func (s *PlaybookRunServiceImpl) repairMissingGroupMembers(playbookRun *PlaybookRun, actorUserID, groupID, groupDisplayName, taskTitle string) *PlaybookRun {
 	memberIDs, err := s.resolveGroupMemberIDs(groupID)
 	if err != nil {
 		logrus.WithError(err).WithField("playbook_run_id", playbookRun.ID).Warn("failed to resolve group members to repair group assignment")
-		return
+		return nil
 	}
 
 	var missing []string
@@ -6949,11 +6966,24 @@ func (s *PlaybookRunServiceImpl) repairMissingGroupMembers(playbookRun *Playbook
 		}
 	}
 	if len(missing) == 0 {
-		return
+		return nil
 	}
 
+	participantCountBefore := len(playbookRun.ParticipantIDs)
 	dmMessage := s.groupAssigneeDMMessage(playbookRun, actorUserID, groupDisplayName, taskTitle)
 	s.addGroupMemberParticipantsAndDM(playbookRun.ID, actorUserID, missing, playbookRun.ParticipantIDs, playbookRun.OwnerUserID, dmMessage)
+
+	// Report the post-repair run only if an add actually landed (adds are best-effort and only
+	// ever grow the participant set), so a no-op retry stays free of a redundant broadcast.
+	updatedRun, err := s.GetPlaybookRun(playbookRun.ID)
+	if err != nil {
+		logrus.WithError(err).WithField("playbook_run_id", playbookRun.ID).Warn("failed to reload run after repairing group members")
+		return nil
+	}
+	if len(updatedRun.ParticipantIDs) == participantCountBefore {
+		return nil
+	}
+	return updatedRun
 }
 
 // resolvePropertyUserAssignmentsForField returns true if any item's AssigneeID changed.

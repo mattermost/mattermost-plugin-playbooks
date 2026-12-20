@@ -50,6 +50,22 @@ type stubRunStoreForCheckedState struct {
 
 func (s *stubRunStoreForCheckedState) AddParticipants(_ string, userIDs []string) error {
 	s.addedParticipants = append(s.addedParticipants, userIDs...)
+	// Reflect the add in the stored run so a later GetPlaybookRun sees the new membership,
+	// mirroring the real store and letting the repair path detect the change.
+	if s.run != nil {
+		for _, id := range userIDs {
+			present := false
+			for _, existing := range s.run.ParticipantIDs {
+				if existing == id {
+					present = true
+					break
+				}
+			}
+			if !present {
+				s.run.ParticipantIDs = append(s.run.ParticipantIDs, id)
+			}
+		}
+	}
 	return nil
 }
 
