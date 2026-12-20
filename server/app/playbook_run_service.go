@@ -3105,6 +3105,10 @@ func (s *PlaybookRunServiceImpl) SetGroupAssignee(playbookRunID, userID string, 
 	model.AddEventParameterToAuditRec(auditRec, "taskTitle", itemToCheck.Title)
 
 	if itemToCheck.AssigneeType == AssigneeTypeGroup && itemToCheck.AssigneeGroupID == groupID {
+		// The assignment is unchanged, but an earlier attempt may have failed to add some
+		// members as participants. Reconcile only members not yet in the run so a transient
+		// add failure is repaired, without re-DMing members who were already added.
+		s.repairMissingGroupMembers(playbookRunToModify, userID, groupID, group.DisplayName, itemToCheck.Title)
 		auditRec.Success()
 		return nil
 	}
@@ -3143,12 +3147,7 @@ func (s *PlaybookRunServiceImpl) SetGroupAssignee(playbookRunID, userID string, 
 		return errors.Wrapf(err, "failed to update playbook run; it is now in an inconsistent state")
 	}
 
-	runURL := fmt.Sprintf("[%s](%s?from=dm_assignedtask)\n", playbookRunToModify.Name, GetRunDetailsRelativeURL(playbookRunID))
-	var dmMessage string
-	if actor, aErr := s.pluginAPI.User.Get(userID); aErr == nil {
-		dmMessage = fmt.Sprintf("@%s assigned your group **%s** the task **%s** for the run: %s   #taskassigned",
-			actor.Username, group.DisplayName, stripmd.Strip(itemToCheck.Title), runURL)
-	}
+	dmMessage := s.groupAssigneeDMMessage(playbookRunToModify, userID, group.DisplayName, itemToCheck.Title)
 	s.addGroupMemberParticipantsAndDM(playbookRunID, userID, memberIDs, playbookRunToModify.ParticipantIDs, playbookRunToModify.OwnerUserID, dmMessage)
 
 	modifyMessage := fmt.Sprintf("set assignee of checklist item **%s** to group **%s**", stripmd.Strip(itemToCheck.Title), group.DisplayName)
@@ -6916,6 +6915,45 @@ func (s *PlaybookRunServiceImpl) addGroupMemberParticipantsAndDM(playbookRunID, 
 	for _, memberID := range memberIDs {
 		s.addAssigneeParticipantAndDM(playbookRunID, actorUserID, memberID, participantIDs, ownerUserID, dmMessage)
 	}
+}
+
+// groupAssigneeDMMessage builds the task-assignment DM sent to each group member. Returns an empty
+// string (no DM) when the acting user can't be resolved.
+func (s *PlaybookRunServiceImpl) groupAssigneeDMMessage(playbookRun *PlaybookRun, actorUserID, groupDisplayName, taskTitle string) string {
+	actor, err := s.pluginAPI.User.Get(actorUserID)
+	if err != nil {
+		return ""
+	}
+	runURL := fmt.Sprintf("[%s](%s?from=dm_assignedtask)\n", playbookRun.Name, GetRunDetailsRelativeURL(playbookRun.ID))
+	return fmt.Sprintf("@%s assigned your group **%s** the task **%s** for the run: %s   #taskassigned",
+		actor.Username, groupDisplayName, stripmd.Strip(taskTitle), runURL)
+}
+
+// repairMissingGroupMembers re-adds and DMs group members who are not yet participants of the run.
+// It runs on a same-group reassignment (a no-op for the assignment itself) so a transient
+// participant-add failure from an earlier attempt is repaired, without re-DMing members who were
+// already added. A member who was added but whose DM failed is already a participant, so they are
+// skipped here and not re-notified. A membership-lookup failure leaves the (correct) assignment
+// untouched and is logged rather than surfaced as an error.
+func (s *PlaybookRunServiceImpl) repairMissingGroupMembers(playbookRun *PlaybookRun, actorUserID, groupID, groupDisplayName, taskTitle string) {
+	memberIDs, err := s.resolveGroupMemberIDs(groupID)
+	if err != nil {
+		logrus.WithError(err).WithField("playbook_run_id", playbookRun.ID).Warn("failed to resolve group members to repair group assignment")
+		return
+	}
+
+	var missing []string
+	for _, memberID := range memberIDs {
+		if !slices.Contains(playbookRun.ParticipantIDs, memberID) {
+			missing = append(missing, memberID)
+		}
+	}
+	if len(missing) == 0 {
+		return
+	}
+
+	dmMessage := s.groupAssigneeDMMessage(playbookRun, actorUserID, groupDisplayName, taskTitle)
+	s.addGroupMemberParticipantsAndDM(playbookRun.ID, actorUserID, missing, playbookRun.ParticipantIDs, playbookRun.OwnerUserID, dmMessage)
 }
 
 // resolvePropertyUserAssignmentsForField returns true if any item's AssigneeID changed.

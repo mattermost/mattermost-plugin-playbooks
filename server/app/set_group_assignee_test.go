@@ -110,8 +110,8 @@ func TestSetGroupAssignee(t *testing.T) {
 		assert.Contains(t, store.timelineEvents[0].Summary, "Core Reviewers")
 	})
 
-	t.Run("is idempotent when already assigned to the same group", func(t *testing.T) {
-		run := groupAssigneeRun()
+	t.Run("is a no-op without re-DMing members when already assigned to the same group", func(t *testing.T) {
+		run := groupAssigneeRun() // members user-2 and user-3 are already participants
 		run.Checklists[0].Items[0].AssigneeType = AssigneeTypeGroup
 		run.Checklists[0].Items[0].AssigneeGroupID = "group-1"
 		svc, store, mockAPI, _ := newGroupAssigneeHarness(t, run)
@@ -121,10 +121,17 @@ func TestSetGroupAssignee(t *testing.T) {
 			DisplayName:    "Core Reviewers",
 			AllowReference: true,
 		}, nil)
+		// The retry reconciles members, but all are already participants, so nobody is
+		// re-added or re-DMed (no poster.DM expectation is set, so any DM fails the test).
+		mockAPI.On("GetGroupMemberUsers", "group-1", 0, 1000).Return([]*model.User{
+			{Id: "user-2"},
+			{Id: "user-3"},
+		}, nil)
 
 		err := svc.SetGroupAssignee(run.ID, "user-1", 0, 0, "group-1")
 		require.NoError(t, err)
-		assert.Equal(t, 0, store.updateCalls)
+		assert.Equal(t, 0, store.updateCalls, "the assignment must not be re-committed")
+		assert.Empty(t, store.timelineEvents, "a no-op retry must not record a timeline event")
 	})
 
 	t.Run("rejects an empty group ID", func(t *testing.T) {
@@ -202,6 +209,39 @@ func TestSetGroupAssignee(t *testing.T) {
 		require.Equal(t, 1, store.updateCalls)
 		require.Len(t, store.timelineEvents, 1, "the timeline write must have been attempted")
 		assert.Equal(t, AssigneeTypeGroup, store.updatedRun.Checklists[0].Items[0].AssigneeType)
+	})
+
+	t.Run("a same-group retry re-adds and DMs only members that are not yet participants", func(t *testing.T) {
+		run := groupAssigneeRun()
+		run.Checklists[0].Items[0].AssigneeType = AssigneeTypeGroup
+		run.Checklists[0].Items[0].AssigneeGroupID = "group-1"
+		// user-3 was dropped from the group earlier (a prior add failed): it is a member but not
+		// yet a participant. user-2 is already a participant from the first assignment.
+		run.ParticipantIDs = []string{"owner-1", "user-2"}
+		svc, store, mockAPI, poster := newGroupAssigneeHarness(t, run)
+
+		mockAPI.On("GetGroup", "group-1").Return(&model.Group{
+			Id:             "group-1",
+			DisplayName:    "Core Reviewers",
+			AllowReference: true,
+		}, nil)
+		mockAPI.On("GetGroupMemberUsers", "group-1", 0, 1000).Return([]*model.User{
+			{Id: "user-2"},
+			{Id: "user-3"},
+		}, nil)
+		mockAPI.On("GetUser", "user-1").Return(&model.User{Id: "user-1", Username: "alice"}, nil)
+		mockAPI.On("GetUser", "user-3").Return(&model.User{Id: "user-3", Username: "carol"}, nil)
+		mockAPI.On("GetChannelMember", "channel-1", "user-3").Return(&model.ChannelMember{ChannelId: "channel-1", UserId: "user-3"}, nil)
+		mockAPI.On("GetChannel", "channel-1").Return(&model.Channel{Id: "channel-1"}, nil)
+
+		// Only the missing member is re-added and DMed; the existing participant is left alone.
+		poster.EXPECT().DM("user-3", gomock.Any()).Return(nil).Times(1)
+		poster.EXPECT().PublishWebsocketEventToUserReliable(gomock.Any(), gomock.Any(), gomock.Any()).AnyTimes()
+
+		err := svc.SetGroupAssignee(run.ID, "user-1", 0, 0, "group-1")
+		require.NoError(t, err)
+		assert.Equal(t, 0, store.updateCalls, "a retry must not re-commit the assignment")
+		assert.Equal(t, []string{"user-3"}, store.addedParticipants, "only the missing member is re-added")
 	})
 
 	t.Run("clears a stale assignee-only-complete lock inherited from a prior assignee", func(t *testing.T) {

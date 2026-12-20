@@ -40,12 +40,20 @@ func (s *stubConfigService) IsIncrementalUpdatesEnabled() bool {
 
 type stubRunStoreForCheckedState struct {
 	stubRunStoreGetOnly
-	updatedRun     *PlaybookRun
-	updateCalls    int
-	timelineEvents []*TimelineEvent
-	timelineErr    error
-	stateChanges   []ChecklistItemStateChange
+	updatedRun        *PlaybookRun
+	updateCalls       int
+	timelineEvents    []*TimelineEvent
+	timelineErr       error
+	stateChanges      []ChecklistItemStateChange
+	addedParticipants []string
 }
+
+func (s *stubRunStoreForCheckedState) AddParticipants(_ string, userIDs []string) error {
+	s.addedParticipants = append(s.addedParticipants, userIDs...)
+	return nil
+}
+
+func (s *stubRunStoreForCheckedState) Follow(_, _ string) error { return nil }
 
 func (s *stubRunStoreForCheckedState) UpdatePlaybookRun(run *PlaybookRun) (*PlaybookRun, error) {
 	return s.UpdatePlaybookRunWithStateChanges(run, nil)
