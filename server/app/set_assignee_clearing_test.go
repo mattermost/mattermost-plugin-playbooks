@@ -114,6 +114,23 @@ func TestApplyAssigneeUpdate(t *testing.T) {
 		assert.Equal(t, "", item.AssigneePropertyFieldID, "AssigneePropertyFieldID must be cleared")
 	})
 
+	t.Run("group assignment cleared when reassigning to a specific user", func(t *testing.T) {
+		// Item previously had AssigneeType=group with a group ID (and empty AssigneeID).
+		// SetAssignee is called with a concrete user ID.
+		// noChangeNeeded must be false and AssigneeGroupID must be cleared so no stale group ID lingers.
+		item := &ChecklistItem{
+			AssigneeType:    AssigneeTypeGroup,
+			AssigneeGroupID: "group-1",
+		}
+
+		// applyAssigneeUpdate clears the type/group fields; the caller sets AssigneeID afterwards.
+		noChangeNeeded := applyAssigneeUpdate(item, "user-1")
+
+		assert.False(t, noChangeNeeded, "store write must happen to clear the group assignment")
+		assert.Equal(t, AssigneeTypeSpecificUser, item.AssigneeType)
+		assert.Equal(t, "", item.AssigneeGroupID, "AssigneeGroupID must be cleared")
+	})
+
 	t.Run("AssigneeType always cleared regardless of ID match", func(t *testing.T) {
 		// Verify the invariant: applyAssigneeUpdate always sets AssigneeType to
 		// AssigneeTypeSpecificUser (empty string) on every call, even when the returned

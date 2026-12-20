@@ -384,6 +384,10 @@ type ChecklistItem struct {
 	AssigneeType string `json:"assignee_type" export:"assignee_type"`
 	// AssigneePropertyFieldID is the property field whose value is used when AssigneeType == AssigneeTypePropertyUser.
 	AssigneePropertyFieldID string `json:"assignee_property_field_id" export:"assignee_property_field_id"`
+	// AssigneeGroupID is the identifier of the group this item is assigned to when AssigneeType == AssigneeTypeGroup.
+	// AssigneeID is empty for group assignments; the group is resolved to its members at participant-add and
+	// notification time rather than stored as a single user.
+	AssigneeGroupID string `json:"assignee_group_id" export:"assignee_group_id"`
 
 	// AssigneeOnlyComplete, when true and an assignee is set, restricts checking/unchecking
 	// this item to the assignee. Anyone may still change the assignee.
@@ -806,15 +810,17 @@ const (
 	AssigneeTypeOwner        = "owner"         // resolved to the run owner at assignment time
 	AssigneeTypeCreator      = "creator"       // resolved to the run creator at assignment time
 	AssigneeTypePropertyUser = "property_user" // resolved via a User-type property field
+	AssigneeTypeGroup        = "group"         // assigned to a group identified by AssigneeGroupID, resolved to its members
 )
 
 // IsValidAssigneeType returns true for all recognised AssigneeType values:
-// AssigneeTypeSpecificUser, AssigneeTypeOwner, AssigneeTypeCreator, and AssigneeTypePropertyUser.
+// AssigneeTypeSpecificUser, AssigneeTypeOwner, AssigneeTypeCreator, AssigneeTypePropertyUser, and AssigneeTypeGroup.
 func IsValidAssigneeType(assigneeType string) bool {
 	return assigneeType == AssigneeTypeSpecificUser ||
 		assigneeType == AssigneeTypeOwner ||
 		assigneeType == AssigneeTypeCreator ||
-		assigneeType == AssigneeTypePropertyUser
+		assigneeType == AssigneeTypePropertyUser ||
+		assigneeType == AssigneeTypeGroup
 }
 
 func IsValidChecklistItemState(state string) bool {

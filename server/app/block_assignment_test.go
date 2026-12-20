@@ -154,4 +154,20 @@ func TestHandBackFromBlocker(t *testing.T) {
 
 		assert.Equal(t, "userA", item.AssigneeID)
 	})
+
+	t.Run("a group assignment is cleared while blocked and restored on hand-back", func(t *testing.T) {
+		item := ChecklistItem{AssigneeType: AssigneeTypeGroup, AssigneeGroupID: "group-1", BlockedByUserIDs: []string{"member1"}}
+		require.True(t, assignToBlocker(&item, 10))
+
+		// While blocked the item belongs to the blocker as a specific user, with no stale group ID.
+		assert.Equal(t, "member1", item.AssigneeID)
+		assert.Equal(t, AssigneeTypeSpecificUser, item.AssigneeType)
+		assert.Empty(t, item.AssigneeGroupID)
+
+		require.True(t, handBackFromBlocker(&item, &PlaybookRun{}, 20))
+
+		assert.Equal(t, AssigneeTypeGroup, item.AssigneeType)
+		assert.Equal(t, "group-1", item.AssigneeGroupID)
+		assert.Empty(t, item.AssigneeID)
+	})
 }

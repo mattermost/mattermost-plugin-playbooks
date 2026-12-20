@@ -397,6 +397,11 @@ func TestIsValidAssigneeType(t *testing.T) {
 			assigneeType: AssigneeTypePropertyUser,
 			want:         true,
 		},
+		{
+			name:         "group is valid",
+			assigneeType: AssigneeTypeGroup,
+			want:         true,
+		},
 	}
 
 	for _, tt := range tests {

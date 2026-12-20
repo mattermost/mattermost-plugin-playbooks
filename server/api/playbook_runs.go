@@ -1979,6 +1979,7 @@ func (h *PlaybookRunHandler) itemSetAssignee(c *Context, w http.ResponseWriter, 
 		AssigneeID              string `json:"assignee_id"`
 		AssigneeType            string `json:"assignee_type"`
 		AssigneePropertyFieldID string `json:"assignee_property_field_id"`
+		AssigneeGroupID         string `json:"assignee_group_id"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&params); err != nil {
 		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "failed to unmarshal", err)
@@ -1988,8 +1989,9 @@ func (h *PlaybookRunHandler) itemSetAssignee(c *Context, w http.ResponseWriter, 
 	params.AssigneeID = strings.TrimSpace(params.AssigneeID)
 	params.AssigneeType = strings.TrimSpace(params.AssigneeType)
 	params.AssigneePropertyFieldID = strings.TrimSpace(params.AssigneePropertyFieldID)
+	params.AssigneeGroupID = strings.TrimSpace(params.AssigneeGroupID)
 
-	// At most one of the three assignment modes may be set in a single request.
+	// At most one of the assignment modes may be set in a single request.
 	modes := 0
 	if params.AssigneeID != "" {
 		modes++
@@ -2000,12 +2002,30 @@ func (h *PlaybookRunHandler) itemSetAssignee(c *Context, w http.ResponseWriter, 
 	if params.AssigneePropertyFieldID != "" {
 		modes++
 	}
+	if params.AssigneeGroupID != "" {
+		modes++
+	}
 	if modes > 1 {
-		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "assignee_id, assignee_type, and assignee_property_field_id are mutually exclusive", errors.New("multiple assignee fields set"))
+		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "assignee_id, assignee_type, assignee_property_field_id, and assignee_group_id are mutually exclusive", errors.New("multiple assignee fields set"))
 		return
 	}
 
 	switch {
+	case params.AssigneeGroupID != "":
+		if !model.IsValidId(params.AssigneeGroupID) {
+			h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "invalid assignee_group_id", errors.New("invalid id format"))
+			return
+		}
+		if err := h.playbookRunService.SetGroupAssignee(id, userID, checklistNum, itemNum, params.AssigneeGroupID); err != nil {
+			if errors.Is(err, app.ErrAssigneeOnlyChangeAssignee) {
+				h.HandleErrorWithCode(w, c.logger, http.StatusForbidden, "only the assignee or run owner can change the assignee of this task", err)
+			} else if errors.Is(err, app.ErrMalformedPlaybookRun) {
+				h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, err.Error(), err)
+			} else {
+				h.HandleError(w, c.logger, err)
+			}
+			return
+		}
 	case params.AssigneePropertyFieldID != "":
 		if !model.IsValidId(params.AssigneePropertyFieldID) {
 			h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "invalid assignee_property_field_id", errors.New("invalid id format"))
@@ -2077,6 +2097,10 @@ func (h *PlaybookRunHandler) itemSetAssigneeOnlyComplete(c *Context, w http.Resp
 		}
 		if errors.Is(err, app.ErrAssigneeRequiredForLock) {
 			h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "assign someone before locking this task", err)
+			return
+		}
+		if errors.Is(err, app.ErrMalformedPlaybookRun) {
+			h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, err.Error(), err)
 			return
 		}
 		h.HandleError(w, c.logger, err)

@@ -40,11 +40,36 @@ func (s *stubConfigService) IsIncrementalUpdatesEnabled() bool {
 
 type stubRunStoreForCheckedState struct {
 	stubRunStoreGetOnly
-	updatedRun     *PlaybookRun
-	updateCalls    int
-	timelineEvents []*TimelineEvent
-	stateChanges   []ChecklistItemStateChange
+	updatedRun        *PlaybookRun
+	updateCalls       int
+	timelineEvents    []*TimelineEvent
+	timelineErr       error
+	stateChanges      []ChecklistItemStateChange
+	addedParticipants []string
 }
+
+func (s *stubRunStoreForCheckedState) AddParticipants(_ string, userIDs []string) error {
+	s.addedParticipants = append(s.addedParticipants, userIDs...)
+	// Reflect the add in the stored run so a later GetPlaybookRun sees the new membership,
+	// mirroring the real store and letting the repair path detect the change.
+	if s.run != nil {
+		for _, id := range userIDs {
+			present := false
+			for _, existing := range s.run.ParticipantIDs {
+				if existing == id {
+					present = true
+					break
+				}
+			}
+			if !present {
+				s.run.ParticipantIDs = append(s.run.ParticipantIDs, id)
+			}
+		}
+	}
+	return nil
+}
+
+func (s *stubRunStoreForCheckedState) Follow(_, _ string) error { return nil }
 
 func (s *stubRunStoreForCheckedState) UpdatePlaybookRun(run *PlaybookRun) (*PlaybookRun, error) {
 	return s.UpdatePlaybookRunWithStateChanges(run, nil)
@@ -59,6 +84,9 @@ func (s *stubRunStoreForCheckedState) UpdatePlaybookRunWithStateChanges(run *Pla
 
 func (s *stubRunStoreForCheckedState) CreateTimelineEvent(event *TimelineEvent) (*TimelineEvent, error) {
 	s.timelineEvents = append(s.timelineEvents, event)
+	if s.timelineErr != nil {
+		return nil, s.timelineErr
+	}
 	return event, nil
 }
 
