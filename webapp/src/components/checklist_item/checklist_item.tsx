@@ -26,11 +26,13 @@ import {
     setDueDate as clientSetDueDate,
     setAssignee,
     setChecklistItemState,
+    setGroupAssignee,
     setPropertyUserAssignee,
     setRoleAssignee,
 } from 'src/client';
 import {
     AssigneeTypeCreator,
+    AssigneeTypeGroup,
     AssigneeTypeOwner,
     AssigneeTypePropertyUser,
     ChecklistItemState,
@@ -38,6 +40,7 @@ import {
     OptionalTaskState,
     TaskAction as TaskActionType,
     TaskRequirement,
+    isGroupAssigneeType,
     isRoleBasedAssigneeType,
 } from 'src/types/playbook';
 import {useUpdateRunItemTaskActions} from 'src/hooks/playbooks';
@@ -61,7 +64,7 @@ import ChecklistItemHoverMenu, {HoverMenu} from './hover_menu';
 import TaskStatusMenu from './task_status_menu';
 import ChecklistItemDescription from './description';
 import ChecklistItemTitle from './title';
-import AssignTo, {EXTRA_OPTION_PREFIX_PROPERTY_USER, EXTRA_OPTION_PREFIX_ROLE} from './assign_to';
+import AssignTo, {EXTRA_OPTION_PREFIX_GROUP, EXTRA_OPTION_PREFIX_PROPERTY_USER, EXTRA_OPTION_PREFIX_ROLE} from './assign_to';
 import Command from './command';
 import {CancelSaveButtons, CheckBoxButton} from './inputs';
 import {DueDateButton} from './duedate';
@@ -136,7 +139,7 @@ interface ChecklistItemProps {
 }
 
 const itemHasAssignee = (assigneeId?: string, type?: string) =>
-    Boolean(assigneeId) || isRoleBasedAssigneeType(type || '');
+    Boolean(assigneeId) || isRoleBasedAssigneeType(type || '') || isGroupAssigneeType(type || '');
 
 export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => {
     const {formatMessage} = useIntl();
@@ -192,6 +195,7 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
     const [assigneeID, setAssigneeID] = useState(props.checklistItem.assignee_id);
     const [assigneeType, setAssigneeType] = useState(props.checklistItem.assignee_type || '');
     const [assigneePropertyFieldID, setAssigneePropertyFieldID] = useState(props.checklistItem.assignee_property_field_id || '');
+    const [assigneeGroupID, setAssigneeGroupID] = useState(props.checklistItem.assignee_group_id || '');
     const [assigneeOnlyComplete, setAssigneeOnlyComplete] = useState(Boolean(props.checklistItem.assignee_only_complete));
     const [dueDate, setDueDate] = useState(props.checklistItem.due_date);
     const [showAddRequirementModal, setShowAddRequirementModal] = useState(false);
@@ -229,8 +233,9 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
         assignee_id: assigneeID,
         assignee_type: assigneeType,
         assignee_property_field_id: assigneePropertyFieldID,
+        assignee_group_id: assigneeGroupID,
         assignee_only_complete: assigneeOnlyComplete,
-    }), [props.checklistItem, assigneeID, assigneeType, assigneePropertyFieldID, assigneeOnlyComplete]);
+    }), [props.checklistItem, assigneeID, assigneeType, assigneePropertyFieldID, assigneeGroupID, assigneeOnlyComplete]);
 
     // Notify parent when editing state changes
     useUpdateEffect(() => {
@@ -268,6 +273,10 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
     }, [props.checklistItem.assignee_property_field_id]);
 
     useUpdateEffect(() => {
+        setAssigneeGroupID(props.checklistItem.assignee_group_id || '');
+    }, [props.checklistItem.assignee_group_id]);
+
+    useUpdateEffect(() => {
         setAssigneeOnlyComplete(Boolean(props.checklistItem.assignee_only_complete));
     }, [props.checklistItem.assignee_only_complete]);
 
@@ -280,13 +289,13 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
     }, [props.checklistItem.task_actions]);
 
     const assigneeCallSeqRef = useRef(0);
-    const assigneeStateRef = useRef({id: assigneeID, type: assigneeType, fieldID: assigneePropertyFieldID});
+    const assigneeStateRef = useRef({id: assigneeID, type: assigneeType, fieldID: assigneePropertyFieldID, groupID: assigneeGroupID});
     const assigneeOnlyCompleteRef = useRef(assigneeOnlyComplete);
     const checklistItemRef = useRef(props.checklistItem);
 
     useEffect(() => {
-        assigneeStateRef.current = {id: assigneeID, type: assigneeType, fieldID: assigneePropertyFieldID};
-    }, [assigneeID, assigneeType, assigneePropertyFieldID]);
+        assigneeStateRef.current = {id: assigneeID, type: assigneeType, fieldID: assigneePropertyFieldID, groupID: assigneeGroupID};
+    }, [assigneeID, assigneeType, assigneePropertyFieldID, assigneeGroupID]);
 
     useEffect(() => {
         assigneeOnlyCompleteRef.current = assigneeOnlyComplete;
@@ -316,22 +325,24 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
         const assigneeFieldsChanged =
             (updatedItem.assignee_id || '') !== assigneeStateRef.current.id ||
             (updatedItem.assignee_type || '') !== assigneeStateRef.current.type ||
-            (updatedItem.assignee_property_field_id || '') !== assigneeStateRef.current.fieldID;
+            (updatedItem.assignee_property_field_id || '') !== assigneeStateRef.current.fieldID ||
+            (updatedItem.assignee_group_id || '') !== assigneeStateRef.current.groupID;
         const updatedHasAssignee = itemHasAssignee(updatedItem.assignee_id, updatedItem.assignee_type);
         const localLock = Boolean(updatedItem.assignee_only_complete) && (updatedHasAssignee || !assigneeFieldsChanged);
         const persistableLock = Boolean(updatedItem.assignee_only_complete) && updatedHasAssignee;
         const persistedLock = Boolean(checklistItemRef.current.assignee_only_complete);
         const lockChanged = persistableLock !== persistedLock;
 
-        assigneeStateRef.current = {id: updatedItem.assignee_id || '', type: updatedItem.assignee_type || '', fieldID: updatedItem.assignee_property_field_id || ''};
+        assigneeStateRef.current = {id: updatedItem.assignee_id || '', type: updatedItem.assignee_type || '', fieldID: updatedItem.assignee_property_field_id || '', groupID: updatedItem.assignee_group_id || ''};
         const rollback = () => {
             if (isMounted.current && assigneeCallSeqRef.current === seq) {
                 // Use latest props so a server push during the mutation isn't lost on rollback.
                 const latest = checklistItemRef.current;
-                assigneeStateRef.current = {id: latest.assignee_id || '', type: latest.assignee_type || '', fieldID: latest.assignee_property_field_id || ''};
+                assigneeStateRef.current = {id: latest.assignee_id || '', type: latest.assignee_type || '', fieldID: latest.assignee_property_field_id || '', groupID: latest.assignee_group_id || ''};
                 setAssigneeID(latest.assignee_id || '');
                 setAssigneeType(latest.assignee_type || '');
                 setAssigneePropertyFieldID(latest.assignee_property_field_id || '');
+                setAssigneeGroupID(latest.assignee_group_id || '');
                 assigneeOnlyCompleteRef.current = Boolean(latest.assignee_only_complete);
                 setAssigneeOnlyComplete(Boolean(latest.assignee_only_complete));
             }
@@ -348,6 +359,7 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
         setAssigneeID(updatedItem.assignee_id || '');
         setAssigneeType(updatedItem.assignee_type || '');
         setAssigneePropertyFieldID(updatedItem.assignee_property_field_id || '');
+        setAssigneeGroupID(updatedItem.assignee_group_id || '');
         assigneeOnlyCompleteRef.current = localLock;
         setAssigneeOnlyComplete(localLock);
         if (props.newItem) {
@@ -361,6 +373,8 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
                         response = await setRoleAssignee(props.playbookRunId, props.checklistNum, props.itemNum, updatedItem.assignee_type);
                     } else if (updatedItem.assignee_type === AssigneeTypePropertyUser && updatedItem.assignee_property_field_id) {
                         response = await setPropertyUserAssignee(props.playbookRunId, props.checklistNum, props.itemNum, updatedItem.assignee_property_field_id);
+                    } else if (updatedItem.assignee_type === AssigneeTypeGroup && updatedItem.assignee_group_id) {
+                        response = await setGroupAssignee(props.playbookRunId, props.checklistNum, props.itemNum, updatedItem.assignee_group_id);
                     } else {
                         response = await setAssignee(props.playbookRunId, props.checklistNum, props.itemNum, updatedItem.assignee_id || '');
                     }
@@ -403,6 +417,7 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
             assignee_id: user?.id || '',
             assignee_type: '',
             assignee_property_field_id: '',
+            assignee_group_id: '',
             assignee_only_complete: user?.id ? assigneeOnlyCompleteRef.current : false,
         });
     }, [props.checklistItem, handleAssigneeDropdownChange]);
@@ -413,6 +428,7 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
             assignee_only_complete: assigneeOnlyCompleteRef.current,
         };
         updatedItem.assignee_id = '';
+        updatedItem.assignee_group_id = '';
 
         if (value.startsWith(EXTRA_OPTION_PREFIX_ROLE)) {
             updatedItem.assignee_type = value.slice(EXTRA_OPTION_PREFIX_ROLE.length);
@@ -420,6 +436,13 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
         } else if (value.startsWith(EXTRA_OPTION_PREFIX_PROPERTY_USER)) {
             updatedItem.assignee_type = AssigneeTypePropertyUser;
             updatedItem.assignee_property_field_id = value.slice(EXTRA_OPTION_PREFIX_PROPERTY_USER.length);
+        } else if (value.startsWith(EXTRA_OPTION_PREFIX_GROUP)) {
+            updatedItem.assignee_type = AssigneeTypeGroup;
+            updatedItem.assignee_group_id = value.slice(EXTRA_OPTION_PREFIX_GROUP.length);
+            updatedItem.assignee_property_field_id = '';
+
+            // Groups can't use assignee-only completion; the backend rejects the lock.
+            updatedItem.assignee_only_complete = false;
         }
 
         await handleAssigneeDropdownChange(updatedItem);
@@ -549,9 +572,10 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
     };
 
     const hasRoleAssignee = isRoleBasedAssigneeType(assigneeType);
+    const hasGroupAssignee = isGroupAssigneeType(assigneeType);
 
     // In a run, locked tasks with an assignee may only be reassigned by the assignee or run owner.
-    const hasAssignee = Boolean(assigneeID) || hasRoleAssignee;
+    const hasAssignee = Boolean(assigneeID) || hasRoleAssignee || hasGroupAssignee;
     const isLockedToAssignee = Boolean(assigneeOnlyComplete && hasAssignee);
     const canChangeAssignee = !props.playbookRunId || !isLockedToAssignee ||
         currentUserId === props.runOwnerId ||
@@ -584,7 +608,7 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
             return null;
         }
 
-        if (!assigneeID && !hasRoleAssignee) {
+        if (!assigneeID && !hasRoleAssignee && !hasGroupAssignee) {
             // hide when nothing is set
             return null;
         }
@@ -606,12 +630,13 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
                     assignee_id={assigneeID || ''}
                     assignee_type={assigneeType}
                     assignee_property_field_id={assigneePropertyFieldID}
+                    assignee_group_id={assigneeGroupID}
                     assignee_only_complete={assigneeOnlyComplete}
                     editable={canChangeAssignee && !props.readOnly && !isSkipped()}
                     disabledReason={assigneeDisabledReason}
                     onSelectedChange={onAssigneeChange}
                     onExtraOptionSelected={onExtraOptionSelected}
-                    onAssigneeOnlyCompleteChange={canChangeAssignee ? onAssigneeOnlyCompleteChange : undefined}
+                    onAssigneeOnlyCompleteChange={canChangeAssignee && !hasGroupAssignee ? onAssigneeOnlyCompleteChange : undefined}
                     onOpenChange={onAssigneeMenuOpenChange}
                     roleOptions={roleOptions}
                     propertyFields={props.propertyFields}
@@ -807,6 +832,7 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
             !shouldShowCheckedChip(props.checklistItem) &&
             !assigneeID &&
             !hasRoleAssignee &&
+            !hasGroupAssignee &&
             !command &&
             !dueDate &&
             !haveTaskActions
@@ -914,10 +940,11 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
                         toggleDescription={toggleDescription}
                         assignee_id={assigneeID || ''}
                         assignee_type={assigneeType}
+                        assignee_group_id={assigneeGroupID}
                         assignee_only_complete={assigneeOnlyComplete}
                         onAssigneeChange={onAssigneeChange}
                         onExtraOptionSelected={onExtraOptionSelected}
-                        onAssigneeOnlyCompleteChange={canChangeAssignee ? onAssigneeOnlyCompleteChange : undefined}
+                        onAssigneeOnlyCompleteChange={canChangeAssignee && !hasGroupAssignee ? onAssigneeOnlyCompleteChange : undefined}
                         assigneeEditable={canChangeAssignee}
                         assigneeDisabledReason={assigneeDisabledReason}
                         roleOptions={roleOptions}

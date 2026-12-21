@@ -48,6 +48,7 @@ jest.mock('src/client', () => ({
     setAssigneeOnlyComplete: jest.fn(async () => ({})),
     setRoleAssignee: jest.fn(async () => ({})),
     setPropertyUserAssignee: jest.fn(async () => ({})),
+    setGroupAssignee: jest.fn(async () => ({})),
     clientEditChecklistItem: jest.fn(),
     clientAddChecklistItem: jest.fn(),
     clientSetChecklistItemCommand: jest.fn(),
@@ -74,6 +75,7 @@ jest.mock('src/components/backstage/toast', () => ({
 jest.mock('src/hooks', () => ({
     useProfilesInTeam: jest.fn(() => []),
     useProfilesForRun: jest.fn(() => []),
+    useGroupsInTeam: jest.fn(() => []),
 }));
 
 jest.mock('src/hooks/redux', () => ({
@@ -241,6 +243,40 @@ describe('ChecklistItem › onExtraOptionSelected', () => {
             assignee_property_field_id: 'field-abc-123',
             assignee_id: '',
         }));
+    });
+
+    it('group:group-id sets assignee_type=group and assignee_group_id and clears user/property/lock', async () => {
+        const onUpdateChecklistItem = jest.fn();
+        renderItem({onUpdateChecklistItem});
+
+        const {onExtraOptionSelected} = MockHoverMenu.mock.calls[0][0];
+
+        await act(async () => {
+            await onExtraOptionSelected('group:group-xyz');
+        });
+
+        expect(onUpdateChecklistItem).toHaveBeenCalledWith(expect.objectContaining({
+            assignee_type: 'group',
+            assignee_group_id: 'group-xyz',
+            assignee_id: '',
+            assignee_property_field_id: '',
+            assignee_only_complete: false,
+        }));
+    });
+
+    it('calls setGroupAssignee in run mode when a group is selected', async () => {
+        const {setGroupAssignee} = jest.requireMock('src/client');
+        (setGroupAssignee as jest.Mock).mockClear();
+
+        renderItem({playbookRunId: 'run-1'});
+
+        const {onExtraOptionSelected} = MockHoverMenu.mock.calls[0][0];
+
+        await act(async () => {
+            await onExtraOptionSelected('group:group-xyz');
+        });
+
+        expect(setGroupAssignee).toHaveBeenCalledWith('run-1', 0, 0, 'group-xyz');
     });
 
     it('shows failure toast when setRoleAssignee throws in run mode', async () => {
