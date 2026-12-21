@@ -173,12 +173,13 @@ const AIAction = (props: AIActionProps) => {
                     ref={textAreaRef}
                     label={formatMessage({defaultMessage: 'Request for the AI agent'})}
                     value={draft}
-                    maxLength={MAX_PROMPT_LENGTH}
-                    showCharacterCount={true}
                     rows={4}
                     autoFocus={true}
-                    onChange={(e) => setDraft(e.target.value)}
+                    onChange={(e) => setDraft([...e.target.value].slice(0, MAX_PROMPT_LENGTH).join(''))}
                 />
+                <Counter data-testid='ai-action-counter'>
+                    {formatMessage({defaultMessage: '{count} / {max}'}, {count: promptLength(draft), max: MAX_PROMPT_LENGTH})}
+                </Counter>
                 <Variables>
                     <VariablesLabel>{formatMessage({defaultMessage: 'Insert a variable'})}</VariablesLabel>
                     {[...SYSTEM_VARIABLES, ...(props.fieldNames ?? [])].map((name) => {
@@ -283,6 +284,13 @@ const Form = styled.div`
     background: var(--center-channel-bg);
     box-shadow: var(--elevation-4);
     gap: 12px;
+`;
+
+const Counter = styled.div`
+    margin-top: -8px;
+    color: rgba(var(--center-channel-color-rgb), 0.64);
+    font-size: 12px;
+    text-align: right;
 `;
 
 const Variables = styled.div`

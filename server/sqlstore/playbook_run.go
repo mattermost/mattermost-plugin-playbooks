@@ -624,15 +624,25 @@ func (s *playbookRunStore) updatePlaybookRun(playbookRun *app.PlaybookRun, chang
 	playbookRun = playbookRun.Clone()
 	playbookRun.Checklists = populateChecklistIDs(playbookRun.Checklists)
 
-	rawPlaybookRun, err := toSQLPlaybookRun(*playbookRun)
-	if err != nil {
-		return nil, err
-	}
 	tx, err := s.store.db.Beginx()
 	if err != nil {
 		return nil, errors.Wrap(err, "could not begin transaction")
 	}
 	defer s.store.finalizeTransaction(tx)
+
+	if !failIfChanged {
+		// AI prompts are only set through a checked write, so an unchecked one keeps the stored prompts.
+		stored, lockErr := lockStoredAIPrompts(tx, "IR_Incident", playbookRun.ID)
+		if lockErr != nil {
+			return nil, errors.Wrapf(lockErr, "failed to lock playbook run with id '%s'", playbookRun.ID)
+		}
+		app.RestoreAIPrompts(stored, playbookRun.Checklists)
+	}
+
+	rawPlaybookRun, err := toSQLPlaybookRun(*playbookRun)
+	if err != nil {
+		return nil, err
+	}
 
 	if failIfChanged {
 		var stored struct {

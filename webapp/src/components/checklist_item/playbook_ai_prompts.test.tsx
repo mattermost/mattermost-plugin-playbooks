@@ -66,6 +66,7 @@ describe('PlaybookAIPromptsProvider', () => {
                 <Probe/>
             </PlaybookAIPromptsProvider>,
         );
+        expect(current?.ready).toBe(false);
         await act(async () => {
             await current?.setPrompt('a', 'Newer request');
         });
@@ -74,7 +75,7 @@ describe('PlaybookAIPromptsProvider', () => {
         });
 
         expect(current?.prompts).toEqual({a: 'Newer request', b: 'Other'});
-        expect(current?.loadFailed).toBe(false);
+        expect(current?.ready).toBe(true);
     });
 
     it('reports a failed load', async () => {
@@ -88,7 +89,33 @@ describe('PlaybookAIPromptsProvider', () => {
             );
         });
 
-        expect(current?.loadFailed).toBe(true);
+        expect(current?.ready).toBe(false);
         expect(mockAddToast).toHaveBeenCalled();
+    });
+
+    it("doesn't carry prompts over from another playbook", async () => {
+        jest.mocked(clientFetchPlaybook).mockImplementation(async (id: string) => ({
+            checklists: [{items: [{id: 'a', ai_prompt: `Request in ${id}`}]}],
+        }) as never);
+
+        let view: ReturnType<typeof render> | undefined;
+        await act(async () => {
+            view = render(
+                <PlaybookAIPromptsProvider playbookId='pb1'>
+                    <Probe/>
+                </PlaybookAIPromptsProvider>,
+            );
+        });
+        expect(current?.prompts).toEqual({a: 'Request in pb1'});
+
+        await act(async () => {
+            view?.rerender(
+                <PlaybookAIPromptsProvider playbookId='pb2'>
+                    <Probe/>
+                </PlaybookAIPromptsProvider>,
+            );
+        });
+        expect(current?.prompts).toEqual({a: 'Request in pb2'});
+        expect(current?.ready).toBe(true);
     });
 });

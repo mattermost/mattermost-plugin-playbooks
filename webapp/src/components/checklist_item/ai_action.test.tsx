@@ -153,6 +153,18 @@ describe('AIAction', () => {
         expect([...textArea.value]).toHaveLength(4000);
     });
 
+    it('limits the prompt by characters, not UTF-16 units', () => {
+        renderAction({prompt: '', isEditing: true});
+
+        fireEvent.click(screen.getByTestId('ai-action-button'));
+        const textArea = screen.getByRole('textbox') as HTMLTextAreaElement;
+        expect(textArea.hasAttribute('maxlength')).toBe(false);
+
+        fireEvent.change(textArea, {target: {value: '😀'.repeat(4001)}});
+        expect([...textArea.value]).toHaveLength(4000);
+        expect(screen.getByTestId('ai-action-counter').textContent).toBe('4000 / 4000');
+    });
+
     it('disables Ask AI while the request is prepared', async () => {
         let resolve: (prompt: string) => void = () => null;
         jest.mocked(fetchChecklistItemAIPrompt).mockReturnValue(new Promise((r) => {

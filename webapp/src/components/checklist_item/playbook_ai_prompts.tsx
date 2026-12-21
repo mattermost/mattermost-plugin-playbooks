@@ -17,9 +17,19 @@ import {useToaster} from 'src/components/backstage/toast_banner';
 
 interface PlaybookAIPrompts {
     prompts: Record<string, string>;
-    loadFailed: boolean;
+
+    // ready is false until the playbook's prompts have loaded, and stays false if loading fails.
+    ready: boolean;
     setPrompt: (itemID: string, prompt: string) => Promise<void>;
 }
+
+interface LoadedPrompts {
+    playbookId: string;
+    prompts: Record<string, string>;
+    status: 'loading' | 'loaded' | 'failed';
+}
+
+const NO_PROMPTS: Record<string, string> = {};
 
 const PlaybookAIPromptsContext = createContext<PlaybookAIPrompts | null>(null);
 
@@ -27,21 +37,24 @@ export const usePlaybookAIPrompts = () => useContext(PlaybookAIPromptsContext);
 
 // The playbook editor's tasks don't carry AI prompts, so the editor reads and saves them by task ID.
 export const PlaybookAIPromptsProvider = ({playbookId, children}: {playbookId: string, children: React.ReactNode}) => {
-    const [prompts, setPrompts] = useState<Record<string, string>>({});
-    const [loadFailed, setLoadFailed] = useState(false);
+    const [state, setState] = useState<LoadedPrompts>({playbookId, prompts: {}, status: 'loading'});
     const {formatMessage} = useIntl();
     const toaster = useToaster();
 
     useEffect(() => {
         let cancelled = false;
+        const update = (next: (current: LoadedPrompts) => LoadedPrompts) => {
+            setState((current) => (current.playbookId === playbookId ? next(current) : current));
+        };
         const reportLoadFailure = () => {
-            setLoadFailed(true);
+            update((current) => ({...current, status: 'failed'}));
             toaster.add({
                 content: formatMessage({defaultMessage: "Couldn't load the tasks' AI actions."}),
                 toastStyle: ToastStyle.Failure,
             });
         };
-        setLoadFailed(false);
+
+        setState({playbookId, prompts: {}, status: 'loading'});
         clientFetchPlaybook(playbookId).then((playbook) => {
             if (cancelled) {
                 return;
@@ -58,7 +71,7 @@ export const PlaybookAIPromptsProvider = ({playbookId, children}: {playbookId: s
                     }
                 }
             }
-            setPrompts((saved) => ({...loaded, ...saved}));
+            update((current) => ({...current, prompts: {...loaded, ...current.prompts}, status: 'loaded'}));
         }, () => {
             if (!cancelled) {
                 reportLoadFailure();
@@ -71,10 +84,13 @@ export const PlaybookAIPromptsProvider = ({playbookId, children}: {playbookId: s
 
     const setPrompt = useCallback(async (itemID: string, prompt: string) => {
         await setPlaybookChecklistItemAIPrompt(playbookId, itemID, prompt);
-        setPrompts((current) => ({...current, [itemID]: prompt}));
+        setState((current) => (current.playbookId === playbookId ? {...current, prompts: {...current.prompts, [itemID]: prompt}} : current));
     }, [playbookId]);
 
-    const value = useMemo(() => ({prompts, loadFailed, setPrompt}), [prompts, loadFailed, setPrompt]);
+    const current = state.playbookId === playbookId;
+    const prompts = current ? state.prompts : NO_PROMPTS;
+    const ready = current && state.status === 'loaded';
+    const value = useMemo(() => ({prompts, ready, setPrompt}), [prompts, ready, setPrompt]);
 
     return (
         <PlaybookAIPromptsContext.Provider value={value}>

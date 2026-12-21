@@ -103,6 +103,14 @@ func NewPlaybookRunHandler(
 	playbookRunRouter.HandleFunc("/favorite", withContext(handler.addRunFavorite)).Methods(http.MethodPut)
 	playbookRunRouter.HandleFunc("/favorite", withContext(handler.removeRunFavorite)).Methods(http.MethodDelete)
 
+	// Reading a prompt checks RunView itself, so it also works on finished runs.
+	for _, itemSegment := range []string{"item", "items"} {
+		playbookRunRouter.HandleFunc(
+			"/checklists/{checklist:[0-9]+}/"+itemSegment+"/{item:[0-9]+}/ai_prompt",
+			withContext(handler.itemGetAIPrompt),
+		).Methods(http.MethodGet)
+	}
+
 	playbookRunRouterAuthorized := playbookRunRouter.PathPrefix("").Subrouter()
 	playbookRunRouterAuthorized.Use(handler.checkEditPermissions)
 	playbookRunRouterAuthorized.HandleFunc("/update-status-dialog", withContext(handler.updateStatusDialog)).Methods(http.MethodPost)
@@ -145,7 +153,6 @@ func NewPlaybookRunHandler(
 		checklistItem.HandleFunc("/command", withContext(handler.itemSetCommand)).Methods(http.MethodPut)
 		checklistItem.HandleFunc("/task_actions", withContext(handler.itemSetTaskActions)).Methods(http.MethodPut)
 		checklistItem.HandleFunc("/ai_prompt", withContext(handler.itemSetAIPrompt)).Methods(http.MethodPut)
-		checklistItem.HandleFunc("/ai_prompt", withContext(handler.itemGetAIPrompt)).Methods(http.MethodGet)
 		checklistItem.HandleFunc("/run", withContext(handler.itemRun)).Methods(http.MethodPost)
 		checklistItem.HandleFunc("/duplicate", withContext(handler.itemDuplicate)).Methods(http.MethodPost)
 		checklistItem.HandleFunc("/duedate", withContext(handler.itemSetDueDate)).Methods(http.MethodPut)
@@ -2261,6 +2268,10 @@ func (h *PlaybookRunHandler) itemSetAIPrompt(c *Context, w http.ResponseWriter, 
 // itemGetAIPrompt returns the item's AI prompt with the run's values filled in.
 func (h *PlaybookRunHandler) itemGetAIPrompt(c *Context, w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
+	userID := r.Header.Get("Mattermost-User-ID")
+	if !h.PermissionsCheck(w, c.logger, h.permissions.RunView(userID, vars["id"])) {
+		return
+	}
 	checklistNum, err := strconv.Atoi(vars["checklist"])
 	if err != nil {
 		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "failed to parse checklist", err)

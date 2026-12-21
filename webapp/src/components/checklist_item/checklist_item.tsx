@@ -696,7 +696,7 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
                 checklistNum={props.checklistNum}
                 itemNum={props.itemNum}
                 isEditing={isEditing}
-                disabled={savePending || aiPromptSaving || Boolean(playbookAIPrompts?.loadFailed) || (!isEditing && (props.readOnly || isSkipped()))}
+                disabled={savePending || aiPromptSaving || (playbookAIPrompts !== null && !playbookAIPrompts.ready) || (!isEditing && (props.readOnly || isSkipped()))}
                 fieldNames={propertyFieldNames}
                 onChangePrompt={onAIPromptChange}
             />

@@ -27,26 +27,41 @@ func ValidateChecklistItemAIPrompt(prompt string) error {
 	return nil
 }
 
-// PreserveAIPrompts copies each item's AI prompt from previous onto the item with the same ID in
-// next, for saves from clients that don't send prompts. Items in next without an ID get one, so a
-// prompt can be set on them later.
-func PreserveAIPrompts(previous, next []Checklist) {
+// StoredAIPrompts returns the AI prompt of every stored checklist item, keyed by item ID. It reads
+// nothing else, so stored data a full decode would reject can't block a write.
+func StoredAIPrompts(checklistsJSON []byte) (map[string]string, error) {
+	var checklists []struct {
+		Items []struct {
+			ID       string `json:"id"`
+			AIPrompt string `json:"ai_prompt"`
+		} `json:"items"`
+	}
+	if len(checklistsJSON) > 0 {
+		if err := json.Unmarshal(checklistsJSON, &checklists); err != nil {
+			return nil, errors.Wrap(err, "failed to decode stored AI prompts")
+		}
+	}
+
 	prompts := map[string]string{}
-	for _, checklist := range previous {
+	for _, checklist := range checklists {
 		for _, item := range checklist.Items {
-			if item.ID != "" && item.AIPrompt != "" {
+			if item.ID != "" {
 				prompts[item.ID] = item.AIPrompt
 			}
 		}
 	}
-	for i := range next {
-		for j := range next[i].Items {
-			item := &next[i].Items[j]
-			if item.ID == "" {
-				item.ID = model.NewId()
-				continue
+	return prompts, nil
+}
+
+// RestoreAIPrompts sets each already stored item back to its stored AI prompt, for writes that
+// don't change prompts and may carry a stale copy. Items that aren't stored yet keep theirs.
+func RestoreAIPrompts(stored map[string]string, checklists []Checklist) {
+	for i := range checklists {
+		for j := range checklists[i].Items {
+			item := &checklists[i].Items[j]
+			if prompt, ok := stored[item.ID]; ok {
+				item.AIPrompt = prompt
 			}
-			item.AIPrompt = prompts[item.ID]
 		}
 	}
 }

@@ -10,22 +10,23 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestPreserveAIPrompts(t *testing.T) {
-	previous := []Checklist{{Items: []ChecklistItem{
-		{ID: "a", AIPrompt: "Summarize {SEQ}"},
-		{ID: "b", AIPrompt: "Draft an update"},
-	}}}
+func TestRestoreAIPrompts(t *testing.T) {
+	stored, err := StoredAIPrompts([]byte(`[
+		{"items": [{"id": "a", "ai_prompt": "Summarize {SEQ}", "state_modified": 1.5}, {"id": "b", "ai_prompt": "Draft an update"}, {"id": "d"}]}
+	]`))
+	require.NoError(t, err)
+
 	next := []Checklist{
 		{Items: []ChecklistItem{{ID: "b", Title: "moved"}}},
-		{Items: []ChecklistItem{{ID: "a"}, {ID: "c", AIPrompt: "sent by a stale client"}, {Title: "new"}}},
+		{Items: []ChecklistItem{{ID: "a"}, {ID: "d", AIPrompt: "stale"}, {ID: "c", AIPrompt: "copied with the task"}, {Title: "new"}}},
 	}
-
-	PreserveAIPrompts(previous, next)
+	RestoreAIPrompts(stored, next)
 
 	require.Equal(t, "Draft an update", next[0].Items[0].AIPrompt)
 	require.Equal(t, "Summarize {SEQ}", next[1].Items[0].AIPrompt)
 	require.Empty(t, next[1].Items[1].AIPrompt)
-	require.NotEmpty(t, next[1].Items[2].ID)
+	require.Equal(t, "copied with the task", next[1].Items[2].AIPrompt)
+	require.Empty(t, next[1].Items[3].AIPrompt)
 }
 
 func TestGetChecklistItemUpdates_AIPrompt(t *testing.T) {
