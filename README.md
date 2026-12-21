@@ -12,10 +12,9 @@ Mattermost Playbooks allows your team to create and run playbooks from within Ma
 |---|---|---|
 | master | v2.13.0 | always |
 | v12.3 | v2.13.0 | TBD |
-| v12.2 | v2.12.3 | TBD |
+| v12.2 | v2.12.3 | 2027-03-15 |
 | v12.1 | v2.12.3 | 2027-02-15 |
 | v12.0 | v2.12.3 | 2027-01-15 |
-| v11.11 | v2.11.6 | 2026-12-15 |
 | v11.7 ESR | v2.9.8 | 2027-05-15 |
 
 ## Development Builds
