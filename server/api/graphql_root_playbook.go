@@ -366,12 +366,6 @@ func (r *PlaybookRootResolver) UpdatePlaybook(ctx context.Context, args struct {
 		if err := json.Unmarshal(checklistsJSON, &decodedChecklists); err != nil {
 			return "", errors.Wrapf(err, "invalid checklist values in graphql json for playbook id: '%s'", args.ID)
 		}
-		// GraphQL doesn't carry AI prompts; they are set over REST and kept here.
-		app.PreserveAIPrompts(currentPlaybook.Checklists, decodedChecklists)
-		checklistsJSON, err = json.Marshal(decodedChecklists)
-		if err != nil {
-			return "", errors.Wrapf(err, "failed to marshal checklist for playbook id: '%s'", args.ID)
-		}
 		setmap["ChecklistsJSON"] = checklistsJSON
 	}
 

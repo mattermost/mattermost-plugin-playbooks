@@ -592,7 +592,13 @@ func (s *playbookRunStore) CreatePlaybookRun(playbookRun *app.PlaybookRun) (*app
 
 // UpdatePlaybookRun updates a playbook run.
 func (s *playbookRunStore) UpdatePlaybookRun(playbookRun *app.PlaybookRun) (*app.PlaybookRun, error) {
-	return s.updatePlaybookRun(playbookRun, nil, false)
+	return s.updatePlaybookRun(playbookRun, nil, false, false)
+}
+
+// UpdatePlaybookRunIfUnchanged updates a playbook run, failing with app.ErrPlaybookRunChanged when
+// the run was updated after playbookRun was loaded.
+func (s *playbookRunStore) UpdatePlaybookRunIfUnchanged(playbookRun *app.PlaybookRun) (*app.PlaybookRun, error) {
+	return s.updatePlaybookRun(playbookRun, nil, true, false)
 }
 
 // UpdatePlaybookRunWithStateChanges updates a playbook run and appends the checklist item state
@@ -600,10 +606,10 @@ func (s *playbookRunStore) UpdatePlaybookRun(playbookRun *app.PlaybookRun) (*app
 // after playbookRun was loaded, so the caller can reload the run and apply its change again, and with
 // app.ErrPlaybookRunNotActive when the run is finished.
 func (s *playbookRunStore) UpdatePlaybookRunWithStateChanges(playbookRun *app.PlaybookRun, changes []app.ChecklistItemStateChange) (*app.PlaybookRun, error) {
-	return s.updatePlaybookRun(playbookRun, changes, true)
+	return s.updatePlaybookRun(playbookRun, changes, true, true)
 }
 
-func (s *playbookRunStore) updatePlaybookRun(playbookRun *app.PlaybookRun, changes []app.ChecklistItemStateChange, failIfChanged bool) (*app.PlaybookRun, error) {
+func (s *playbookRunStore) updatePlaybookRun(playbookRun *app.PlaybookRun, changes []app.ChecklistItemStateChange, failIfChanged, failIfFinished bool) (*app.PlaybookRun, error) {
 	if playbookRun == nil {
 		return nil, errors.New("playbook run is nil")
 	}
@@ -636,7 +642,7 @@ func (s *playbookRunStore) updatePlaybookRun(playbookRun *app.PlaybookRun, chang
 		if err = tx.Get(&stored, "SELECT UpdateAt, CurrentStatus FROM IR_Incident WHERE ID = $1 FOR UPDATE", playbookRun.ID); err != nil {
 			return nil, errors.Wrapf(err, "failed to lock playbook run with id '%s'", playbookRun.ID)
 		}
-		if stored.CurrentStatus == app.StatusFinished {
+		if failIfFinished && stored.CurrentStatus == app.StatusFinished {
 			return nil, app.ErrPlaybookRunNotActive
 		}
 		if stored.UpdateAt != loadedUpdateAt {

@@ -24,6 +24,8 @@ import {useRun} from 'src/hooks';
 const SYSTEM_VARIABLES = ['OWNER', 'CREATOR', 'SEQ', 'RUN_DATE'];
 const MAX_PROMPT_LENGTH = 4000;
 
+const promptLength = (text: string) => [...text].length;
+
 interface AIActionProps {
     prompt: string;
     playbookRunId?: string;
@@ -73,8 +75,12 @@ const AIAction = (props: AIActionProps) => {
         const textArea = textAreaRef.current;
         const start = textArea?.selectionStart ?? draft.length;
         const end = textArea?.selectionEnd ?? draft.length;
+        const next = draft.slice(0, start) + token + draft.slice(end);
+        if (promptLength(next) > MAX_PROMPT_LENGTH) {
+            return;
+        }
         caretRef.current = start + token.length;
-        setDraft(draft.slice(0, start) + token + draft.slice(end));
+        setDraft(next);
     };
 
     const ask = async () => {
@@ -117,8 +123,9 @@ const AIAction = (props: AIActionProps) => {
             <CreationOutlineIcon size={14}/>
             {canAsk && (
                 <AskLink
+                    type='button'
                     data-testid='ai-action-ask'
-                    $busy={asking}
+                    disabled={asking}
                     onClick={(e) => {
                         e.stopPropagation();
                         ask();
@@ -181,6 +188,7 @@ const AIAction = (props: AIActionProps) => {
                                 key={name}
                                 emphasis='quaternary'
                                 size='x-small'
+                                disabled={promptLength(draft) + promptLength(token) > MAX_PROMPT_LENGTH}
                                 onMouseDown={(e) => e.preventDefault()}
                                 onClick={() => insertVariable(name)}
                             >
@@ -235,14 +243,24 @@ const Chip = styled.div<{$isPlaceholder: boolean, $isDisabled: boolean}>`
     `}
 `;
 
-const AskLink = styled.span<{$busy: boolean}>`
-    color: ${({$busy}) => ($busy ? 'rgba(var(--center-channel-color-rgb), 0.64)' : 'var(--link-color)')};
+const AskLink = styled.button`
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--link-color);
+    cursor: pointer;
+    font-family: inherit;
     font-size: 12px;
     font-weight: 600;
     white-space: nowrap;
 
-    &:hover {
-        text-decoration: ${({$busy}) => ($busy ? 'none' : 'underline')};
+    &:hover:enabled {
+        text-decoration: underline;
+    }
+
+    &:disabled {
+        color: rgba(var(--center-channel-color-rgb), 0.64);
+        cursor: default;
     }
 `;
 

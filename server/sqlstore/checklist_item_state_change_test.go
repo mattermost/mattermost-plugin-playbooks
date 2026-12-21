@@ -124,6 +124,28 @@ func TestChecklistItemStateChanges(t *testing.T) {
 		require.NoError(t, err)
 	})
 
+	t.Run("a checked update refuses a stale run but not a finished one", func(t *testing.T) {
+		run := createRun(t)
+		require.NoError(t, store.FinishPlaybookRun(run.ID, model.GetMillis()))
+		first, err := store.GetPlaybookRun(run.ID)
+		require.NoError(t, err)
+		second, err := store.GetPlaybookRun(run.ID)
+		require.NoError(t, err)
+
+		first.Checklists[0].Items[0].AIPrompt = "first"
+		_, err = store.UpdatePlaybookRunIfUnchanged(first)
+		require.NoError(t, err)
+
+		second.Checklists[0].Items[1].AIPrompt = "second"
+		_, err = store.UpdatePlaybookRunIfUnchanged(second)
+		require.ErrorIs(t, err, app.ErrPlaybookRunChanged)
+
+		stored, err := store.GetPlaybookRun(run.ID)
+		require.NoError(t, err)
+		assert.Equal(t, "first", stored.Checklists[0].Items[0].AIPrompt)
+		assert.Empty(t, stored.Checklists[0].Items[1].AIPrompt)
+	})
+
 	t.Run("a plain update of a finished run is not refused", func(t *testing.T) {
 		run := createRun(t)
 		require.NoError(t, store.FinishPlaybookRun(run.ID, model.GetMillis()))

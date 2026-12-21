@@ -194,6 +194,7 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
     const playbookAIPrompts = usePlaybookAIPrompts();
     const savedAIPrompt = props.playbookRunId ? (props.checklistItem.ai_prompt ?? '') : (playbookAIPrompts?.prompts[props.checklistItem.id ?? ''] ?? '');
     const [aiPrompt, setAIPrompt] = useState(savedAIPrompt);
+    const [aiPromptSaving, setAIPromptSaving] = useState(false);
     const canHaveAIPrompt = !props.newItem && Boolean(props.playbookRunId || (playbookAIPrompts && props.checklistItem.id));
     const [taskActions, setTaskActions] = useState(props.checklistItem.task_actions);
     const [assigneeID, setAssigneeID] = useState(props.checklistItem.assignee_id);
@@ -541,8 +542,12 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
     };
 
     const onAIPromptChange = async (newPrompt: string) => {
+        if (aiPromptSaving) {
+            return;
+        }
         const previous = aiPrompt;
         setAIPrompt(newPrompt);
+        setAIPromptSaving(true);
         try {
             if (props.playbookRunId) {
                 await clientSetChecklistItemAIPrompt(props.playbookRunId, props.checklistNum, props.itemNum, newPrompt);
@@ -551,8 +556,12 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
             }
         } catch (err) {
             if (isMounted.current) {
-                setAIPrompt(previous);
+                setAIPrompt((shown) => (shown === newPrompt ? previous : shown));
                 reportSaveError(err);
+            }
+        } finally {
+            if (isMounted.current) {
+                setAIPromptSaving(false);
             }
         }
     };
@@ -687,7 +696,7 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
                 checklistNum={props.checklistNum}
                 itemNum={props.itemNum}
                 isEditing={isEditing}
-                disabled={savePending || (!isEditing && (props.readOnly || isSkipped()))}
+                disabled={savePending || aiPromptSaving || Boolean(playbookAIPrompts?.loadFailed) || (!isEditing && (props.readOnly || isSkipped()))}
                 fieldNames={propertyFieldNames}
                 onChangePrompt={onAIPromptChange}
             />

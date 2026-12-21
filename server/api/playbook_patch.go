@@ -249,12 +249,6 @@ func (h *PlaybookHandler) buildPlaybookPatchSetmap(userID string, current app.Pl
 		if err := json.Unmarshal(checklistsJSON, &decodedChecklists); err != nil {
 			return nil, errors.Wrapf(app.ErrMalformedPlaybookRun, "invalid checklist values for playbook id: '%s': %s", current.ID, err.Error())
 		}
-		// Checklist updates don't carry AI prompts; they are set through their own endpoint and kept here.
-		app.PreserveAIPrompts(current.Checklists, decodedChecklists)
-		checklistsJSON, err = json.Marshal(decodedChecklists)
-		if err != nil {
-			return nil, errors.Wrapf(err, "failed to marshal checklist for playbook id: '%s'", current.ID)
-		}
 		setmap["ChecklistsJSON"] = checklistsJSON
 		updateChecklists = &converted
 	}

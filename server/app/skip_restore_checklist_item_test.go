@@ -42,6 +42,10 @@ func (s *stubTaskStateStore) UpdatePlaybookRun(run *PlaybookRun) (*PlaybookRun, 
 	return s.UpdatePlaybookRunWithStateChanges(run, nil)
 }
 
+func (s *stubTaskStateStore) UpdatePlaybookRunIfUnchanged(run *PlaybookRun) (*PlaybookRun, error) {
+	return s.UpdatePlaybookRun(run)
+}
+
 func (s *stubTaskStateStore) UpdatePlaybookRunWithStateChanges(run *PlaybookRun, changes []ChecklistItemStateChange) (*PlaybookRun, error) {
 	s.attempts++
 	if s.finished {

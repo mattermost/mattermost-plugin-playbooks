@@ -118,27 +118,29 @@ func (s *PlaybookRunServiceImpl) SetAIPromptToChecklistItem(playbookRunID, userI
 		return err
 	}
 
-	playbookRunToModify, err := s.checklistItemParamsVerify(playbookRunID, userID, checklistNumber, itemNumber)
-	if err != nil {
-		return err
-	}
+	target := newChecklistTarget(checklistNumber, itemNumber)
+	return retryIfRunChanged(func() error {
+		playbookRunToModify, checklistNumber, itemNumber, err := s.checklistItemTargetVerify(playbookRunID, target)
+		if err != nil {
+			return err
+		}
 
-	var originalRun *PlaybookRun
-	if s.configService.IsIncrementalUpdatesEnabled() {
-		originalRun = playbookRunToModify.Clone()
-	}
+		var originalRun *PlaybookRun
+		if s.configService.IsIncrementalUpdatesEnabled() {
+			originalRun = playbookRunToModify.Clone()
+		}
 
-	item := &playbookRunToModify.Checklists[checklistNumber].Items[itemNumber]
-	item.AIPrompt = prompt
-	updateChecklistAndItemTimestamp(&playbookRunToModify.Checklists[checklistNumber], item, 0)
+		item := &playbookRunToModify.Checklists[checklistNumber].Items[itemNumber]
+		item.AIPrompt = prompt
+		updateChecklistAndItemTimestamp(&playbookRunToModify.Checklists[checklistNumber], item, 0)
 
-	if playbookRunToModify, err = s.store.UpdatePlaybookRun(playbookRunToModify); err != nil {
-		return errors.Wrapf(err, "failed to update playbook run")
-	}
+		if playbookRunToModify, err = s.store.UpdatePlaybookRunIfUnchanged(playbookRunToModify); err != nil {
+			return errors.Wrapf(err, "failed to update playbook run")
+		}
 
-	s.sendPlaybookRunObjectUpdatedWS(playbookRunID, originalRun, playbookRunToModify)
-
-	return nil
+		s.sendPlaybookRunObjectUpdatedWS(playbookRunID, originalRun, playbookRunToModify)
+		return nil
+	})
 }
 
 // ResolveChecklistItemAIPrompt returns a run checklist item's AI prompt with its {variables}

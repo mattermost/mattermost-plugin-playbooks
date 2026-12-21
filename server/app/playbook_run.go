@@ -1675,6 +1675,10 @@ type PlaybookRunStore interface {
 	// UpdatePlaybookRun updates a playbook run.
 	UpdatePlaybookRun(playbookRun *PlaybookRun) (*PlaybookRun, error)
 
+	// UpdatePlaybookRunIfUnchanged updates a playbook run, failing with ErrPlaybookRunChanged when
+	// the run was updated after playbookRun was loaded.
+	UpdatePlaybookRunIfUnchanged(playbookRun *PlaybookRun) (*PlaybookRun, error)
+
 	// UpdatePlaybookRunWithStateChanges updates a playbook run and appends the checklist item
 	// state changes in the same transaction, so the log can never disagree with the run. It fails
 	// with ErrPlaybookRunNotActive once the run is finished.

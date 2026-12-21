@@ -13,6 +13,15 @@ jest.mock('src/client', () => ({
     setPlaybookChecklistItemAIPrompt: jest.fn(),
 }));
 
+const mockAddToast = jest.fn();
+jest.mock('src/components/backstage/toast_banner', () => ({
+    useToaster: () => ({add: mockAddToast}),
+}));
+
+jest.mock('react-intl', () => ({
+    useIntl: () => ({formatMessage: ({defaultMessage}: {defaultMessage: string}) => defaultMessage}),
+}));
+
 let current: ReturnType<typeof usePlaybookAIPrompts> = null;
 const Probe = () => {
     current = usePlaybookAIPrompts();
@@ -43,5 +52,43 @@ describe('PlaybookAIPromptsProvider', () => {
 
         expect(setPlaybookChecklistItemAIPrompt).toHaveBeenCalledWith('pb1', 'b', 'Draft an update');
         expect(current?.prompts).toEqual({a: 'Summarize {SEQ}', b: 'Draft an update'});
+    });
+
+    it('keeps a prompt saved before the load finished', async () => {
+        let resolveLoad: (playbook: unknown) => void = () => null;
+        jest.mocked(clientFetchPlaybook).mockReturnValue(new Promise((resolve) => {
+            resolveLoad = resolve;
+        }) as never);
+        jest.mocked(setPlaybookChecklistItemAIPrompt).mockResolvedValue(undefined);
+
+        render(
+            <PlaybookAIPromptsProvider playbookId='pb1'>
+                <Probe/>
+            </PlaybookAIPromptsProvider>,
+        );
+        await act(async () => {
+            await current?.setPrompt('a', 'Newer request');
+        });
+        await act(async () => {
+            resolveLoad({checklists: [{items: [{id: 'a', ai_prompt: 'Older request'}, {id: 'b', ai_prompt: 'Other'}]}]});
+        });
+
+        expect(current?.prompts).toEqual({a: 'Newer request', b: 'Other'});
+        expect(current?.loadFailed).toBe(false);
+    });
+
+    it('reports a failed load', async () => {
+        jest.mocked(clientFetchPlaybook).mockRejectedValue(new Error('boom'));
+
+        await act(async () => {
+            render(
+                <PlaybookAIPromptsProvider playbookId='pb1'>
+                    <Probe/>
+                </PlaybookAIPromptsProvider>,
+            );
+        });
+
+        expect(current?.loadFailed).toBe(true);
+        expect(mockAddToast).toHaveBeenCalled();
     });
 });

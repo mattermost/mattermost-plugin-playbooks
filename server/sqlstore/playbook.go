@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	sq "github.com/Masterminds/squirrel"
+	"github.com/jmoiron/sqlx"
 	"github.com/lib/pq"
 	"github.com/pkg/errors"
 	"github.com/sirupsen/logrus"
@@ -661,8 +662,18 @@ func (p *playbookStore) GraphqlUpdate(id string, setmap map[string]interface{}) 
 		return errors.New("id should not be empty")
 	}
 
+	tx, err := p.store.db.Beginx()
+	if err != nil {
+		return errors.Wrap(err, "could not begin transaction")
+	}
+	defer p.store.finalizeTransaction(tx)
+
 	if raw, exists := setmap["ChecklistsJSON"]; exists {
-		checklistsJSON, err := withChecklistItemIDs(raw.([]uint8))
+		checklistsJSON, err := keepStoredAIPrompts(tx, id, raw.([]uint8))
+		if err != nil {
+			return errors.Wrapf(err, "failed update playbook with id '%s'", id)
+		}
+		checklistsJSON, err = withChecklistItemIDs(checklistsJSON)
 		if err != nil {
 			return errors.Wrapf(err, "failed update playbook with id '%s'", id)
 		}
@@ -673,7 +684,7 @@ func (p *playbookStore) GraphqlUpdate(id string, setmap map[string]interface{}) 
 		setmap["ChecklistsJSON"] = checklistsJSON
 	}
 
-	_, err := p.store.execBuilder(p.store.db, sq.
+	_, err = p.store.execBuilder(tx, sq.
 		Update("IR_Playbook").
 		SetMap(setmap).
 		Where(sq.Eq{"ID": id}))
@@ -685,7 +696,30 @@ func (p *playbookStore) GraphqlUpdate(id string, setmap map[string]interface{}) 
 		return errors.Wrapf(err, "failed to update playbook with id '%s'", id)
 	}
 
-	return nil
+	return errors.Wrap(tx.Commit(), "could not commit transaction")
+}
+
+// keepStoredAIPrompts carries the stored AI prompts over to checklists from a partial update, which
+// never sets them. The row lock makes a concurrent prompt save wait and retry against this write.
+func keepStoredAIPrompts(tx *sqlx.Tx, id string, checklistsJSON []byte) ([]byte, error) {
+	var stored sql.NullString
+	err := tx.Get(&stored, "SELECT ChecklistsJSON::text FROM IR_Playbook WHERE ID = $1 FOR UPDATE", id)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, errors.Wrap(err, "failed to lock playbook checklists")
+	}
+
+	var previous []app.Checklist
+	if stored.Valid {
+		if err = json.Unmarshal([]byte(stored.String), &previous); err != nil {
+			return nil, errors.Wrap(err, "failed to decode stored checklists")
+		}
+	}
+	var next []app.Checklist
+	if err = json.Unmarshal(checklistsJSON, &next); err != nil {
+		return nil, errors.Wrap(err, "failed to decode checklists")
+	}
+	app.PreserveAIPrompts(previous, next)
+	return json.Marshal(next)
 }
 
 // Update updates a playbook

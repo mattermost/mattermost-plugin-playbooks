@@ -138,6 +138,39 @@ describe('AIAction', () => {
         expect(onChangePrompt).toHaveBeenCalledWith('Check {Severity} now');
     });
 
+    it("doesn't insert a variable past the length limit", () => {
+        renderAction({prompt: '', isEditing: true});
+
+        fireEvent.click(screen.getByTestId('ai-action-button'));
+        const textArea = screen.getByRole('textbox') as HTMLTextAreaElement;
+        const full = '😀'.repeat(3995);
+        fireEvent.change(textArea, {target: {value: full}});
+        textArea.setSelectionRange(full.length, full.length);
+
+        expect(screen.getByRole('button', {name: '{Severity}'})).toHaveProperty('disabled', true);
+        fireEvent.click(screen.getByRole('button', {name: '{SEQ}'}));
+        expect(textArea.value.endsWith('{SEQ}')).toBe(true);
+        expect([...textArea.value]).toHaveLength(4000);
+    });
+
+    it('disables Ask AI while the request is prepared', async () => {
+        let resolve: (prompt: string) => void = () => null;
+        jest.mocked(fetchChecklistItemAIPrompt).mockReturnValue(new Promise((r) => {
+            resolve = r;
+        }));
+        renderAction();
+
+        const ask = screen.getByTestId('ai-action-ask');
+        expect(ask.tagName).toBe('BUTTON');
+        fireEvent.click(ask);
+        expect(ask).toHaveProperty('disabled', true);
+
+        await act(async () => {
+            resolve('Summarize run INC-00001');
+        });
+        expect(ask).toHaveProperty('disabled', false);
+    });
+
     it("doesn't open the editor when disabled", () => {
         renderAction({disabled: true});
         fireEvent.click(screen.getByText('Summarize run {SEQ}'));

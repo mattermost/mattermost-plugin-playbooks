@@ -120,6 +120,10 @@ func (s *stubRunStoreGetOnly) CreatePlaybookRun(_ *PlaybookRun) (*PlaybookRun, e
 func (s *stubRunStoreGetOnly) UpdatePlaybookRun(_ *PlaybookRun) (*PlaybookRun, error) {
 	panic("not implemented")
 }
+func (s *stubRunStoreGetOnly) UpdatePlaybookRunIfUnchanged(run *PlaybookRun) (*PlaybookRun, error) {
+	return s.UpdatePlaybookRun(run)
+}
+
 func (s *stubRunStoreGetOnly) UpdatePlaybookRunWithStateChanges(_ *PlaybookRun, _ []ChecklistItemStateChange) (*PlaybookRun, error) {
 	panic("not implemented")
 }
