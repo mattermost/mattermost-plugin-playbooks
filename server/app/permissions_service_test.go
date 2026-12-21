@@ -531,3 +531,54 @@ func (s *stubPlaybookService) DeletePropertyField(string, string) error {
 func (s *stubPlaybookService) ReorderPropertyFields(string, string, int) ([]PropertyField, error) {
 	panic("stubPlaybookService: ReorderPropertyFields not implemented")
 }
+
+func TestPublicPlaybookNonMemberUsesDefaultMemberRole(t *testing.T) {
+	const (
+		teamID     = "team-1"
+		userID     = "u-non-member"
+		schemeRole = "custom_playbook_member"
+	)
+
+	setup := func(t *testing.T, defaultMemberRole string, granted bool) (*permissionsTestFixture, Playbook) {
+		f := newPermissionsFixture(t)
+		f.api.On("HasPermissionToTeam", userID, teamID, model.PermissionViewTeam).Return(true).Maybe()
+		f.api.On("HasPermissionToTeam", userID, teamID, model.PermissionListTeamChannels).Return(true).Maybe()
+		f.api.On("HasPermissionToTeam", userID, teamID, mock.Anything).Return(false).Maybe()
+		expectedRole := defaultMemberRole
+		if expectedRole == "" {
+			expectedRole = PlaybookRoleMember
+		}
+		f.api.On("RolesGrantPermission", []string{expectedRole}, mock.AnythingOfType("string")).Return(granted)
+
+		return f, Playbook{
+			ID:                        "pb-1",
+			TeamID:                    teamID,
+			Public:                    true,
+			DefaultPlaybookAdminRole:  PlaybookRoleAdmin,
+			DefaultPlaybookMemberRole: defaultMemberRole,
+		}
+	}
+
+	t.Run("denied when the default member role lacks the permissions", func(t *testing.T) {
+		f, pb := setup(t, schemeRole, false)
+
+		assert.ErrorIs(t, f.svc.PlaybookManageProperties(userID, pb), ErrNoPermissions)
+		assert.ErrorIs(t, f.svc.PlaybookManageMembers(userID, pb), ErrNoPermissions)
+		assert.ErrorIs(t, f.svc.RunCreate(userID, pb, ""), ErrNoPermissions)
+	})
+
+	t.Run("allowed when the default member role grants the permissions", func(t *testing.T) {
+		f, pb := setup(t, schemeRole, true)
+
+		assert.NoError(t, f.svc.PlaybookManageProperties(userID, pb))
+		assert.NoError(t, f.svc.PlaybookManageMembers(userID, pb))
+		assert.NoError(t, f.svc.RunCreate(userID, pb, ""))
+	})
+
+	t.Run("falls back to playbook_member when no default member role is set", func(t *testing.T) {
+		f, pb := setup(t, "", true)
+
+		assert.NoError(t, f.svc.PlaybookManageProperties(userID, pb))
+		assert.NoError(t, f.svc.RunCreate(userID, pb, ""))
+	})
+}
