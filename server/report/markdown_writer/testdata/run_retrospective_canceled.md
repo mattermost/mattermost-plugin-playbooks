@@ -42,6 +42,13 @@ _No message._
 
 _The retrospective was canceled by Bob Builder on November 15, 2023, 1:13 AM UTC._
 
+## What this report covers
+
+- **Included**: Executive summary, Status updates, Retrospective
+- **Not included**: Timeline, Task outline, Timing, Timeline integrity, Chat history
+
+- 1 task hidden by a condition is left out.
+
 ---
 
 _Generated November 15, 2023, 1:13 AM UTC._

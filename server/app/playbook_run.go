@@ -838,6 +838,9 @@ func GetChecklistItemUpdates(previous, current []ChecklistItem) ItemChanges {
 			if prev.CommandLastRun != item.CommandLastRun {
 				fields["command_last_run"] = item.CommandLastRun
 			}
+			if prev.AIPrompt != item.AIPrompt {
+				fields["ai_prompt"] = item.AIPrompt
+			}
 			if prev.DueDate != item.DueDate {
 				fields["due_date"] = item.DueDate
 			}
@@ -1496,6 +1499,12 @@ type PlaybookRunService interface {
 	// SetCommandToChecklistItem sets command to checklist item
 	SetCommandToChecklistItem(playbookRunID, userID string, checklistNumber, itemNumber int, newCommand string) error
 
+	// SetAIPromptToChecklistItem sets the AI prompt of a checklist item
+	SetAIPromptToChecklistItem(playbookRunID, userID string, checklistNumber, itemNumber int, prompt string) error
+
+	// ResolveChecklistItemAIPrompt returns a checklist item's AI prompt with its variables filled in
+	ResolveChecklistItemAIPrompt(playbookRunID string, checklistNumber, itemNumber int) (string, error)
+
 	// SetDueDate sets absolute due date timestamp for the specified checklist item
 	SetDueDate(playbookRunID, userID string, duedate int64, checklistNumber, itemNumber int) error
 
@@ -1666,6 +1675,10 @@ type PlaybookRunStore interface {
 	// UpdatePlaybookRun updates a playbook run.
 	UpdatePlaybookRun(playbookRun *PlaybookRun) (*PlaybookRun, error)
 
+	// UpdatePlaybookRunIfUnchanged updates a playbook run, failing with ErrPlaybookRunChanged when
+	// the run was updated after playbookRun was loaded.
+	UpdatePlaybookRunIfUnchanged(playbookRun *PlaybookRun) (*PlaybookRun, error)
+
 	// UpdatePlaybookRunWithStateChanges updates a playbook run and appends the checklist item
 	// state changes in the same transaction, so the log can never disagree with the run. It fails
 	// with ErrPlaybookRunNotActive once the run is finished.
@@ -1801,8 +1814,9 @@ type PlaybookRunStore interface {
 	// place in the hash chain.
 	GetTimelineChain(playbookRunID string) ([]TimelineEvent, error)
 
-	// GetUnchainedTimelineEventCount gets how many of a run's events predate the hash chain.
-	GetUnchainedTimelineEventCount(playbookRunID string) (int, error)
+	// GetTimelineChainState gets how many of a run's events predate the hash chain, and the chain's
+	// recorded head.
+	GetTimelineChainState(playbookRunID string) (TimelineChainState, error)
 
 	// CreateTimelineReceipt stores the run's current chain head in a receipt.
 	CreateTimelineReceipt(receipt TimelineReceipt) (*TimelineReceipt, error)

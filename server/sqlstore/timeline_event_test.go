@@ -5,6 +5,7 @@ package sqlstore
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -236,9 +237,9 @@ func TestPlaybookRunStore_TimelineChain(t *testing.T) {
 		receipts, err := iStore.GetTimelineReceipts(run.ID)
 		require.NoError(t, err)
 		require.Len(t, receipts, 1)
-		legacy, err := iStore.GetUnchainedTimelineEventCount(run.ID)
+		state, err := iStore.GetTimelineChainState(run.ID)
 		require.NoError(t, err)
-		return app.VerifyTimelineChain(events, receipts, legacy)
+		return app.VerifyTimelineChain(events, receipts, state)
 	}
 
 	result := verify()
@@ -263,11 +264,72 @@ func TestPlaybookRunStore_TimelineChain(t *testing.T) {
 	require.Equal(t, second.ID, result.BrokenAtEventID)
 }
 
+func TestPlaybookRunStore_TimelineChainTail(t *testing.T) {
+	db := setupTestDB(t)
+	iStore := setupPlaybookRunStore(t, db)
+	store := setupSQLStore(t, db)
+	setupChannelsTable(t, db)
+	setupPostsTable(t, db)
+
+	run := NewBuilder(nil).WithName("chained run").ToPlaybookRun()
+	run, err := iStore.CreatePlaybookRun(run)
+	require.NoError(t, err)
+	createPlaybookRunChannel(t, store, run)
+
+	addEvent := func(summary string) *app.TimelineEvent {
+		event, err := iStore.CreateTimelineEvent(&app.TimelineEvent{PlaybookRunID: run.ID, EventAt: 1, EventType: app.ManualEvent, Summary: summary})
+		require.NoError(t, err)
+		return event
+	}
+	verify := func() app.TimelineVerification {
+		events, err := iStore.GetTimelineChain(run.ID)
+		require.NoError(t, err)
+		receipts, err := iStore.GetTimelineReceipts(run.ID)
+		require.NoError(t, err)
+		state, err := iStore.GetTimelineChainState(run.ID)
+		require.NoError(t, err)
+		return app.VerifyTimelineChain(events, receipts, state)
+	}
+
+	addEvent("first")
+	last := addEvent("second")
+	state, err := iStore.GetTimelineChainState(run.ID)
+	require.NoError(t, err)
+	require.Equal(t, app.TimelineChainState{HeadSeq: last.ChainSeq, HeadHash: last.Hash}, state)
+	require.True(t, verify().Valid)
+
+	_, err = db.Exec("DELETE FROM IR_TimelineEvent WHERE ID = $1", last.ID)
+	require.NoError(t, err)
+	require.False(t, verify().Valid, "the newest event was removed")
+
+	next := addEvent("third")
+	require.Equal(t, last.ChainSeq+1, next.ChainSeq, "chaining continues from the recorded head")
+	require.False(t, verify().Valid, "a new event does not hide the removal")
+}
+
 func TestMigration_0_77_0_TimelineEventSummaryText(t *testing.T) {
 	db := setupTestDB(t)
 	sqlStore := setupTables(t, db)
 
-	last := migrateUpToVersion(t, sqlStore, "0.77.0")
+	target := slices.IndexFunc(migrations, func(m Migration) bool { return m.toVersion.String() == "0.77.0" })
+	require.NotEqual(t, -1, target)
+	summaryType := func() string {
+		var dataType string
+		require.NoError(t, sqlStore.db.Get(&dataType, `
+			SELECT data_type FROM information_schema.columns
+			WHERE table_schema = current_schema() AND table_name = 'ir_timelineevent' AND column_name = 'summary'`))
+		return dataType
+	}
+
+	for i := range target {
+		runLegacyMigration(t, sqlStore, i)
+	}
+	require.Equal(t, "character varying", summaryType())
+	runLegacyMigration(t, sqlStore, target)
+	require.Equal(t, "text", summaryType())
+	for i := target + 1; i < len(migrations); i++ {
+		runLegacyMigration(t, sqlStore, i)
+	}
 
 	mockCtrl := gomock.NewController(t)
 	runStore := NewPlaybookRunStore(PluginAPIClient{
@@ -297,11 +359,6 @@ func TestMigration_0_77_0_TimelineEventSummaryText(t *testing.T) {
 	_, err = runStore.CreateTimelineEvent(newEvent("checked off checklist item \"short\""))
 	require.NoError(t, err)
 	_, err = runStore.CreateTimelineEvent(newEvent(longSummary))
-	require.Error(t, err, "a 0.76.0 schema cannot store a summary over 256 characters")
-
-	runLegacyMigration(t, sqlStore, last)
-
-	_, err = runStore.CreateTimelineEvent(newEvent(longSummary))
 	require.NoError(t, err)
 
 	events, err := runStore.GetTimelineChain(run.ID)
@@ -310,9 +367,9 @@ func TestMigration_0_77_0_TimelineEventSummaryText(t *testing.T) {
 	require.Equal(t, "checked off checklist item \"short\"", events[0].Summary)
 	require.Equal(t, longSummary, events[1].Summary)
 
-	legacy, err := runStore.GetUnchainedTimelineEventCount(run.ID)
+	state, err := runStore.GetTimelineChainState(run.ID)
 	require.NoError(t, err)
-	verification := app.VerifyTimelineChain(events, nil, legacy)
+	verification := app.VerifyTimelineChain(events, nil, state)
 	require.True(t, verification.Valid, verification.Reason)
 	require.Equal(t, 2, verification.ChainedEvents)
 }
@@ -331,10 +388,10 @@ func migrateUpToVersion(t *testing.T, sqlStore *SQLStore, version string) int {
 	return 0
 }
 
-func TestMigration_0_78_0_UserTextColumnsText(t *testing.T) {
+func TestMigration_0_79_0_UserTextColumnsText(t *testing.T) {
 	db := setupTestDB(t)
 	sqlStore := setupTables(t, db)
-	target := migrateUpToVersion(t, sqlStore, "0.78.0")
+	target := migrateUpToVersion(t, sqlStore, "0.79.0")
 
 	mockCtrl := gomock.NewController(t)
 	pluginAPIClient := PluginAPIClient{
@@ -371,11 +428,11 @@ func TestMigration_0_78_0_UserTextColumnsText(t *testing.T) {
 	_, err = runStore.CreateTimelineEvent(newEvent(`{"title":"short"}`))
 	require.NoError(t, err)
 	_, err = runStore.CreateTimelineEvent(newEvent(longDetails))
-	require.Error(t, err, "a 0.77.0 schema cannot store details over 4096 characters")
+	require.Error(t, err, "a 0.78.0 schema cannot store details over 4096 characters")
 	_, err = runStore.CreatePlaybookRun(NewBuilder(nil).WithDescription(longText).ToPlaybookRun())
-	require.Error(t, err, "a 0.77.0 schema cannot store a run summary over 4096 characters")
+	require.Error(t, err, "a 0.78.0 schema cannot store a run summary over 4096 characters")
 	_, err = playbookStore.Create(NewPBBuilder().WithDescription(longText).ToPlaybook())
-	require.Error(t, err, "a 0.77.0 schema cannot store a playbook description over 4096 characters")
+	require.Error(t, err, "a 0.78.0 schema cannot store a playbook description over 4096 characters")
 
 	runLegacyMigration(t, sqlStore, target)
 
@@ -400,9 +457,9 @@ func TestMigration_0_78_0_UserTextColumnsText(t *testing.T) {
 	require.Equal(t, `{"title":"short"}`, events[0].Details)
 	require.Equal(t, longDetails, events[1].Details)
 
-	legacy, err := runStore.GetUnchainedTimelineEventCount(run.ID)
+	state, err := runStore.GetTimelineChainState(run.ID)
 	require.NoError(t, err)
-	verification := app.VerifyTimelineChain(events, nil, legacy)
+	verification := app.VerifyTimelineChain(events, nil, state)
 	require.True(t, verification.Valid, verification.Reason)
 	require.Equal(t, 2, verification.ChainedEvents)
 }

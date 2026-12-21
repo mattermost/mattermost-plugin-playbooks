@@ -50,6 +50,10 @@ func (s *stubRunStoreForCheckedState) UpdatePlaybookRun(run *PlaybookRun) (*Play
 	return s.UpdatePlaybookRunWithStateChanges(run, nil)
 }
 
+func (s *stubRunStoreForCheckedState) UpdatePlaybookRunIfUnchanged(run *PlaybookRun) (*PlaybookRun, error) {
+	return s.UpdatePlaybookRun(run)
+}
+
 func (s *stubRunStoreForCheckedState) UpdatePlaybookRunWithStateChanges(run *PlaybookRun, changes []ChecklistItemStateChange) (*PlaybookRun, error) {
 	s.updateCalls++
 	s.updatedRun = run.Clone()

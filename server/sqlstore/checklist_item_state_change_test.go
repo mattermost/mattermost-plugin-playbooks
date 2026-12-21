@@ -124,6 +124,51 @@ func TestChecklistItemStateChanges(t *testing.T) {
 		require.NoError(t, err)
 	})
 
+	t.Run("a checked update refuses a stale run but not a finished one", func(t *testing.T) {
+		run := createRun(t)
+		require.NoError(t, store.FinishPlaybookRun(run.ID, model.GetMillis()))
+		first, err := store.GetPlaybookRun(run.ID)
+		require.NoError(t, err)
+		second, err := store.GetPlaybookRun(run.ID)
+		require.NoError(t, err)
+
+		first.Checklists[0].Items[0].AIPrompt = "first"
+		_, err = store.UpdatePlaybookRunIfUnchanged(first)
+		require.NoError(t, err)
+
+		second.Checklists[0].Items[1].AIPrompt = "second"
+		_, err = store.UpdatePlaybookRunIfUnchanged(second)
+		require.ErrorIs(t, err, app.ErrPlaybookRunChanged)
+
+		stored, err := store.GetPlaybookRun(run.ID)
+		require.NoError(t, err)
+		assert.Equal(t, "first", stored.Checklists[0].Items[0].AIPrompt)
+		assert.Empty(t, stored.Checklists[0].Items[1].AIPrompt)
+	})
+
+	t.Run("a plain update from a stale copy keeps a prompt saved meanwhile", func(t *testing.T) {
+		run := createRun(t)
+		stale, err := store.GetPlaybookRun(run.ID)
+		require.NoError(t, err)
+		fresh, err := store.GetPlaybookRun(run.ID)
+		require.NoError(t, err)
+
+		fresh.Checklists[0].Items[0].AIPrompt = "saved"
+		_, err = store.UpdatePlaybookRunIfUnchanged(fresh)
+		require.NoError(t, err)
+
+		stale.StatusUpdateEnabled = !stale.StatusUpdateEnabled
+		stale.Checklists[0].Items = append(stale.Checklists[0].Items, app.ChecklistItem{ID: model.NewId(), Title: "copy", AIPrompt: "copied"})
+		_, err = store.UpdatePlaybookRun(stale)
+		require.NoError(t, err)
+
+		stored, err := store.GetPlaybookRun(run.ID)
+		require.NoError(t, err)
+		assert.Equal(t, stale.StatusUpdateEnabled, stored.StatusUpdateEnabled)
+		assert.Equal(t, "saved", stored.Checklists[0].Items[0].AIPrompt)
+		assert.Equal(t, "copied", stored.Checklists[0].Items[2].AIPrompt)
+	})
+
 	t.Run("a plain update of a finished run is not refused", func(t *testing.T) {
 		run := createRun(t)
 		require.NoError(t, store.FinishPlaybookRun(run.ID, model.GetMillis()))

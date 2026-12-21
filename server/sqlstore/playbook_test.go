@@ -316,6 +316,28 @@ func TestPlaybookStore_GetCorruptedRow(t *testing.T) {
 		require.Equal(t, int64(3600000), items[2].DueDate)
 	})
 
+	t.Run("a partial checklist update keeps AI prompts despite invalid stored timestamps", func(t *testing.T) {
+		id := createPlaybook(t)
+
+		_, err := db.Exec("UPDATE IR_Playbook SET ChecklistsJSON = $1 WHERE ID = $2",
+			`[{"id":"cl1","title":"checklist","items":[{"id":"i1","title":"old","state_modified":1.5,"ai_prompt":"Summarize {SEQ}"}]}]`, id)
+		require.NoError(t, err)
+
+		err = playbookStore.GraphqlUpdate(id, map[string]interface{}{
+			"ChecklistsJSON": []byte(`[{"id":"cl1","title":"checklist","items":[{"id":"i1","title":"renamed"},{"title":"new"}]}]`),
+		})
+		require.NoError(t, err)
+
+		actual, err := playbookStore.Get(id)
+		require.NoError(t, err)
+		items := actual.Checklists[0].Items
+		require.Len(t, items, 2)
+		require.Equal(t, "renamed", items[0].Title)
+		require.Equal(t, "Summarize {SEQ}", items[0].AIPrompt)
+		require.NotEmpty(t, items[1].ID)
+		require.Empty(t, items[1].AIPrompt)
+	})
+
 	t.Run("stored ChannelMode values outside the enum fall back to create_new_channel", func(t *testing.T) {
 		testCases := []struct {
 			name        string

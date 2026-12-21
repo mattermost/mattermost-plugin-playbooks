@@ -98,6 +98,7 @@ func NewPlaybookHandler(router *mux.Router, playbookService app.PlaybookService,
 	playbookRouter.HandleFunc("/export", withContext(handler.exportPlaybook)).Methods(http.MethodGet)
 	playbookRouter.HandleFunc("/duplicate", withContext(handler.duplicatePlaybook)).Methods(http.MethodPost)
 	playbookRouter.HandleFunc("/timing", withContext(handler.updatePlaybookTiming)).Methods(http.MethodPut)
+	playbookRouter.HandleFunc("/checklist_items/{itemID:[A-Za-z0-9]+}/ai_prompt", withContext(handler.setChecklistItemAIPrompt)).Methods(http.MethodPut)
 
 	// Favoriting only requires PlaybookView (same as GraphQL updatePlaybookFavorite).
 	playbookRouter.HandleFunc("/favorite", withContext(handler.addPlaybookFavorite)).Methods(http.MethodPut)
@@ -224,10 +225,55 @@ func (h *PlaybookHandler) validPlaybook(w http.ResponseWriter, logger logrus.Fie
 				h.HandleErrorWithCode(w, logger, http.StatusBadRequest, err.Error(), err)
 				return false
 			}
+			if err := app.ValidateChecklistItemAIPrompt(item.AIPrompt); err != nil {
+				h.HandleErrorWithCode(w, logger, http.StatusBadRequest, err.Error(), err)
+				return false
+			}
 		}
 	}
 
 	return true
+}
+
+func (h *PlaybookHandler) setChecklistItemAIPrompt(c *Context, w http.ResponseWriter, r *http.Request) {
+	vars := mux.Vars(r)
+	playbookID := vars["id"]
+	userID := r.Header.Get("Mattermost-User-ID")
+
+	playbook, err := h.playbookService.Get(playbookID)
+	if err != nil {
+		h.HandleError(w, c.logger, err)
+		return
+	}
+	if !h.PermissionsCheck(w, c.logger, h.permissions.PlaybookEdit(userID, playbook)) {
+		return
+	}
+
+	var params struct {
+		AIPrompt string `json:"ai_prompt"`
+	}
+	if err = json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&params); err != nil {
+		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "unable to decode request body", err)
+		return
+	}
+
+	if err = h.playbookService.SetChecklistItemAIPrompt(playbookID, vars["itemID"], params.AIPrompt, userID); err != nil {
+		handleAIPromptError(h.ErrorHandler, c.logger, w, err)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func handleAIPromptError(h *ErrorHandler, logger logrus.FieldLogger, w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, app.ErrAIPromptTooLong):
+		h.HandleErrorWithCode(w, logger, http.StatusBadRequest, err.Error(), err)
+	case errors.Is(err, app.ErrNotFound):
+		h.HandleErrorWithCode(w, logger, http.StatusNotFound, "Not found", err)
+	default:
+		h.HandleError(w, logger, err)
+	}
 }
 
 func (h *PlaybookHandler) createPlaybook(c *Context, w http.ResponseWriter, r *http.Request) {

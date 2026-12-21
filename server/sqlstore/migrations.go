@@ -1986,6 +1986,31 @@ var migrations = []Migration{
 		fromVersion: semver.MustParse("0.77.0"),
 		toVersion:   semver.MustParse("0.78.0"),
 		migrationFunc: func(e sqlx.Ext, sqlStore *SQLStore) error {
+			// The chain head is kept on the run, so removing the newest events no longer goes unnoticed.
+			if err := addColumnToPGTable(e, "IR_Incident", "TimelineHeadSeq", "BIGINT NOT NULL DEFAULT 0"); err != nil {
+				return errors.Wrapf(err, "failed adding column TimelineHeadSeq to IR_Incident")
+			}
+			if err := addColumnToPGTable(e, "IR_Incident", "TimelineHeadHash", "VARCHAR(64) NOT NULL DEFAULT ''"); err != nil {
+				return errors.Wrapf(err, "failed adding column TimelineHeadHash to IR_Incident")
+			}
+			if _, err := e.Exec(`
+				UPDATE IR_Incident i SET TimelineHeadSeq = h.ChainSeq, TimelineHeadHash = h.Hash
+				FROM (
+					SELECT DISTINCT ON (IncidentID) IncidentID, ChainSeq, Hash
+					FROM IR_TimelineEvent WHERE Hash <> ''
+					ORDER BY IncidentID, ChainSeq DESC
+				) h
+				WHERE i.ID = h.IncidentID
+			`); err != nil {
+				return errors.Wrapf(err, "failed recording timeline chain heads")
+			}
+			return nil
+		},
+	},
+	{
+		fromVersion: semver.MustParse("0.78.0"),
+		toVersion:   semver.MustParse("0.79.0"),
+		migrationFunc: func(e sqlx.Ext, sqlStore *SQLStore) error {
 			// These hold user text that outgrows the varchar(4096) set in 0.58.0: timeline details embed
 			// JSON-escaped titles and property values, and run summaries can be copied from a 65535
 			// character template. Length limits are enforced by the API instead.

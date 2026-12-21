@@ -80,6 +80,10 @@ func (s *phaseRunStore) CommitPhaseChange(change app.PhaseChange) ([]app.Timelin
 }
 
 // UpdatePlaybookRunWithStateChanges refuses a run that finished after it was loaded, as the SQL store does.
+func (s *phaseRunStore) UpdatePlaybookRunIfUnchanged(run *app.PlaybookRun) (*app.PlaybookRun, error) {
+	return s.UpdatePlaybookRun(run)
+}
+
 func (s *phaseRunStore) UpdatePlaybookRunWithStateChanges(run *app.PlaybookRun, _ []app.ChecklistItemStateChange) (*app.PlaybookRun, error) {
 	if s.finished {
 		return nil, app.ErrPlaybookRunNotActive

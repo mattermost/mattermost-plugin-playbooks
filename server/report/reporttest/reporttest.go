@@ -138,6 +138,20 @@ func RunScenarios() []RunScenario {
 	sections := TypicalRun()
 	sections.Sections = report.SectionFlags{ExecutiveSummary: true, StatusUpdates: true, Checklists: true}
 
+	// A customer template brands the report, reorders it and leaves sections out.
+	branded := TypicalRun()
+	branded.Template = report.Template{
+		ID:           "acme",
+		Name:         "ACME incident report",
+		Organization: "ACME Corp",
+		Logo:         "data:image/png;base64,iVBORw0KGgo=",
+		Letterhead:   "Security Operations\n1 Main Street",
+		Marking:      "CONFIDENTIAL // TLP:AMBER",
+		Footer:       "Prepared for the ACME board",
+		Sections:     []string{report.SectionTiming, report.SectionSummary, report.SectionTasks, report.SectionIntegrity},
+	}
+	branded.Sections = branded.Template.Restrict(branded.Sections)
+
 	en := Options("en", time.UTC)
 	byUsername := en
 	byUsername.NameFormat = model.ShowUsername
@@ -158,6 +172,7 @@ func RunScenarios() []RunScenario {
 		{"run_sections", sections, en},
 		{"run_retrospective_draft", retroDraft, en},
 		{"run_retrospective_canceled", retroCanceled, en},
+		{"run_branded", branded, en},
 	}
 }
 
@@ -244,9 +259,39 @@ func TypicalRun() report.RenderContext {
 		},
 		Transcript: []report.RenderPost{
 			{PostID: "tp1", AuthorID: "u1", CreateAt: Base + 2*minute, Message: "Looking into it. @channel"},
-			{PostID: "tp3", AuthorID: "u3", CreateAt: Base + 4*minute, Message: "Dashboards are red:\n\n```\nerror rate 40%\n```"},
+			{PostID: "tp3", AuthorID: "u3", CreateAt: Base + 4*minute, Message: "Dashboards are red:\n\n```\nerror rate 40%\n```", Files: []report.RenderFile{
+				{Name: "dashboard.png", Size: 240 * 1024},
+				{Unreadable: true},
+			}},
 			{PostID: "tp2", AuthorID: "u2", CreateAt: Base + 6*minute, Message: "Same here.", RootID: "tp1"},
 			{PostID: "tp4", AuthorID: "u3", CreateAt: Base + 8*minute, Message: "Following up on the earlier thread.", RootID: "missing"},
+		},
+		Coverage: report.RenderCoverage{SystemMessages: 2, EditedMessages: 1, HiddenTasks: 1},
+		Timing: &report.RenderTiming{
+			DurationMs: 2*hour + 15*minute,
+			WaitingMs:  20 * minute,
+			Metrics: []report.RenderTimingMetric{
+				{Name: "Time to acknowledge", IndustryName: "MTTA", TargetMs: 15 * minute, ValueMs: 10 * minute, Status: "met"},
+				{Name: "Time to resolve", IndustryName: "MTTR", TargetMs: 2 * hour, ValueMs: 2 * hour, Status: "missed", Reopened: true},
+				{Name: "Time to retro", Status: "not_started"},
+			},
+			Tasks: []report.RenderTaskTiming{
+				{Title: "Page on-call", StartedAt: Base + 2*minute, FinishedAt: Base + 10*minute},
+				{Title: "Notify stakeholders", StartedAt: Base + 12*minute, BlockCount: 1, BlockedMs: 20 * minute},
+				{Title: "Close incident", StartedAt: Base + hour, FinishedAt: Base + 2*hour, Reopened: true},
+			},
+		},
+		Integrity: &report.RenderIntegrity{
+			Valid:           true,
+			ChainedEvents:   10,
+			ReceiptsChecked: 2,
+			HeadSeq:         10,
+			HeadHash:        "9f2c4e1b7a3d5f60c8e2b4a6d1f3e5c7a9b0d2f4e6c8a1b3d5f7e9c0a2b4d6f8",
+			VerifiedAt:      GeneratedAt,
+			Receipts: []report.RenderReceipt{
+				{Kind: "status_update", Seq: 6, HeadHash: "4b7e1c9a2d5f8e3b6c0a1d4f7e2b5c8a9d3f6e1b4c7a0d2f5e8b1c4a7d0e3f6b", At: Base + 45*minute, ActorID: "u2"},
+				{Kind: "run_finished", Seq: 10, HeadHash: "9f2c4e1b7a3d5f60c8e2b4a6d1f3e5c7a9b0d2f4e6c8a1b3d5f7e9c0a2b4d6f8", At: Base + 2*hour + 15*minute, ActorID: "u1"},
+			},
 		},
 		Users:             users(),
 		GeneratedAtMillis: GeneratedAt,
@@ -290,6 +335,14 @@ func RedactedRun() report.RenderContext {
 		Transcript: []report.RenderPost{
 			{PostID: "tp1", AuthorID: "u4", CreateAt: Base + 2*minute, Message: "Seeing 500s from SSO."},
 			{PostID: "tp2", AuthorID: "u9", CreateAt: Base + 3*minute, Message: "Confirmed.", RootID: "tp1"},
+		},
+		Integrity: &report.RenderIntegrity{
+			Reason:          "an event was changed after it was recorded",
+			ChainedEvents:   1,
+			UnchainedEvents: 2,
+			HeadSeq:         1,
+			HeadHash:        "1a2b3c",
+			VerifiedAt:      GeneratedAt,
 		},
 		Users:             users(),
 		GeneratedAtMillis: GeneratedAt,

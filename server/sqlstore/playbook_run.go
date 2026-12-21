@@ -592,7 +592,13 @@ func (s *playbookRunStore) CreatePlaybookRun(playbookRun *app.PlaybookRun) (*app
 
 // UpdatePlaybookRun updates a playbook run.
 func (s *playbookRunStore) UpdatePlaybookRun(playbookRun *app.PlaybookRun) (*app.PlaybookRun, error) {
-	return s.updatePlaybookRun(playbookRun, nil, false)
+	return s.updatePlaybookRun(playbookRun, nil, false, false)
+}
+
+// UpdatePlaybookRunIfUnchanged updates a playbook run, failing with app.ErrPlaybookRunChanged when
+// the run was updated after playbookRun was loaded.
+func (s *playbookRunStore) UpdatePlaybookRunIfUnchanged(playbookRun *app.PlaybookRun) (*app.PlaybookRun, error) {
+	return s.updatePlaybookRun(playbookRun, nil, true, false)
 }
 
 // UpdatePlaybookRunWithStateChanges updates a playbook run and appends the checklist item state
@@ -600,10 +606,10 @@ func (s *playbookRunStore) UpdatePlaybookRun(playbookRun *app.PlaybookRun) (*app
 // after playbookRun was loaded, so the caller can reload the run and apply its change again, and with
 // app.ErrPlaybookRunNotActive when the run is finished.
 func (s *playbookRunStore) UpdatePlaybookRunWithStateChanges(playbookRun *app.PlaybookRun, changes []app.ChecklistItemStateChange) (*app.PlaybookRun, error) {
-	return s.updatePlaybookRun(playbookRun, changes, true)
+	return s.updatePlaybookRun(playbookRun, changes, true, true)
 }
 
-func (s *playbookRunStore) updatePlaybookRun(playbookRun *app.PlaybookRun, changes []app.ChecklistItemStateChange, failIfChanged bool) (*app.PlaybookRun, error) {
+func (s *playbookRunStore) updatePlaybookRun(playbookRun *app.PlaybookRun, changes []app.ChecklistItemStateChange, failIfChanged, failIfFinished bool) (*app.PlaybookRun, error) {
 	if playbookRun == nil {
 		return nil, errors.New("playbook run is nil")
 	}
@@ -618,15 +624,25 @@ func (s *playbookRunStore) updatePlaybookRun(playbookRun *app.PlaybookRun, chang
 	playbookRun = playbookRun.Clone()
 	playbookRun.Checklists = populateChecklistIDs(playbookRun.Checklists)
 
-	rawPlaybookRun, err := toSQLPlaybookRun(*playbookRun)
-	if err != nil {
-		return nil, err
-	}
 	tx, err := s.store.db.Beginx()
 	if err != nil {
 		return nil, errors.Wrap(err, "could not begin transaction")
 	}
 	defer s.store.finalizeTransaction(tx)
+
+	if !failIfChanged {
+		// AI prompts are only set through a checked write, so an unchecked one keeps the stored prompts.
+		stored, lockErr := lockStoredAIPrompts(tx, "IR_Incident", playbookRun.ID)
+		if lockErr != nil {
+			return nil, errors.Wrapf(lockErr, "failed to lock playbook run with id '%s'", playbookRun.ID)
+		}
+		app.RestoreAIPrompts(stored, playbookRun.Checklists)
+	}
+
+	rawPlaybookRun, err := toSQLPlaybookRun(*playbookRun)
+	if err != nil {
+		return nil, err
+	}
 
 	if failIfChanged {
 		var stored struct {
@@ -636,7 +652,7 @@ func (s *playbookRunStore) updatePlaybookRun(playbookRun *app.PlaybookRun, chang
 		if err = tx.Get(&stored, "SELECT UpdateAt, CurrentStatus FROM IR_Incident WHERE ID = $1 FOR UPDATE", playbookRun.ID); err != nil {
 			return nil, errors.Wrapf(err, "failed to lock playbook run with id '%s'", playbookRun.ID)
 		}
-		if stored.CurrentStatus == app.StatusFinished {
+		if failIfFinished && stored.CurrentStatus == app.StatusFinished {
 			return nil, app.ErrPlaybookRunNotActive
 		}
 		if stored.UpdateAt != loadedUpdateAt {
@@ -825,6 +841,9 @@ func (s *playbookRunStore) CommitPhaseChange(change app.PhaseChange) ([]app.Time
 		if _, err = s.store.execBuilder(tx, insert); err != nil {
 			return nil, errors.Wrapf(err, "failed to insert the phase events of run with id '%s'", change.PlaybookRunID)
 		}
+		if err = s.setTimelineHead(tx, change.PlaybookRunID, headSeq, headHash); err != nil {
+			return nil, err
+		}
 	}
 
 	if err = tx.Commit(); err != nil {
@@ -969,6 +988,9 @@ func (s *playbookRunStore) CreateTimelineEvent(event *app.TimelineEvent) (*app.T
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to insert timeline event")
 	}
+	if err = s.setTimelineHead(tx, event.PlaybookRunID, event.ChainSeq, event.Hash); err != nil {
+		return nil, err
+	}
 
 	if err = tx.Commit(); err != nil {
 		return nil, errors.Wrap(err, "could not commit timeline event")
@@ -977,30 +999,38 @@ func (s *playbookRunStore) CreateTimelineEvent(event *app.TimelineEvent) (*app.T
 	return event, nil
 }
 
-// lockTimelineHead serializes chain writes for the run until tx ends and returns the chain head.
+// lockTimelineHead serializes chain writes for the run until tx ends and returns the chain head
+// recorded on the run. The head is read from the run rather than the events, so removed events
+// leave a gap instead of being written over.
 func (s *playbookRunStore) lockTimelineHead(tx *sqlx.Tx, playbookRunID string) (int64, string, error) {
 	if _, err := tx.Exec("SELECT pg_advisory_xact_lock(hashtext($1))", "IR_TimelineEvent:"+playbookRunID); err != nil {
 		return 0, "", errors.Wrap(err, "failed to lock the timeline chain")
 	}
 
 	var head struct {
-		ChainSeq int64
-		Hash     string
+		TimelineHeadSeq  int64
+		TimelineHeadHash string
 	}
 	err := s.store.getBuilder(tx, &head, s.store.builder.
-		Select("ChainSeq", "Hash").
-		From("IR_TimelineEvent").
-		Where(sq.Eq{"IncidentID": playbookRunID}).
-		Where(sq.NotEq{"Hash": ""}).
-		OrderBy("ChainSeq DESC").
-		Limit(1))
+		Select("TimelineHeadSeq", "TimelineHeadHash").
+		From("IR_Incident").
+		Where(sq.Eq{"ID": playbookRunID}))
 	if err == sql.ErrNoRows {
 		return 0, "", nil
 	}
 	if err != nil {
 		return 0, "", errors.Wrap(err, "failed to read the timeline chain head")
 	}
-	return head.ChainSeq, head.Hash, nil
+	return head.TimelineHeadSeq, head.TimelineHeadHash, nil
+}
+
+// setTimelineHead records the chain's new head on the run, inside the tx that chained it.
+func (s *playbookRunStore) setTimelineHead(tx *sqlx.Tx, playbookRunID string, seq int64, hash string) error {
+	_, err := s.store.execBuilder(tx, sq.Update("IR_Incident").
+		Set("TimelineHeadSeq", seq).
+		Set("TimelineHeadHash", hash).
+		Where(sq.Eq{"ID": playbookRunID}))
+	return errors.Wrap(err, "failed to record the timeline chain head")
 }
 
 // GetTimelineChain returns all of the run's timeline events, deleted ones included.
@@ -1015,19 +1045,21 @@ func (s *playbookRunStore) GetTimelineChain(playbookRunID string) ([]app.Timelin
 	return events, nil
 }
 
-// GetUnchainedTimelineEventCount returns how many of the run's events predate the hash chain.
-func (s *playbookRunStore) GetUnchainedTimelineEventCount(playbookRunID string) (int, error) {
-	var count int
-	err := s.store.getBuilder(s.store.db, &count, sq.Select("UnchainedTimelineEvents").
+// GetTimelineChainState returns how many of the run's events predate the hash chain, and the
+// chain's recorded head.
+func (s *playbookRunStore) GetTimelineChainState(playbookRunID string) (app.TimelineChainState, error) {
+	var state app.TimelineChainState
+	err := s.store.getBuilder(s.store.db, &state, sq.
+		Select("UnchainedTimelineEvents AS UnchainedEvents", "TimelineHeadSeq AS HeadSeq", "TimelineHeadHash AS HeadHash").
 		From("IR_Incident").
 		Where(sq.Eq{"ID": playbookRunID}))
 	if err == sql.ErrNoRows {
-		return 0, errors.Wrapf(app.ErrNotFound, "playbook run %s not found", playbookRunID)
+		return state, errors.Wrapf(app.ErrNotFound, "playbook run %s not found", playbookRunID)
 	}
 	if err != nil {
-		return 0, errors.Wrap(err, "failed to get unchained timeline event count")
+		return state, errors.Wrap(err, "failed to get timeline chain state")
 	}
-	return count, nil
+	return state, nil
 }
 
 // CreateTimelineReceipt stores the run's current chain head.

@@ -76,6 +76,11 @@ jest.mock('src/hooks', () => ({
     useProfilesForRun: jest.fn(() => []),
 }));
 
+jest.mock('./ai_action', () => ({
+    __esModule: true,
+    default: () => null,
+}));
+
 jest.mock('src/hooks/redux', () => ({
     useAppSelector: () => 'current-user-id',
 }));

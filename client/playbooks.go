@@ -133,6 +133,18 @@ func (s *PlaybooksService) UpdatePartial(ctx context.Context, playbookID string,
 	return playbook, nil
 }
 
+// SetChecklistItemAIPrompt sets the AI prompt of the playbook checklist item with the given ID.
+func (s *PlaybooksService) SetChecklistItemAIPrompt(ctx context.Context, playbookID, itemID, prompt string) error {
+	updateURL := fmt.Sprintf("playbooks/%s/checklist_items/%s/ai_prompt", playbookID, itemID)
+	req, err := s.client.newAPIRequest(http.MethodPut, updateURL, map[string]string{"ai_prompt": prompt})
+	if err != nil {
+		return err
+	}
+
+	_, err = s.client.do(ctx, req, nil)
+	return err
+}
+
 func (s *PlaybooksService) Archive(ctx context.Context, playbookID string) error {
 	updateURL := fmt.Sprintf("playbooks/%s", playbookID)
 	req, err := s.client.newAPIRequest(http.MethodDelete, updateURL, nil)

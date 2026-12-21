@@ -62,6 +62,8 @@ const (
 
 	noAssigneeName = "No Assignee"
 
+	runUpdatePostType = "custom_run_update"
+
 	// runAudiencePerPage is the page size used to walk a run channel's members when
 	// resolving websocket recipients.
 	runAudiencePerPage = 200
@@ -1301,7 +1303,7 @@ func (s *PlaybookRunServiceImpl) buildStatusUpdatePost(statusUpdate, playbookRun
 
 	return &model.Post{
 		Message: statusUpdate,
-		Type:    "custom_run_update",
+		Type:    runUpdatePostType,
 		Props: map[string]interface{}{
 			"numTasksChecked": numTasksChecked,
 			"numTasks":        numTasks,
@@ -3639,6 +3641,11 @@ func (s *PlaybookRunServiceImpl) AddChecklistItem(playbookRunID, userID string, 
 		auditRec.AddErrorDesc(err.Error())
 		return err
 	}
+	if err := ValidateChecklistItemAIPrompt(checklistItem.AIPrompt); err != nil {
+		err := errors.Wrap(ErrMalformedPlaybookRun, err.Error())
+		auditRec.AddErrorDesc(err.Error())
+		return err
+	}
 	if err := ValidateRequirementsExclusiveOfTaskActions(checklistItem.Requirements, checklistItem.TaskActions); err != nil {
 		err := errors.Wrap(ErrMalformedPlaybookRun, err.Error())
 		auditRec.AddErrorDesc(err.Error())
@@ -3746,6 +3753,7 @@ func (s *PlaybookRunServiceImpl) skipChecklist(playbookRunID, userID string, tar
 	timestamp := model.GetMillis()
 	checklist := &playbookRunToModify.Checklists[checklistNumber]
 	var stateChanges []ChecklistItemStateChange
+	var handedBack []ChecklistItem
 	for itemNumber := range checklist.Items {
 		item := &checklist.Items[itemNumber]
 		item.LastSkipped = timestamp
@@ -3757,7 +3765,9 @@ func (s *PlaybookRunServiceImpl) skipChecklist(playbookRunID, userID string, tar
 		item.StateModified = timestamp
 		item.BlockedReason = ""
 		item.BlockedByUserIDs = nil
-		handBackFromBlocker(item, playbookRunToModify, timestamp)
+		if handBackFromBlocker(item, playbookRunToModify, timestamp) {
+			handedBack = append(handedBack, *item)
+		}
 		stateChanges = append(stateChanges, newChecklistItemStateChange(playbookRunID, userID, *checklist, *item, fromState, timestamp))
 	}
 	updateAllChecklistsAndItemsTimestamps([]Checklist{*checklist}, timestamp)
@@ -3767,6 +3777,13 @@ func (s *PlaybookRunServiceImpl) skipChecklist(playbookRunID, userID string, tar
 		return errors.Wrapf(err, "failed to update playbook run")
 	}
 
+	for _, item := range handedBack {
+		s.createBlockAssigneeEvent(playbookRunID, userID, item, true)
+	}
+	if len(handedBack) > 0 {
+		// Refetch so the WS payload carries the timeline events created above.
+		playbookRunToModify = nil
+	}
 	s.sendPlaybookRunObjectUpdatedWS(playbookRunID, originalRun, playbookRunToModify)
 
 	return nil
@@ -3786,6 +3803,7 @@ func (s *PlaybookRunServiceImpl) restoreChecklist(playbookRunID, userID string, 
 	timestamp := model.GetMillis()
 	checklist := &playbookRunToModify.Checklists[checklistNumber]
 	var stateChanges []ChecklistItemStateChange
+	var handedBack []ChecklistItem
 	for itemNumber := range checklist.Items {
 		item := &checklist.Items[itemNumber]
 		if item.State == ChecklistItemStateOpen {
@@ -3796,7 +3814,9 @@ func (s *PlaybookRunServiceImpl) restoreChecklist(playbookRunID, userID string, 
 		item.StateModified = timestamp
 		item.BlockedReason = ""
 		item.BlockedByUserIDs = nil
-		handBackFromBlocker(item, playbookRunToModify, timestamp)
+		if handBackFromBlocker(item, playbookRunToModify, timestamp) {
+			handedBack = append(handedBack, *item)
+		}
 		stateChanges = append(stateChanges, newChecklistItemStateChange(playbookRunID, userID, *checklist, *item, fromState, timestamp))
 	}
 	updateAllChecklistsAndItemsTimestamps([]Checklist{*checklist}, timestamp)
@@ -3806,6 +3826,13 @@ func (s *PlaybookRunServiceImpl) restoreChecklist(playbookRunID, userID string, 
 		return errors.Wrapf(err, "failed to update playbook run")
 	}
 
+	for _, item := range handedBack {
+		s.createBlockAssigneeEvent(playbookRunID, userID, item, true)
+	}
+	if len(handedBack) > 0 {
+		// Refetch so the WS payload carries the timeline events created above.
+		playbookRunToModify = nil
+	}
 	s.sendPlaybookRunObjectUpdatedWS(playbookRunID, originalRun, playbookRunToModify)
 
 	return nil

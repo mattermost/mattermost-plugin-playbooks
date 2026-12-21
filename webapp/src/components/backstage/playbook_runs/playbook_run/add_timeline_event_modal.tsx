@@ -30,6 +30,8 @@ const AddTimelineEventModal = ({playbookRunId, open, onClose}: Props) => {
     const [details, setDetails] = useState('');
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState('');
+    const activeRunId = useRef(playbookRunId);
+    activeRunId.current = playbookRunId;
 
     useEffect(() => {
         if (open) {
@@ -54,11 +56,14 @@ const AddTimelineEventModal = ({playbookRunId, open, onClose}: Props) => {
         if (!canSave) {
             return;
         }
+        const runId = playbookRunId;
         setSaving(true);
         setError('');
         try {
-            await clientAddTimelineEvent(playbookRunId, {event_at: eventAtMillis, summary: summary.trim(), details: details.trim()});
-            onClose();
+            await clientAddTimelineEvent(runId, {event_at: eventAtMillis, summary: summary.trim(), details: details.trim()});
+            if (activeRunId.current === runId) {
+                onClose();
+            }
         } catch {
             setError(formatMessage({defaultMessage: "Couldn't add the event. Try again."}));
         } finally {

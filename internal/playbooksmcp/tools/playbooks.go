@@ -51,6 +51,7 @@ type CreatePlaybookItem struct {
 	Title       string `json:"title"`
 	Description string `json:"description,omitempty"`
 	Command     string `json:"command,omitempty"`
+	AIPrompt    string `json:"ai_prompt,omitempty" jsonschema:"Optional request a user can send to an AI agent from this task. May use run variables such as {OWNER}, {SEQ}, {RUN_DATE} or a run attribute name in braces."`
 	AssigneeID  string `json:"assignee_id,omitempty"`
 	DueDate     int64  `json:"due_date,omitempty"`
 }
@@ -191,6 +192,9 @@ type playbookSummary struct {
 	TeamID   string `json:"team_id"`
 	Public   bool   `json:"public"`
 	DeleteAt int64  `json:"delete_at"`
+
+	ChannelMode string `json:"channel_mode,omitempty"`
+	ChannelID   string `json:"channel_id,omitempty"`
 }
 
 type listPlaybooksResponse struct {
@@ -201,7 +205,7 @@ type listPlaybooksResponse struct {
 }
 
 func (p *PlaybooksToolProvider) addMCPHelperPlaybookTools(server *mcphelper.Server) {
-	addMCPHelperTool(server, p.clientFactory, "create_playbook", "Create a Mattermost Playbook in a team with optional stages/checklists, tasks, members, invitations, default owner, broadcast settings, metrics, run channel options, and webhooks. Returns the created playbook and browser URL.", toolCreatePlaybook)
+	addMCPHelperTool(server, p.clientFactory, "create_playbook", "Create a Mattermost Playbook in a team with optional stages/checklists, tasks, members, invitations, default owner, broadcast settings, metrics, run channel options, and webhooks. Returns the created playbook and browser URL. If one of the built-in templates from list_playbook_templates fits, use create_playbook_from_template instead.", toolCreatePlaybook)
 	addMCPHelperTool(server, p.clientFactory, "list_playbooks", "List playbook templates with optional team and search filters. Use this first when you know a template title or team but do not yet know the playbook_id. Example: {\"team_id\": \"team123...\", \"search_term\": \"Incident\", \"per_page\": 10}", toolListPlaybooks)
 	addMCPHelperTool(server, p.clientFactory, "get_playbook", "Get full details for a playbook template, including checklists and task indexes. Use this to confirm the playbook_id and the zero-based checklist_number/item_number values before mutating tasks. Example: {\"playbook_id\": \"abc123...\"}", toolGetPlaybook)
 	addMCPHelperTool(server, p.clientFactory, "create_playbook_attribute", "Create an attribute/property field on an existing playbook template. If you do not already know the playbook_id, call list_playbooks first. Supported types are text, select, multiselect, date, user, and multiuser. Select and multiselect attributes require attrs.options. Returns the created field as formatted JSON. Example: {\"playbook_id\": \"abc123...\", \"name\": \"Severity\", \"type\": \"select\", \"attrs\": {\"visibility\": \"always\", \"sort_order\": 1, \"options\": [{\"name\": \"High\", \"color\": \"red\"}]}}", toolCreatePlaybookAttribute)
@@ -1064,6 +1068,9 @@ func buildCreatePlaybookItems(items []CreatePlaybookItem, playbook map[string]an
 			"title":       strings.TrimSpace(item.Title),
 			"description": item.Description,
 			"command":     item.Command,
+		}
+		if item.AIPrompt != "" {
+			m["ai_prompt"] = item.AIPrompt
 		}
 		if item.AssigneeID != "" {
 			m["assignee_id"] = item.AssigneeID

@@ -217,6 +217,59 @@ func TestPlaybookEdit(t *testing.T) {
 	})
 }
 
+func TestPublicPlaybookNonMemberUsesDefaultMemberRole(t *testing.T) {
+	const (
+		teamID     = "team-1"
+		userID     = "u-non-member"
+		schemeRole = "custom_playbook_member"
+	)
+
+	setup := func(t *testing.T, defaultMemberRole string, granted bool) (*permissionsTestFixture, Playbook) {
+		f := newPermissionsFixture(t)
+		f.api.On("HasPermissionToTeam", userID, teamID, model.PermissionViewTeam).Return(true).Maybe()
+		f.api.On("HasPermissionToTeam", userID, teamID, model.PermissionListTeamChannels).Return(true).Maybe()
+		f.api.On("HasPermissionToTeam", userID, teamID, mock.Anything).Return(false).Maybe()
+		expectedRole := defaultMemberRole
+		if expectedRole == "" {
+			expectedRole = PlaybookRoleMember
+		}
+		f.api.On("RolesGrantPermission", []string{expectedRole}, mock.AnythingOfType("string")).Return(granted)
+
+		return f, Playbook{
+			ID:                        "pb-1",
+			TeamID:                    teamID,
+			Public:                    true,
+			DefaultPlaybookAdminRole:  PlaybookRoleAdmin,
+			DefaultPlaybookMemberRole: defaultMemberRole,
+		}
+	}
+
+	t.Run("denied when the default member role lacks the permissions", func(t *testing.T) {
+		f, pb := setup(t, schemeRole, false)
+
+		assert.ErrorIs(t, f.svc.PlaybookManageProperties(userID, pb), ErrNoPermissions)
+		assert.ErrorIs(t, f.svc.PlaybookEdit(userID, pb), ErrNoPermissions)
+		assert.ErrorIs(t, f.svc.PlaybookManageMembers(userID, pb), ErrNoPermissions)
+		assert.ErrorIs(t, f.svc.RunCreate(userID, pb, ""), ErrNoPermissions)
+	})
+
+	t.Run("allowed when the default member role grants the permissions", func(t *testing.T) {
+		f, pb := setup(t, schemeRole, true)
+
+		assert.NoError(t, f.svc.PlaybookManageProperties(userID, pb))
+		assert.NoError(t, f.svc.PlaybookEdit(userID, pb))
+		assert.NoError(t, f.svc.PlaybookManageMembers(userID, pb))
+		assert.NoError(t, f.svc.RunCreate(userID, pb, ""))
+	})
+
+	t.Run("falls back to playbook_member when no default member role is set", func(t *testing.T) {
+		f, pb := setup(t, "", true)
+
+		assert.NoError(t, f.svc.PlaybookManageProperties(userID, pb))
+		assert.NoError(t, f.svc.RunCreate(userID, pb, ""))
+	})
+}
+
 func TestIsPlaybookAdmin_DefaultAdminRole(t *testing.T) {
 	const (
 		teamID  = "team-1"
@@ -715,6 +768,12 @@ func (s *stubRunService) SetAssigneeOnlyComplete(string, string, int, int, bool)
 func (s *stubRunService) SetCommandToChecklistItem(string, string, int, int, string) error {
 	panic("stubRunService: SetCommandToChecklistItem not implemented")
 }
+func (s *stubRunService) SetAIPromptToChecklistItem(string, string, int, int, string) error {
+	panic("stubRunService: SetAIPromptToChecklistItem not implemented")
+}
+func (s *stubRunService) ResolveChecklistItemAIPrompt(string, int, int) (string, error) {
+	panic("stubRunService: ResolveChecklistItemAIPrompt not implemented")
+}
 func (s *stubRunService) SetDueDate(string, string, int64, int, int) error {
 	panic("stubRunService: SetDueDate not implemented")
 }
@@ -915,6 +974,9 @@ func (s *stubPlaybookService) GetPlaybooksForTeam(RequesterInfo, string, Playboo
 }
 func (s *stubPlaybookService) Update(Playbook, string) error {
 	panic("stubPlaybookService: Update not implemented")
+}
+func (s *stubPlaybookService) SetChecklistItemAIPrompt(string, string, string, string) error {
+	panic("stubPlaybookService: SetChecklistItemAIPrompt not implemented")
 }
 func (s *stubPlaybookService) Archive(Playbook, string) error {
 	panic("stubPlaybookService: Archive not implemented")

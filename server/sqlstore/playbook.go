@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	sq "github.com/Masterminds/squirrel"
+	"github.com/jmoiron/sqlx"
 	"github.com/lib/pq"
 	"github.com/pkg/errors"
 	"github.com/sirupsen/logrus"
@@ -661,8 +662,18 @@ func (p *playbookStore) GraphqlUpdate(id string, setmap map[string]interface{}) 
 		return errors.New("id should not be empty")
 	}
 
+	tx, err := p.store.db.Beginx()
+	if err != nil {
+		return errors.Wrap(err, "could not begin transaction")
+	}
+	defer p.store.finalizeTransaction(tx)
+
 	if raw, exists := setmap["ChecklistsJSON"]; exists {
-		checklistsJSON, err := withChecklistItemIDs(raw.([]uint8))
+		checklistsJSON, err := keepStoredAIPrompts(tx, id, raw.([]uint8))
+		if err != nil {
+			return errors.Wrapf(err, "failed update playbook with id '%s'", id)
+		}
+		checklistsJSON, err = withChecklistItemIDs(checklistsJSON)
 		if err != nil {
 			return errors.Wrapf(err, "failed update playbook with id '%s'", id)
 		}
@@ -673,7 +684,7 @@ func (p *playbookStore) GraphqlUpdate(id string, setmap map[string]interface{}) 
 		setmap["ChecklistsJSON"] = checklistsJSON
 	}
 
-	_, err := p.store.execBuilder(p.store.db, sq.
+	_, err = p.store.execBuilder(tx, sq.
 		Update("IR_Playbook").
 		SetMap(setmap).
 		Where(sq.Eq{"ID": id}))
@@ -685,7 +696,32 @@ func (p *playbookStore) GraphqlUpdate(id string, setmap map[string]interface{}) 
 		return errors.Wrapf(err, "failed to update playbook with id '%s'", id)
 	}
 
-	return nil
+	return errors.Wrap(tx.Commit(), "could not commit transaction")
+}
+
+// keepStoredAIPrompts carries the stored AI prompts over to checklists from a partial update, which
+// never sets them. The row lock makes a concurrent prompt save wait and retry against this write.
+func keepStoredAIPrompts(tx *sqlx.Tx, id string, checklistsJSON []byte) ([]byte, error) {
+	stored, err := lockStoredAIPrompts(tx, "IR_Playbook", id)
+	if err != nil {
+		return nil, err
+	}
+	var next []app.Checklist
+	if err = json.Unmarshal(checklistsJSON, &next); err != nil {
+		return nil, errors.Wrap(err, "failed to decode checklists")
+	}
+	app.RestoreAIPrompts(stored, next)
+	return json.Marshal(next)
+}
+
+// lockStoredAIPrompts locks the row and returns its stored AI prompts by item ID.
+func lockStoredAIPrompts(tx *sqlx.Tx, table, id string) (map[string]string, error) {
+	var stored sql.NullString
+	err := tx.Get(&stored, "SELECT ChecklistsJSON::text FROM "+table+" WHERE ID = $1 FOR UPDATE", id)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, errors.Wrap(err, "failed to lock checklists")
+	}
+	return app.StoredAIPrompts([]byte(stored.String))
 }
 
 // Update updates a playbook
