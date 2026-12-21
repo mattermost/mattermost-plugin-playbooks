@@ -98,9 +98,9 @@ func (p *PermissionsService) getPlaybookRoleCached(cache teamPermCache, userID s
 		// Public playbooks are public to those who can list channels on a team. (Not guests)
 		if p.hasPermissionToTeam(cache, userID, playbook.TeamID, model.PermissionListTeamChannels) {
 			if playbook.DefaultPlaybookMemberRole == "" {
-				return []string{playbook.DefaultPlaybookMemberRole}
+				return []string{PlaybookRoleMember}
 			}
-			return []string{PlaybookRoleMember}
+			return []string{playbook.DefaultPlaybookMemberRole}
 		}
 	}
 
