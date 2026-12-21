@@ -39,6 +39,7 @@ import {useToaster} from 'src/components/backstage/toast_banner';
 import {useFileDragDetection} from 'src/components/backstage/file_drag_detection';
 import {FileUploadOverlay} from 'src/components/backstage/file_upload_overlay';
 
+import AskAICreatePlaybookButton from './ask_ai_create_playbook_button';
 import CheckboxInput from './runs_list/checkbox_input';
 import useConfirmPlaybookArchiveModal from './archive_playbook_modal';
 import NoContentPage from './playbook_list_getting_started';
@@ -257,6 +258,8 @@ const PlaybookList = (props: { firstTimeUserExperience?: boolean }) => {
                                         onClick={handleImportClick}
                                     />
                                     {inputImportPlaybook}
+                                    <HorizontalSpacer $size={12}/>
+                                    <AskAICreatePlaybookButton/>
                                     <HorizontalSpacer $size={12}/>
                                     <PlaybookModalButton/>
                                 </>

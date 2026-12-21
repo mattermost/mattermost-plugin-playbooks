@@ -26,7 +26,7 @@ export interface AttentionItem {
 // A run needs attention when it has blocked tasks or its scheduled status update is late.
 export const runsNeedingAttention = (runs: PlaybookRun[], now: number): AttentionItem[] => runs
     .map((run) => {
-        const blockedTasks = run.checklists.reduce((count, checklist) => count + checklist.items.filter((item) => item.state === ChecklistItemState.Blocked).length, 0);
+        const blockedTasks = run.checklists.reduce((count, checklist) => count + checklist.items.filter((item) => item.state === ChecklistItemState.Blocked && item.condition_action !== 'hidden').length, 0);
         const dueAt = run.last_status_update_at + Math.floor(run.previous_reminder / 1e6);
         const overdue = run.status_update_enabled && run.previous_reminder !== 0 && dueAt < now;
         return {runId: run.id, runName: run.name, blockedTasks, overdueSince: overdue ? dueAt : 0};

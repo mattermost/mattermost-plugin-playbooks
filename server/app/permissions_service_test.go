@@ -768,6 +768,12 @@ func (s *stubRunService) SetAssigneeOnlyComplete(string, string, int, int, bool)
 func (s *stubRunService) SetCommandToChecklistItem(string, string, int, int, string) error {
 	panic("stubRunService: SetCommandToChecklistItem not implemented")
 }
+func (s *stubRunService) SetAIPromptToChecklistItem(string, string, int, int, string) error {
+	panic("stubRunService: SetAIPromptToChecklistItem not implemented")
+}
+func (s *stubRunService) ResolveChecklistItemAIPrompt(string, int, int) (string, error) {
+	panic("stubRunService: ResolveChecklistItemAIPrompt not implemented")
+}
 func (s *stubRunService) SetDueDate(string, string, int64, int, int) error {
 	panic("stubRunService: SetDueDate not implemented")
 }
@@ -968,6 +974,9 @@ func (s *stubPlaybookService) GetPlaybooksForTeam(RequesterInfo, string, Playboo
 }
 func (s *stubPlaybookService) Update(Playbook, string) error {
 	panic("stubPlaybookService: Update not implemented")
+}
+func (s *stubPlaybookService) SetChecklistItemAIPrompt(string, string, string, string) error {
+	panic("stubPlaybookService: SetChecklistItemAIPrompt not implemented")
 }
 func (s *stubPlaybookService) Archive(Playbook, string) error {
 	panic("stubPlaybookService: Archive not implemented")

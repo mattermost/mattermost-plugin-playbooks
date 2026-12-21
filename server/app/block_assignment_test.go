@@ -72,6 +72,30 @@ func TestBlockingAssignsToTheBlocker(t *testing.T) {
 		assert.Nil(t, h.store.item().BlockHandback)
 	})
 
+	t.Run("skipping the whole checklist hands blocked tasks back and says so", func(t *testing.T) {
+		h, _ := newBlockedByService(t)
+		h.store.run.Checklists[0].Items[0].AssigneeID = "user1"
+		require.NoError(t, blockBy(h, "member1"))
+
+		require.NoError(t, h.svc.SkipChecklist("run1", "user1", 0))
+
+		assert.Equal(t, "user1", h.store.item().AssigneeID)
+		events := assigneeEvents(h)
+		require.Len(t, events, 2)
+		assert.Equal(t, "handed checklist item **Deploy the thing** back to **@actor** after it was unblocked", events[1].Summary)
+	})
+
+	t.Run("restoring the whole checklist hands blocked tasks back and says so", func(t *testing.T) {
+		h, _ := newBlockedByService(t)
+		h.store.run.Checklists[0].Items[0].AssigneeID = "user1"
+		require.NoError(t, blockBy(h, "member1"))
+
+		require.NoError(t, h.svc.RestoreChecklist("run1", "user1", 0))
+
+		assert.Equal(t, "user1", h.store.item().AssigneeID)
+		require.Len(t, assigneeEvents(h), 2)
+	})
+
 	t.Run("leaves the assignee alone when the blocker already has the task", func(t *testing.T) {
 		h, _ := newBlockedByService(t)
 		h.store.run.Checklists[0].Items[0].AssigneeID = "member1"

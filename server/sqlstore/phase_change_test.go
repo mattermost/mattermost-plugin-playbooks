@@ -93,7 +93,7 @@ func TestCommitPhaseChange(t *testing.T) {
 
 		chain, err := store.GetTimelineChain(run.ID)
 		require.NoError(t, err)
-		verification := app.VerifyTimelineChain(chain, nil, 0)
+		verification := app.VerifyTimelineChain(chain, nil, app.TimelineChainState{})
 		assert.True(t, verification.Valid, verification.Reason)
 		assert.Equal(t, len(chain), verification.ChainedEvents, "phase events are chained")
 	})

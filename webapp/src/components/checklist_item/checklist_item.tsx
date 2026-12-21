@@ -22,6 +22,7 @@ import {
     clientAddChecklistItem,
     clientEditChecklistItem,
     setAssigneeOnlyComplete as clientSetAssigneeOnlyComplete,
+    clientSetChecklistItemAIPrompt,
     clientSetChecklistItemCommand,
     setDueDate as clientSetDueDate,
     setAssignee,
@@ -63,6 +64,8 @@ import ChecklistItemDescription from './description';
 import ChecklistItemTitle from './title';
 import AssignTo, {EXTRA_OPTION_PREFIX_PROPERTY_USER, EXTRA_OPTION_PREFIX_ROLE} from './assign_to';
 import Command from './command';
+import AIAction from './ai_action';
+import {usePlaybookAIPrompts} from './playbook_ai_prompts';
 import {CancelSaveButtons, CheckBoxButton} from './inputs';
 import {DueDateButton} from './duedate';
 import ConditionIndicator from './condition_indicator';
@@ -188,6 +191,11 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
     const [titleValue, setTitleValue] = useState(props.checklistItem.title);
     const [descValue, setDescValue] = useState(props.checklistItem.description);
     const [command, setCommand] = useState(props.checklistItem.command);
+    const playbookAIPrompts = usePlaybookAIPrompts();
+    const savedAIPrompt = props.playbookRunId ? (props.checklistItem.ai_prompt ?? '') : (playbookAIPrompts?.prompts[props.checklistItem.id ?? ''] ?? '');
+    const [aiPrompt, setAIPrompt] = useState(savedAIPrompt);
+    const [aiPromptSaving, setAIPromptSaving] = useState(false);
+    const canHaveAIPrompt = !props.newItem && Boolean(props.playbookRunId || (playbookAIPrompts && props.checklistItem.id));
     const [taskActions, setTaskActions] = useState(props.checklistItem.task_actions);
     const [assigneeID, setAssigneeID] = useState(props.checklistItem.assignee_id);
     const [assigneeType, setAssigneeType] = useState(props.checklistItem.assignee_type || '');
@@ -254,6 +262,10 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
     useUpdateEffect(() => {
         setCommand(props.checklistItem.command);
     }, [props.checklistItem.command]);
+
+    useUpdateEffect(() => {
+        setAIPrompt(savedAIPrompt);
+    }, [savedAIPrompt]);
 
     useUpdateEffect(() => {
         setAssigneeID(props.checklistItem.assignee_id);
@@ -529,6 +541,31 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
         props.onUpdateChecklistItem?.(newItem);
     };
 
+    const onAIPromptChange = async (newPrompt: string) => {
+        if (aiPromptSaving) {
+            return;
+        }
+        const previous = aiPrompt;
+        setAIPrompt(newPrompt);
+        setAIPromptSaving(true);
+        try {
+            if (props.playbookRunId) {
+                await clientSetChecklistItemAIPrompt(props.playbookRunId, props.checklistNum, props.itemNum, newPrompt);
+            } else if (props.checklistItem.id) {
+                await playbookAIPrompts?.setPrompt(props.checklistItem.id, newPrompt);
+            }
+        } catch (err) {
+            if (isMounted.current) {
+                setAIPrompt((shown) => (shown === newPrompt ? previous : shown));
+                reportSaveError(err);
+            }
+        } finally {
+            if (isMounted.current) {
+                setAIPromptSaving(false);
+            }
+        }
+    };
+
     const onTaskActionsChange = async (newTaskActions: TaskActionType[]) => {
         setTaskActions(newTaskActions);
         if (props.newItem) {
@@ -644,6 +681,24 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
                 isEditing={isEditing}
                 fieldNames={propertyFieldNames}
                 onChangeCommand={onCommandChange}
+            />
+        );
+    };
+
+    const renderAIAction = (): null | React.ReactNode => {
+        if (!canHaveAIPrompt || (!isEditing && !aiPrompt)) {
+            return null;
+        }
+        return (
+            <AIAction
+                prompt={aiPrompt}
+                playbookRunId={props.playbookRunId}
+                checklistNum={props.checklistNum}
+                itemNum={props.itemNum}
+                isEditing={isEditing}
+                disabled={savePending || aiPromptSaving || (playbookAIPrompts !== null && !playbookAIPrompts.ready) || (!isEditing && (props.readOnly || isSkipped()))}
+                fieldNames={propertyFieldNames}
+                onChangePrompt={onAIPromptChange}
             />
         );
     };
@@ -808,6 +863,7 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
             !assigneeID &&
             !hasRoleAssignee &&
             !command &&
+            !aiPrompt &&
             !dueDate &&
             !haveTaskActions
         ) {
@@ -820,6 +876,7 @@ export const ChecklistItem = (props: ChecklistItemProps): React.ReactElement => 
                 {renderAssignTo()}
                 {renderDueDate()}
                 {renderCommand()}
+                {renderAIAction()}
                 {renderTaskActions()}
             </Row>
         );

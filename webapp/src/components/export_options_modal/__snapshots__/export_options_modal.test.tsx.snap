@@ -143,6 +143,34 @@ exports[`ExportOptionsModal matches snapshot 1`] = `
       </label>
       <label
         className="ToggleLabel-biakKb dckRqa"
+        data-testid="section-toggle-timing"
+        ref={null}
+      >
+        <input
+          checked={true}
+          onChange={[Function]}
+          type="checkbox"
+        />
+        <span>
+          Timing
+        </span>
+      </label>
+      <label
+        className="ToggleLabel-biakKb dckRqa"
+        data-testid="section-toggle-integrity"
+        ref={null}
+      >
+        <input
+          checked={true}
+          onChange={[Function]}
+          type="checkbox"
+        />
+        <span>
+          Timeline integrity
+        </span>
+      </label>
+      <label
+        className="ToggleLabel-biakKb dckRqa"
         data-testid="section-toggle-transcript"
         ref={null}
       >
@@ -212,20 +240,20 @@ exports[`ExportOptionsModal matches snapshot 1`] = `
     </div>
     <div
       aria-labelledby="export-time-zone-label"
-      className="TimeZoneField-biMtdG hgUnen"
+      className="OptionGroup-duuEb gMGQc"
       data-testid="time-zone-field"
       ref={null}
       role="radiogroup"
     >
       <span
-        className="TimeZoneLabel-bisvyy dUeeyo"
+        className="OptionGroupLabel-jaLoDB eoFPsb"
         id="export-time-zone-label"
         ref={null}
       >
         Time zone
       </span>
       <label
-        className="TimeZoneRadio-jUJLQN hFDCmF"
+        className="OptionRadio-kyRRTJ cZJUDP"
         data-testid="time-zone-user"
         ref={null}
       >
@@ -238,7 +266,7 @@ exports[`ExportOptionsModal matches snapshot 1`] = `
         Your time zone (Europe/Berlin)
       </label>
       <label
-        className="TimeZoneRadio-jUJLQN hFDCmF"
+        className="OptionRadio-kyRRTJ cZJUDP"
         data-testid="time-zone-utc"
         ref={null}
       >

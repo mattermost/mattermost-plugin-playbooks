@@ -150,6 +150,7 @@ type ChecklistItem struct {
 	AssigneeOnlyComplete    bool              `json:"assignee_only_complete"`
 	Command                 string            `json:"command"`
 	CommandLastRun          int64             `json:"command_last_run"`
+	AIPrompt                string            `json:"ai_prompt"`
 	Description             string            `json:"description"`
 	LastSkipped             int64             `json:"delete_at"`
 	DueDate                 int64             `json:"due_date"`

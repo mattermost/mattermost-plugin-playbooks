@@ -120,6 +120,10 @@ func (s *stubRunStoreGetOnly) CreatePlaybookRun(_ *PlaybookRun) (*PlaybookRun, e
 func (s *stubRunStoreGetOnly) UpdatePlaybookRun(_ *PlaybookRun) (*PlaybookRun, error) {
 	panic("not implemented")
 }
+func (s *stubRunStoreGetOnly) UpdatePlaybookRunIfUnchanged(run *PlaybookRun) (*PlaybookRun, error) {
+	return s.UpdatePlaybookRun(run)
+}
+
 func (s *stubRunStoreGetOnly) UpdatePlaybookRunWithStateChanges(_ *PlaybookRun, _ []ChecklistItemStateChange) (*PlaybookRun, error) {
 	panic("not implemented")
 }
@@ -221,7 +225,7 @@ func (s *stubRunStoreGetOnly) GetTimelineEventsByIDs(_ []string) ([]TimelineEven
 func (s *stubRunStoreGetOnly) GetTimelineChain(_ string) ([]TimelineEvent, error) {
 	panic("not implemented")
 }
-func (s *stubRunStoreGetOnly) GetUnchainedTimelineEventCount(_ string) (int, error) {
+func (s *stubRunStoreGetOnly) GetTimelineChainState(_ string) (TimelineChainState, error) {
 	panic("not implemented")
 }
 func (s *stubRunStoreGetOnly) CreateTimelineReceipt(_ TimelineReceipt) (*TimelineReceipt, error) {

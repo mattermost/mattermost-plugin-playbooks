@@ -28,9 +28,10 @@ var textTmpl string
 var runTemplate = template.Must(template.Must(template.Must(template.New("run_report").Funcs(template.FuncMap{
 	"markdown":       markdownToHTML,
 	"markdownInline": markdownInlineToHTML,
+	"logo":           logoURL,
+	"cssString":      cssString,
 	"avatarURI":      avatarURI,
 	"splitName":      splitName,
-	"cssString":      cssString,
 }).Parse(stylesTmpl)).Parse(textTmpl)).Parse(runReportTmpl))
 
 // cssString quotes s as a CSS string literal, hex-escaping anything that could
@@ -102,4 +103,12 @@ func markdownInlineToHTML(md string) template.HTML {
 		full = full[len("<p>") : len(full)-len("</p>")]
 	}
 	return template.HTML(full) //nolint:gosec
+}
+
+// logoURL lets a template logo, an image data URI, through as an image source.
+func logoURL(s string) template.URL {
+	if !report.IsLogoDataURI(s) {
+		return ""
+	}
+	return template.URL(s) //nolint:gosec
 }

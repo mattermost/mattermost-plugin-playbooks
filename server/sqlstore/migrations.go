@@ -1982,6 +1982,31 @@ var migrations = []Migration{
 			return nil
 		},
 	},
+	{
+		fromVersion: semver.MustParse("0.77.0"),
+		toVersion:   semver.MustParse("0.78.0"),
+		migrationFunc: func(e sqlx.Ext, sqlStore *SQLStore) error {
+			// The chain head is kept on the run, so removing the newest events no longer goes unnoticed.
+			if err := addColumnToPGTable(e, "IR_Incident", "TimelineHeadSeq", "BIGINT NOT NULL DEFAULT 0"); err != nil {
+				return errors.Wrapf(err, "failed adding column TimelineHeadSeq to IR_Incident")
+			}
+			if err := addColumnToPGTable(e, "IR_Incident", "TimelineHeadHash", "VARCHAR(64) NOT NULL DEFAULT ''"); err != nil {
+				return errors.Wrapf(err, "failed adding column TimelineHeadHash to IR_Incident")
+			}
+			if _, err := e.Exec(`
+				UPDATE IR_Incident i SET TimelineHeadSeq = h.ChainSeq, TimelineHeadHash = h.Hash
+				FROM (
+					SELECT DISTINCT ON (IncidentID) IncidentID, ChainSeq, Hash
+					FROM IR_TimelineEvent WHERE Hash <> ''
+					ORDER BY IncidentID, ChainSeq DESC
+				) h
+				WHERE i.ID = h.IncidentID
+			`); err != nil {
+				return errors.Wrapf(err, "failed recording timeline chain heads")
+			}
+			return nil
+		},
+	},
 }
 
 // backfillPlaybookChecklistItemIDs gives existing playbook tasks the stable IDs timing metrics

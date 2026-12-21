@@ -48,6 +48,9 @@ func (s *allocPlaybookServiceStub) GetChecklistsJSON(string) ([]byte, error) {
 func (s *allocPlaybookServiceStub) UpdateChecklistsIfUnchanged(string, []byte, []byte) (bool, error) {
 	panic("not called")
 }
+func (s *allocPlaybookServiceStub) SetChecklistItemAIPrompt(string, string, string, string) error {
+	panic("not called")
+}
 func (s *allocPlaybookServiceStub) RenamePropertyField(string, string, PropertyField) (*PropertyField, bool, error) {
 	panic("not called")
 }
