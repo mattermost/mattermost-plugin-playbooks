@@ -16,7 +16,6 @@ Mattermost Playbooks allows your team to create and run playbooks from within Ma
 | v12.1 | v2.12.3 | 2027-02-15 |
 | v12.0 | v2.12.3 | 2027-01-15 |
 | v11.7 ESR | v2.9.8 | 2027-05-15 |
-| v10.11 ESR | v2.4.8 | 2026-08-15 |
 
 ## Development Builds
 In your `mattermost-server` configuration (`config/config.json`), set the following values:
