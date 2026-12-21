@@ -276,6 +276,15 @@ type PlaybookRun struct {
 	TaskTotal     int `json:"task_total"`
 	TaskCompleted int `json:"task_completed"`
 
+	// IsFavorite is populated on list responses when requested; not persisted on the run row.
+	IsFavorite bool `json:"is_favorite"`
+
+	// Followers is populated on list responses when requested; not persisted on the run row.
+	Followers []string `json:"followers,omitempty"`
+
+	// PlaybookTitle is populated on list responses when requested; not persisted on the run row.
+	PlaybookTitle string `json:"playbook_title,omitempty"`
+
 	// Phases are computed from Checklists when UseChecklistsAsPhases is set; not persisted. They
 	// are only filled in on REST and websocket payloads, see PlaybookRunService.PopulatePhases.
 	Phases []RunPhase `json:"phases,omitempty"`
@@ -940,6 +949,7 @@ func (r *PlaybookRun) Clone() *PlaybookRun {
 
 	newPlaybookRun.PropertyFields = append([]PropertyField(nil), r.PropertyFields...)
 	newPlaybookRun.PropertyValues = append([]PropertyValue(nil), r.PropertyValues...)
+	newPlaybookRun.Followers = append([]string(nil), r.Followers...)
 
 	return &newPlaybookRun
 }
@@ -1218,6 +1228,14 @@ type TimelineEvent struct {
 	Hash     string `json:"-"`
 }
 
+// PlaybookRunSummary is the minimal view of a run returned by GetPlaybookRunsSummaries.
+type PlaybookRunSummary struct {
+	ID        string
+	Name      string
+	TeamID    string
+	ChannelID string
+}
+
 // GetPlaybookRunsResults collects the results of the GetPlaybookRuns call: the list of PlaybookRuns matching
 // the HeaderFilterOptions, and the TotalCount of the matching playbook runs before paging was applied.
 type GetPlaybookRunsResults struct {
@@ -1354,6 +1372,10 @@ type RunSlashCommandResult struct {
 type PlaybookRunService interface {
 	// GetPlaybookRuns returns filtered playbook runs and the total count before paging.
 	GetPlaybookRuns(requesterInfo RequesterInfo, options PlaybookRunFilterOptions) (*GetPlaybookRunsResults, error)
+
+	// GetPlaybookRunsSummaries returns the ID, name, channel and team of the runs matching the options,
+	// with the same filtering, permissions, sorting and paging as GetPlaybookRuns, without the total count.
+	GetPlaybookRunsSummaries(requesterInfo RequesterInfo, options PlaybookRunFilterOptions) ([]PlaybookRunSummary, error)
 
 	// CreatePlaybookRun persists a new playbook run. When a Playbook is provided, callers should
 	// call ResolveRunCreationParams first so template errors surface before a run number is consumed.
@@ -1607,6 +1629,9 @@ type PlaybookRunService interface {
 	// GetFollowers returns list of followers for a specific playbook run
 	GetFollowers(playbookRunID string) ([]string, error)
 
+	// GetFollowersForRuns returns followers keyed by run ID for the given run IDs.
+	GetFollowersForRuns(playbookRunIDs []string) (map[string][]string, error)
+
 	// RestorePlaybookRun reverts a run from the Finished state. If run was not in Finished state, the call is a noop.
 	RestorePlaybookRun(playbookRunID, userID string) error
 
@@ -1625,8 +1650,8 @@ type PlaybookRunService interface {
 	// GetPlaybookRunIDsForUser returns run ids where user is a participant or is following
 	GetPlaybookRunIDsForUser(userID string) ([]string, error)
 
-	// GraphqlUpdate taking a setmap for graphql
-	GraphqlUpdate(id string, setmap map[string]interface{}) error
+	// GraphqlUpdate updates fields from a setmap. userID is recorded as the acting user.
+	GraphqlUpdate(id, userID string, setmap map[string]interface{}) error
 
 	// ToggleRetrospectiveEnabled enables or disables the retrospective for the run.
 	ToggleRetrospectiveEnabled(playbookRunID, userID string, enabled bool) error
@@ -1639,6 +1664,10 @@ type PlaybookRunService interface {
 type PlaybookRunStore interface {
 	// GetPlaybookRuns returns filtered playbook runs and the total count before paging.
 	GetPlaybookRuns(requesterInfo RequesterInfo, options PlaybookRunFilterOptions) (*GetPlaybookRunsResults, error)
+
+	// GetPlaybookRunsSummaries returns the ID, name, channel and team of the runs matching the options,
+	// with the same filtering, permissions, sorting and paging as GetPlaybookRuns, without the total count.
+	GetPlaybookRunsSummaries(requesterInfo RequesterInfo, options PlaybookRunFilterOptions) ([]PlaybookRunSummary, error)
 
 	// CreatePlaybookRun creates a new playbook run. If playbook run has an ID, that ID will be used.
 	CreatePlaybookRun(playbookRun *PlaybookRun) (*PlaybookRun, error)
@@ -1734,6 +1763,9 @@ type PlaybookRunStore interface {
 
 	// GetFollowers returns list of followers for a specific playbook run
 	GetFollowers(playbookRunID string) ([]string, error)
+
+	// GetFollowersForRuns returns followers keyed by run ID for the given run IDs.
+	GetFollowersForRuns(playbookRunIDs []string) (map[string][]string, error)
 
 	// GetRunsActiveTotal returns number of active runs
 	GetRunsActiveTotal() (int64, error)
@@ -1879,7 +1911,10 @@ type PlaybookRunFilterOptions struct {
 	ActivitySince int64 `url:"since,omitempty"`
 
 	// Skip getting extra information (like timeline events and status posts). Used by GraphQL to limit the amount of data retrieved.
-	SkipExtras bool
+	SkipExtras bool `url:"skip_extras,omitempty"`
+
+	// SkipChecklists clears checklist payloads from list items after task progress is computed.
+	SkipChecklists bool `url:"skip_checklists,omitempty"`
 
 	// OmitEnded determines whether to omit runs that have ended (EndAt > 0).
 	// If true, only active runs (EndAt = 0) are returned.
@@ -1904,6 +1939,9 @@ func (o PlaybookRunFilterOptions) Validate() (PlaybookRunFilterOptions, error) {
 	options := o.Clone()
 
 	if options.PerPage <= 0 {
+		options.PerPage = PerPageDefault
+	}
+	if options.PerPage > PerPageDefault {
 		options.PerPage = PerPageDefault
 	}
 

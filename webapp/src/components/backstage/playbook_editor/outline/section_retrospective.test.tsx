@@ -4,6 +4,7 @@
 import React from 'react';
 import renderer from 'react-test-renderer';
 import {IntlProvider} from 'react-intl';
+import {waitFor} from '@testing-library/react';
 
 import SectionRetrospective from './section_retrospective';
 
@@ -18,7 +19,7 @@ jest.mock('src/hooks', () => ({
     usePlaybookAttributes: () => [],
 }));
 
-jest.mock('src/graphql/hooks', () => ({
+jest.mock('src/hooks/playbooks', () => ({
     useUpdatePlaybook: () => jest.fn(),
 }));
 
@@ -30,11 +31,13 @@ jest.mock('src/client', () => ({
     clientFetchPlaybook: (...args: any[]) => mockClientFetchPlaybook(...args),
 }));
 
+let mockMetricsProps: any;
 let metricsProps: {setPlaybook: (update: any) => Promise<void>} | null = null;
 
 jest.mock('src/components/backstage/playbook_edit/metrics/metrics', () => ({
     __esModule: true,
     default: (props: any) => {
+        mockMetricsProps = props;
         metricsProps = props;
         return <div data-testid='retrospective-metrics'/>;
     },
@@ -113,6 +116,81 @@ describe('SectionRetrospective', () => {
         expect(treeStr).toContain('retrospective-metrics');
         expect(treeStr).toContain('markdown-edit');
     });
+
+    it('does not persist a rejected metric edit with the next save', async () => {
+        const mockSave = mockSavePlaybook;
+        mockSave.mockReset();
+        const playbook = makePlaybook({
+            metrics: [
+                {id: 'metric-a', title: 'A'},
+                {id: 'metric-b', title: 'B'},
+            ],
+        });
+
+        renderWithIntl(
+            <SectionRetrospective
+                playbook={playbook}
+                refetch={jest.fn()}
+            />,
+        );
+
+        mockSave.mockRejectedValueOnce(new Error('rejected'));
+        await expect(mockMetricsProps.setPlaybook((pb: any) => ({
+            ...pb,
+            metrics: [{...pb.metrics[0], title: 'Renamed'}, pb.metrics[1]],
+        }))).rejects.toThrow('rejected');
+
+        mockSave.mockResolvedValueOnce(undefined);
+        await mockMetricsProps.setPlaybook((pb: any) => ({...pb, metrics: pb.metrics.slice(0, 1)}));
+
+        expect(mockSave).toHaveBeenCalledTimes(2);
+        expect(mockSave.mock.calls[1][0].metrics).toEqual([{id: 'metric-a', title: 'A'}]);
+    });
+
+    it('does not persist a rejected metric edit with a save queued behind it', async () => {
+        const mockSave = mockSavePlaybook;
+        mockSave.mockReset();
+        const playbook = makePlaybook({
+            metrics: [
+                {id: 'metric-a', title: 'A'},
+                {id: 'metric-b', title: 'B'},
+            ],
+        });
+
+        renderWithIntl(
+            <SectionRetrospective
+                playbook={playbook}
+                refetch={jest.fn()}
+            />,
+        );
+
+        let rejectRename: (err: Error) => void = () => undefined;
+        mockSave.mockImplementationOnce(() => new Promise((_, reject) => {
+            rejectRename = reject;
+        }));
+        mockSave.mockResolvedValueOnce(undefined);
+
+        const rename = mockMetricsProps.setPlaybook((pb: any) => ({
+            ...pb,
+            metrics: [{...pb.metrics[0], title: 'Renamed'}, pb.metrics[1]],
+        }));
+        const remove = mockMetricsProps.setPlaybook((pb: any) => ({
+            ...pb,
+            metrics: pb.metrics.filter((m: any) => m.id !== 'metric-b'),
+        }));
+
+        await waitFor(() => expect(mockSave).toHaveBeenCalledTimes(1));
+        rejectRename(new Error('rejected'));
+        await expect(rename).rejects.toThrow('rejected');
+        await remove;
+
+        expect(mockSave).toHaveBeenCalledTimes(2);
+        expect(mockSave.mock.calls[1][0].metrics).toEqual([{id: 'metric-a', title: 'A'}]);
+
+        mockSave.mockResolvedValueOnce(undefined);
+        await mockMetricsProps.setPlaybook((pb: any) => pb);
+        expect(mockSave.mock.calls[2][0].metrics).toEqual([{id: 'metric-a', title: 'A'}]);
+    });
 });
 
 describe('SectionRetrospective metric saves', () => {
@@ -156,14 +234,17 @@ describe('SectionRetrospective metric saves', () => {
         expect(refetch).toHaveBeenCalledTimes(1);
     });
 
-    it('runs the updater before anything is awaited', () => {
+    it('runs the updater before anything is awaited', async () => {
         renderSection();
         const updater = jest.fn((current: any) => ({...current, metrics: []}));
 
-        metricsProps!.setPlaybook(updater);
+        const pending = metricsProps!.setPlaybook(updater);
 
         expect(updater).toHaveBeenCalledTimes(1);
-        expect(mockClientFetchPlaybook).toHaveBeenCalledTimes(1);
         expect(mockSavePlaybook).not.toHaveBeenCalled();
+
+        await pending;
+        expect(mockClientFetchPlaybook).toHaveBeenCalledTimes(1);
+        expect(mockSavePlaybook).toHaveBeenCalledTimes(1);
     });
 });

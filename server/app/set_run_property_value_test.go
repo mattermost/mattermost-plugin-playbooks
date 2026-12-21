@@ -111,6 +111,9 @@ func (s *stubRunStoreGetOnly) GetPlaybookRun(playbookRunID string) (*PlaybookRun
 func (s *stubRunStoreGetOnly) GetPlaybookRuns(_ RequesterInfo, _ PlaybookRunFilterOptions) (*GetPlaybookRunsResults, error) {
 	panic("not implemented")
 }
+func (s *stubRunStoreGetOnly) GetPlaybookRunsSummaries(_ RequesterInfo, _ PlaybookRunFilterOptions) ([]PlaybookRunSummary, error) {
+	panic("not implemented")
+}
 func (s *stubRunStoreGetOnly) CreatePlaybookRun(_ *PlaybookRun) (*PlaybookRun, error) {
 	panic("not implemented")
 }
@@ -184,7 +187,10 @@ func (s *stubRunStoreGetOnly) UnfollowAllRuns(userID string) error {
 func (s *stubRunStoreGetOnly) UnfollowMultiple(_ string, _ []string) error { panic("not implemented") }
 func (s *stubRunStoreGetOnly) FollowBatch(_ string, _ []string) error      { panic("not implemented") }
 func (s *stubRunStoreGetOnly) GetFollowers(_ string) ([]string, error)     { panic("not implemented") }
-func (s *stubRunStoreGetOnly) GetRunsActiveTotal() (int64, error)          { panic("not implemented") }
+func (s *stubRunStoreGetOnly) GetFollowersForRuns(_ []string) (map[string][]string, error) {
+	panic("not implemented")
+}
+func (s *stubRunStoreGetOnly) GetRunsActiveTotal() (int64, error) { panic("not implemented") }
 func (s *stubRunStoreGetOnly) GetOverdueUpdateRunsTotal() (int64, error) {
 	panic("not implemented")
 }

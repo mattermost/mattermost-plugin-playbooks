@@ -18,7 +18,7 @@ const mockDispatch = jest.fn();
 const mockRefetch = jest.fn();
 
 jest.mock('src/hooks/redux', () => ({useAppDispatch: () => mockDispatch}));
-jest.mock('src/graphql/hooks', () => ({
+jest.mock('src/hooks/playbooks', () => ({
     usePlaybook: () => [{id: 'pb-1', delete_at: 0}, {loading: false, error: null, refetch: mockRefetch}],
 }));
 jest.mock('src/hooks', () => ({usePlaybookAttributes: () => mockProperties}));

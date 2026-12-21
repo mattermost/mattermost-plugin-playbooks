@@ -217,6 +217,59 @@ func TestPlaybookEdit(t *testing.T) {
 	})
 }
 
+func TestPublicPlaybookNonMemberUsesDefaultMemberRole(t *testing.T) {
+	const (
+		teamID     = "team-1"
+		userID     = "u-non-member"
+		schemeRole = "custom_playbook_member"
+	)
+
+	setup := func(t *testing.T, defaultMemberRole string, granted bool) (*permissionsTestFixture, Playbook) {
+		f := newPermissionsFixture(t)
+		f.api.On("HasPermissionToTeam", userID, teamID, model.PermissionViewTeam).Return(true).Maybe()
+		f.api.On("HasPermissionToTeam", userID, teamID, model.PermissionListTeamChannels).Return(true).Maybe()
+		f.api.On("HasPermissionToTeam", userID, teamID, mock.Anything).Return(false).Maybe()
+		expectedRole := defaultMemberRole
+		if expectedRole == "" {
+			expectedRole = PlaybookRoleMember
+		}
+		f.api.On("RolesGrantPermission", []string{expectedRole}, mock.AnythingOfType("string")).Return(granted)
+
+		return f, Playbook{
+			ID:                        "pb-1",
+			TeamID:                    teamID,
+			Public:                    true,
+			DefaultPlaybookAdminRole:  PlaybookRoleAdmin,
+			DefaultPlaybookMemberRole: defaultMemberRole,
+		}
+	}
+
+	t.Run("denied when the default member role lacks the permissions", func(t *testing.T) {
+		f, pb := setup(t, schemeRole, false)
+
+		assert.ErrorIs(t, f.svc.PlaybookManageProperties(userID, pb), ErrNoPermissions)
+		assert.ErrorIs(t, f.svc.PlaybookEdit(userID, pb), ErrNoPermissions)
+		assert.ErrorIs(t, f.svc.PlaybookManageMembers(userID, pb), ErrNoPermissions)
+		assert.ErrorIs(t, f.svc.RunCreate(userID, pb, ""), ErrNoPermissions)
+	})
+
+	t.Run("allowed when the default member role grants the permissions", func(t *testing.T) {
+		f, pb := setup(t, schemeRole, true)
+
+		assert.NoError(t, f.svc.PlaybookManageProperties(userID, pb))
+		assert.NoError(t, f.svc.PlaybookEdit(userID, pb))
+		assert.NoError(t, f.svc.PlaybookManageMembers(userID, pb))
+		assert.NoError(t, f.svc.RunCreate(userID, pb, ""))
+	})
+
+	t.Run("falls back to playbook_member when no default member role is set", func(t *testing.T) {
+		f, pb := setup(t, "", true)
+
+		assert.NoError(t, f.svc.PlaybookManageProperties(userID, pb))
+		assert.NoError(t, f.svc.RunCreate(userID, pb, ""))
+	})
+}
+
 func TestIsPlaybookAdmin_DefaultAdminRole(t *testing.T) {
 	const (
 		teamID  = "team-1"
@@ -618,6 +671,9 @@ func (s *stubRunService) SetRunPhaseDone(_, _, _ string, _ bool) error { return 
 func (s *stubRunService) GetPlaybookRuns(RequesterInfo, PlaybookRunFilterOptions) (*GetPlaybookRunsResults, error) {
 	panic("stubRunService: GetPlaybookRuns not implemented")
 }
+func (s *stubRunService) GetPlaybookRunsSummaries(RequesterInfo, PlaybookRunFilterOptions) ([]PlaybookRunSummary, error) {
+	panic("stubRunService: GetPlaybookRunsSummaries not implemented")
+}
 func (s *stubRunService) CreatePlaybookRun(*PlaybookRun, *Playbook, string, bool, string, map[string]json.RawMessage) (*PlaybookRun, error) {
 	panic("stubRunService: CreatePlaybookRun not implemented")
 }
@@ -838,6 +894,9 @@ func (s *stubRunService) UnfollowMultiple(string, []string) error {
 func (s *stubRunService) GetFollowers(string) ([]string, error) {
 	panic("stubRunService: GetFollowers not implemented")
 }
+func (s *stubRunService) GetFollowersForRuns([]string) (map[string][]string, error) {
+	panic("stubRunService: GetFollowersForRuns not implemented")
+}
 func (s *stubRunService) RestorePlaybookRun(string, string) error {
 	panic("stubRunService: RestorePlaybookRun not implemented")
 }
@@ -856,7 +915,7 @@ func (s *stubRunService) AddParticipants(string, []string, string, bool, bool) (
 func (s *stubRunService) GetPlaybookRunIDsForUser(string) ([]string, error) {
 	panic("stubRunService: GetPlaybookRunIDsForUser not implemented")
 }
-func (s *stubRunService) GraphqlUpdate(string, map[string]interface{}) error {
+func (s *stubRunService) GraphqlUpdate(string, string, map[string]interface{}) error {
 	panic("stubRunService: GraphqlUpdate not implemented")
 }
 func (s *stubRunService) MessageHasBeenPosted(*model.Post) {
@@ -958,13 +1017,16 @@ func (s *stubPlaybookService) ReorderPropertyFields(string, string, int) ([]Prop
 func (s *stubPlaybookService) IncrementRunNumber(string) (int64, error) {
 	panic("stubPlaybookService: IncrementRunNumber not implemented")
 }
-func (s *stubPlaybookService) GraphqlUpdate(string, map[string]interface{}) error {
+func (s *stubPlaybookService) GraphqlUpdate(string, map[string]interface{}, string) error {
 	panic("stubPlaybookService: GraphqlUpdate not implemented")
 }
-func (s *stubPlaybookService) AddPlaybookMember(string, string) error {
+func (s *stubPlaybookService) ValidateRunNumberPrefixUnique(string, string, string) error {
+	panic("stubPlaybookService: ValidateRunNumberPrefixUnique not implemented")
+}
+func (s *stubPlaybookService) AddPlaybookMember(string, string, string) error {
 	panic("stubPlaybookService: AddPlaybookMember not implemented")
 }
-func (s *stubPlaybookService) RemovePlaybookMember(string, string) error {
+func (s *stubPlaybookService) RemovePlaybookMember(string, string, string) error {
 	panic("stubPlaybookService: RemovePlaybookMember not implemented")
 }
 func (s *stubPlaybookService) AddMetric(string, PlaybookMetricConfig) error {

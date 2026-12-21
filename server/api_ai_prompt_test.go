@@ -80,6 +80,34 @@ func TestChecklistItemAIPrompt(t *testing.T) {
 		require.NotEmpty(t, savedItems[2].ID, "a new task gets an ID so a prompt can be set on it")
 	})
 
+	t.Run("an editor save over PATCH keeps the prompts", func(t *testing.T) {
+		current, err := e.PlaybooksClient.Playbooks.Get(ctx, playbookID)
+		require.NoError(t, err)
+		updates := []client.PlaybookChecklistItemUpdate{}
+		for i, item := range current.Checklists[0].Items {
+			title := item.Title
+			if i == 0 {
+				title = "Summarize the incident"
+			}
+			updates = append(updates, client.PlaybookChecklistItemUpdate{ID: &item.ID, Title: title})
+		}
+		updates = append(updates, client.PlaybookChecklistItemUpdate{Title: "Another task"})
+
+		_, err = e.PlaybooksClient.Playbooks.UpdatePartial(ctx, playbookID, client.PlaybookUpdateOptions{
+			Checklists: &[]client.PlaybookChecklistUpdate{{Title: "Checklist", Items: updates}},
+		})
+		require.NoError(t, err)
+
+		saved, err := e.PlaybooksClient.Playbooks.Get(ctx, playbookID)
+		require.NoError(t, err)
+		savedItems := saved.Checklists[0].Items
+		require.Len(t, savedItems, 4)
+		require.Equal(t, "Summarize the incident", savedItems[0].Title)
+		require.Equal(t, prompt, savedItems[0].AIPrompt)
+		require.Empty(t, savedItems[1].AIPrompt)
+		require.NotEmpty(t, savedItems[3].ID, "a new task gets an ID so a prompt can be set on it")
+	})
+
 	t.Run("sets a prompt on a playbook task by ID", func(t *testing.T) {
 		err := e.PlaybooksClient.Playbooks.SetChecklistItemAIPrompt(ctx, playbookID, items[1].ID, "Draft a status update for {OWNER}")
 		require.NoError(t, err)

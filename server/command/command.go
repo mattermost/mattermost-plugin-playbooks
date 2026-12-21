@@ -42,6 +42,8 @@ const helpText = "###### Mattermost Playbooks Plugin - Slash Command Help\n" +
 
 const confirmPrompt = "CONFIRM"
 
+const availableCommandsDesc = "Available commands: run, finish, update, check, checkadd, checkremove, owner, info, timeline, todo, settings"
+
 // Register is a function that allows the runner to register commands with the mattermost server.
 type Register func(*model.Command) error
 
@@ -56,15 +58,14 @@ func getCommand(addTestCommands bool) *model.Command {
 		DisplayName:      "Playbook",
 		Description:      "Playbooks",
 		AutoComplete:     true,
-		AutoCompleteDesc: "Available commands: run, finish, update, check, list, owner, info, todo, settings",
+		AutoCompleteDesc: availableCommandsDesc,
 		AutoCompleteHint: "[command]",
 		AutocompleteData: getAutocompleteData(addTestCommands),
 	}
 }
 
 func getAutocompleteData(addTestCommands bool) *model.AutocompleteData {
-	command := model.NewAutocompleteData("playbook", "[command]",
-		"Available commands: run, finish, update, check, checkadd, checkremove, list, owner, info, timeline, todo, settings")
+	command := model.NewAutocompleteData("playbook", "[command]", availableCommandsDesc)
 
 	run := model.NewAutocompleteData("run", "", "Start a new run")
 	command.AddCommand(run)

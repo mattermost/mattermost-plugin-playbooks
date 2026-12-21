@@ -4,11 +4,15 @@
 package sqlstore
 
 import (
+	"slices"
+	"strings"
 	"testing"
 
+	"github.com/golang/mock/gomock"
 	"github.com/stretchr/testify/require"
 
 	"github.com/mattermost/mattermost-plugin-playbooks/server/app"
+	mock_sqlstore "github.com/mattermost/mattermost-plugin-playbooks/server/sqlstore/mocks"
 	"github.com/mattermost/mattermost/server/public/model"
 )
 
@@ -300,4 +304,71 @@ func TestPlaybookRunStore_TimelineChainTail(t *testing.T) {
 	next := addEvent("third")
 	require.Equal(t, last.ChainSeq+1, next.ChainSeq, "chaining continues from the recorded head")
 	require.False(t, verify().Valid, "a new event does not hide the removal")
+}
+
+func TestMigration_0_77_0_TimelineEventSummaryText(t *testing.T) {
+	db := setupTestDB(t)
+	sqlStore := setupTables(t, db)
+
+	target := slices.IndexFunc(migrations, func(m Migration) bool { return m.toVersion.String() == "0.77.0" })
+	require.NotEqual(t, -1, target)
+	summaryType := func() string {
+		var dataType string
+		require.NoError(t, sqlStore.db.Get(&dataType, `
+			SELECT data_type FROM information_schema.columns
+			WHERE table_schema = current_schema() AND table_name = 'ir_timelineevent' AND column_name = 'summary'`))
+		return dataType
+	}
+
+	for i := range target {
+		runLegacyMigration(t, sqlStore, i)
+	}
+	require.Equal(t, "character varying", summaryType())
+	runLegacyMigration(t, sqlStore, target)
+	require.Equal(t, "text", summaryType())
+	for i := target + 1; i < len(migrations); i++ {
+		runLegacyMigration(t, sqlStore, i)
+	}
+
+	mockCtrl := gomock.NewController(t)
+	runStore := NewPlaybookRunStore(PluginAPIClient{
+		KV:            mock_sqlstore.NewMockKVAPI(mockCtrl),
+		Configuration: mock_sqlstore.NewMockConfigurationAPI(mockCtrl),
+	}, sqlStore)
+
+	run := NewBuilder(nil).WithName("long summaries").ToPlaybookRun()
+	run, err := runStore.CreatePlaybookRun(run)
+	require.NoError(t, err)
+	createPlaybookRunChannel(t, sqlStore, run)
+
+	newEvent := func(summary string) *app.TimelineEvent {
+		now := model.GetMillis()
+		return &app.TimelineEvent{
+			PlaybookRunID: run.ID,
+			CreateAt:      now,
+			EventAt:       now,
+			EventType:     app.TaskStateModified,
+			Summary:       summary,
+			SubjectUserID: model.NewId(),
+			CreatorUserID: model.NewId(),
+		}
+	}
+	longSummary := "checked off checklist item \"" + strings.Repeat("a", 1000) + "\""
+
+	_, err = runStore.CreateTimelineEvent(newEvent("checked off checklist item \"short\""))
+	require.NoError(t, err)
+	_, err = runStore.CreateTimelineEvent(newEvent(longSummary))
+	require.NoError(t, err)
+
+	events, err := runStore.GetTimelineChain(run.ID)
+	require.NoError(t, err)
+	require.Len(t, events, 2)
+	require.Equal(t, "checked off checklist item \"short\"", events[0].Summary)
+	require.Equal(t, longSummary, events[1].Summary)
+
+	state, err := runStore.GetTimelineChainState(run.ID)
+	require.NoError(t, err)
+	verification := app.VerifyTimelineChain(events, nil, state)
+	require.True(t, verification.Valid, verification.Reason)
+	require.Equal(t, 2, verification.ChainedEvents)
 }

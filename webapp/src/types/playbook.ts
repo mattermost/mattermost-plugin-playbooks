@@ -1,11 +1,16 @@
 // Copyright (c) 2020-present Mattermost, Inc. All Rights Reserved.
 // See LICENSE.txt for license information.
 
-import {MetricType} from 'src/graphql/generated/graphql';
 import {PropertyField} from 'src/types/properties';
 import {PlaybookType, TimingMetric} from 'src/types/timing_metrics';
 
-export {MetricType};
+/** Matches the server MetricConfig type strings and the former GraphQL MetricType enum. */
+export const MetricType = {
+    MetricCurrency: 'metric_currency',
+    MetricDuration: 'metric_duration',
+    MetricInteger: 'metric_integer',
+} as const;
+export type MetricType = (typeof MetricType)[keyof typeof MetricType];
 
 // A phase a playbook defines by name, instead of using its task lists as phases.
 export interface CustomPhase {
@@ -36,6 +41,9 @@ export interface Playbook {
     default_playbook_admin_role?: string;
     active_runs: number;
     admin_only_edit: boolean;
+
+    /** Populated on list responses when include_favorite is requested. */
+    is_favorite?: boolean;
 }
 
 export interface PlaybookMember {
@@ -115,6 +123,8 @@ export interface FetchPlaybooksParams {
     direction?: 'asc' | 'desc';
     search_term?: string;
     with_archived?: boolean;
+    with_membership_only?: boolean;
+    include_favorite?: boolean;
 }
 
 export interface FetchPlaybooksReturn {

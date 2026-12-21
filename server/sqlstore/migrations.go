@@ -1974,6 +1974,18 @@ var migrations = []Migration{
 		fromVersion: semver.MustParse("0.76.0"),
 		toVersion:   semver.MustParse("0.77.0"),
 		migrationFunc: func(e sqlx.Ext, sqlStore *SQLStore) error {
+			// Summaries embed user-controlled text such as checklist item titles and can exceed the
+			// varchar(256) set in 0.58.0. Unlike changeColumnTypeToPGTable, a failure here must not be ignored.
+			if _, err := e.Exec("ALTER TABLE IR_TimelineEvent ALTER COLUMN Summary TYPE TEXT"); err != nil {
+				return errors.Wrapf(err, "failed changing type of column Summary in IR_TimelineEvent to TEXT")
+			}
+			return nil
+		},
+	},
+	{
+		fromVersion: semver.MustParse("0.77.0"),
+		toVersion:   semver.MustParse("0.78.0"),
+		migrationFunc: func(e sqlx.Ext, sqlStore *SQLStore) error {
 			// The chain head is kept on the run, so removing the newest events no longer goes unnoticed.
 			if err := addColumnToPGTable(e, "IR_Incident", "TimelineHeadSeq", "BIGINT NOT NULL DEFAULT 0"); err != nil {
 				return errors.Wrapf(err, "failed adding column TimelineHeadSeq to IR_Incident")

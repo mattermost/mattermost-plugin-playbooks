@@ -253,7 +253,7 @@ func (h *CategoryHandler) isFavorite(c *Context, w http.ResponseWriter, r *http.
 }
 
 func (h *CategoryHandler) getRunsCategory(teamID, userID string) (app.Category, error) {
-	runs, err := h.playbookRunService.GetPlaybookRuns(
+	runs, err := h.playbookRunService.GetPlaybookRunsSummaries(
 		app.RequesterInfo{
 			UserID: userID,
 			TeamID: teamID,
@@ -272,7 +272,7 @@ func (h *CategoryHandler) getRunsCategory(teamID, userID string) (app.Category, 
 	}
 
 	runCategoryItems := []app.CategoryItem{}
-	for _, run := range runs.Items {
+	for _, run := range runs {
 		runCategoryItems = append(runCategoryItems, app.CategoryItem{
 			ItemID: run.ID,
 			Type:   app.RunItemType,

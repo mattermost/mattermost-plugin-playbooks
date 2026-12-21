@@ -274,6 +274,11 @@ func NewPlaybookRunService(
 	return service
 }
 
+// GetPlaybookRunsSummaries returns the ID, name, channel and team of the runs matching the options.
+func (s *PlaybookRunServiceImpl) GetPlaybookRunsSummaries(requesterInfo RequesterInfo, options PlaybookRunFilterOptions) ([]PlaybookRunSummary, error) {
+	return s.store.GetPlaybookRunsSummaries(requesterInfo, options)
+}
+
 // GetPlaybookRuns returns filtered playbook runs and the total count before paging.
 func (s *PlaybookRunServiceImpl) GetPlaybookRuns(requesterInfo RequesterInfo, options PlaybookRunFilterOptions) (*GetPlaybookRunsResults, error) {
 	results, err := s.store.GetPlaybookRuns(requesterInfo, options)
@@ -312,6 +317,10 @@ func (s *PlaybookRunServiceImpl) GetPlaybookRuns(requesterInfo RequesterInfo, op
 			results.Items[i].PropertyValues = values
 		}
 		results.Items[i].ComputeTaskProgress()
+		if options.SkipChecklists {
+			results.Items[i].Checklists = nil
+			results.Items[i].ItemsOrder = nil
+		}
 	}
 
 	return results, nil
@@ -946,12 +955,12 @@ func (s *PlaybookRunServiceImpl) OpenAddToTimelineDialog(requesterInfo Requester
 		PerPage:       PerPageDefault,
 	}
 
-	result, err := s.GetPlaybookRuns(requesterInfo, options)
+	runs, err := s.GetPlaybookRunsSummaries(requesterInfo, options)
 	if err != nil {
 		return errors.Wrap(err, "Error retrieving the playbook runs: %v")
 	}
 
-	dialog, err := s.newAddToTimelineDialog(result.Items, postID, requesterInfo.UserID)
+	dialog, err := s.newAddToTimelineDialog(runs, postID, requesterInfo.UserID)
 	if err != nil {
 		return errors.Wrap(err, "failed to create add to timeline dialog")
 	}
@@ -2064,7 +2073,8 @@ func (s *PlaybookRunServiceImpl) ToggleRetrospectiveEnabled(playbookRunID, userI
 }
 
 // GraphqlUpdate updates fields based on a setmap.
-func (s *PlaybookRunServiceImpl) GraphqlUpdate(id string, setmap map[string]interface{}) error {
+// userID is the acting user and is recorded on the audit record.
+func (s *PlaybookRunServiceImpl) GraphqlUpdate(id, userID string, setmap map[string]interface{}) error {
 	if len(setmap) == 0 {
 		return nil
 	}
@@ -2072,6 +2082,8 @@ func (s *PlaybookRunServiceImpl) GraphqlUpdate(id string, setmap map[string]inte
 	auditRec := plugin.MakeAuditRecord("graphqlUpdatePlaybookRun", model.AuditStatusFail)
 	defer s.api.LogAuditRec(auditRec)
 
+	auditRec.Actor.UserId = userID
+	model.AddEventParameterToAuditRec(auditRec, "userID", userID)
 	model.AddEventParameterToAuditRec(auditRec, "playbookRunID", id)
 
 	fieldNames := make([]string, 0, len(setmap))
@@ -3391,6 +3403,10 @@ func (s *PlaybookRunServiceImpl) AddChecklist(playbookRunID, userID string, chec
 	model.AddEventParameterToAuditRec(auditRec, "currentChecklistCount", len(playbookRunToModify.Checklists))
 
 	for _, item := range checklist.Items {
+		if err := ValidateChecklistItemTitle(item.Title); err != nil {
+			auditRec.AddErrorDesc(err.Error())
+			return err
+		}
 		if err := ValidateTaskRequirements(item.Requirements); err != nil {
 			err := errors.Wrap(ErrMalformedPlaybookRun, err.Error())
 			auditRec.AddErrorDesc(err.Error())
@@ -3599,6 +3615,10 @@ func (s *PlaybookRunServiceImpl) AddChecklistItem(playbookRunID, userID string, 
 	model.AddEventParameterToAuditRec(auditRec, "checklistTitle", currentChecklist.Title)
 	model.AddEventParameterToAuditRec(auditRec, "currentItemCount", len(currentChecklist.Items))
 
+	if err := ValidateChecklistItemTitle(checklistItem.Title); err != nil {
+		auditRec.AddErrorDesc(err.Error())
+		return err
+	}
 	if err := ValidateTaskRequirements(checklistItem.Requirements); err != nil {
 		err := errors.Wrap(ErrMalformedPlaybookRun, err.Error())
 		auditRec.AddErrorDesc(err.Error())
@@ -3989,6 +4009,10 @@ func (s *PlaybookRunServiceImpl) EditChecklistItem(playbookRunID, userID string,
 	item := playbookRunToModify.Checklists[checklistNumber].Items[itemNumber]
 	model.AddEventParameterToAuditRec(auditRec, "currentTitle", item.Title)
 	model.AddEventParameterToAuditRec(auditRec, "currentCommand", item.Command)
+	if err := ValidateChecklistItemTitle(newTitle); err != nil {
+		auditRec.AddErrorDesc(err.Error())
+		return err
+	}
 	if err := s.validateRunCommand(playbookRunToModify, newCommand); err != nil {
 		return err
 	}
@@ -4673,7 +4697,7 @@ func (s *PlaybookRunServiceImpl) newUpdatePlaybookRunDialog(description, message
 	}, nil
 }
 
-func (s *PlaybookRunServiceImpl) newAddToTimelineDialog(playbookRuns []PlaybookRun, postID, userID string) (*model.Dialog, error) {
+func (s *PlaybookRunServiceImpl) newAddToTimelineDialog(playbookRuns []PlaybookRunSummary, postID, userID string) (*model.Dialog, error) {
 	user, err := s.pluginAPI.User.Get(userID)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to to resolve user %s", userID)
@@ -5276,7 +5300,7 @@ func (s *PlaybookRunServiceImpl) RemoveParticipants(playbookRunID string, userID
 	// Check if any user is the owner
 	for _, userID := range userIDs {
 		if playbookRun.OwnerUserID == userID {
-			return errors.New("owner user can't leave the run")
+			return errors.Wrap(ErrMalformedPlaybookRun, "owner user can't leave the run")
 		}
 	}
 
@@ -5693,6 +5717,15 @@ func (s *PlaybookRunServiceImpl) GetFollowers(playbookRunID string) ([]string, e
 		return nil, errors.Wrapf(err, "failed to get followers for the run `%s`", playbookRunID)
 	}
 
+	return followers, nil
+}
+
+// GetFollowersForRuns returns followers keyed by run ID for the given run IDs.
+func (s *PlaybookRunServiceImpl) GetFollowersForRuns(playbookRunIDs []string) (map[string][]string, error) {
+	followers, err := s.store.GetFollowersForRuns(playbookRunIDs)
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to get followers for runs")
+	}
 	return followers, nil
 }
 

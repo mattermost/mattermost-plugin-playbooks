@@ -2,8 +2,7 @@
 // See LICENSE.txt for license information.
 
 import {PlaybookRole} from 'src/types/permissions';
-import {PlaybookRun} from 'src/types/playbook_run';
-import {RunStatus} from 'src/graphql/generated/graphql';
+import {PlaybookRun, RunStatus} from 'src/types/playbook_run';
 
 import {canSetRunPhase} from './phase_permissions';
 

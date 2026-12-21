@@ -15,7 +15,6 @@ import {
     deleteTimelineEvent,
     finishRun,
     getRun,
-    graphqlQuery,
     moveChecklist,
     moveRunToNextPhase,
     phaseEvents,
@@ -1767,29 +1766,6 @@ test.describe('run custom phases', () => {
 
             // * The task list can be dragged
             await expect(runPage.checklistHeader('Prepare').getByTitle('Drag to reorder checklist')).toBeVisible();
-        });
-    });
-
-    test.describe('graphql', () => {
-        /**
-         * @objective Phases, custom ones included, are only exposed over REST, not over GraphQL.
-         */
-        test('does not expose custom phases in the GraphQL run query', {tag: '@playbooks'}, async ({page}) => {
-            // # Start a run with custom phases
-            const {run} = await startRun(page);
-
-            // * The run can be queried without phases
-            const control = await graphqlQuery(page, `{run(id: "${run.id}") {id name}}`);
-            expect(control.ok()).toBe(true);
-            expect((await control.json()).data.run.id).toBe(run.id);
-
-            // * Asking for the phases or the custom phases is an error
-            for (const field of ['phases {title}', 'customPhases {title}', 'custom_phases {title}']) {
-                const response = await graphqlQuery(page, `{run(id: "${run.id}") {id ${field}}}`);
-                const body = await response.json();
-                expect(body.errors, field).toHaveLength(1);
-                expect(body.data?.run, field).toBeFalsy();
-            }
         });
     });
 });
