@@ -2007,6 +2007,25 @@ var migrations = []Migration{
 			return nil
 		},
 	},
+	{
+		fromVersion: semver.MustParse("0.78.0"),
+		toVersion:   semver.MustParse("0.79.0"),
+		migrationFunc: func(e sqlx.Ext, sqlStore *SQLStore) error {
+			// These hold user text that outgrows the varchar(4096) set in 0.58.0: timeline details embed
+			// JSON-escaped titles and property values, and run summaries can be copied from a 65535
+			// character template. Length limits are enforced by the API instead.
+			for _, change := range []struct{ table, column string }{
+				{"IR_TimelineEvent", "Details"},
+				{"IR_Incident", "Description"},
+				{"IR_Playbook", "Description"},
+			} {
+				if _, err := e.Exec(fmt.Sprintf("ALTER TABLE %s ALTER COLUMN %s TYPE TEXT", change.table, change.column)); err != nil {
+					return errors.Wrapf(err, "failed changing type of column %s in %s to TEXT", change.column, change.table)
+				}
+			}
+			return nil
+		},
+	},
 }
 
 // backfillPlaybookChecklistItemIDs gives existing playbook tasks the stable IDs timing metrics

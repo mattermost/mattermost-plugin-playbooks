@@ -4,6 +4,7 @@
 package sqlstore
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -365,6 +366,96 @@ func TestMigration_0_77_0_TimelineEventSummaryText(t *testing.T) {
 	require.Len(t, events, 2)
 	require.Equal(t, "checked off checklist item \"short\"", events[0].Summary)
 	require.Equal(t, longSummary, events[1].Summary)
+
+	state, err := runStore.GetTimelineChainState(run.ID)
+	require.NoError(t, err)
+	verification := app.VerifyTimelineChain(events, nil, state)
+	require.True(t, verification.Valid, verification.Reason)
+	require.Equal(t, 2, verification.ChainedEvents)
+}
+
+// migrateUpToVersion runs every legacy migration before the one that migrates to version and
+// returns that migration's index.
+func migrateUpToVersion(t *testing.T, sqlStore *SQLStore, version string) int {
+	t.Helper()
+	for i, migration := range migrations {
+		if migration.toVersion.String() == version {
+			return i
+		}
+		runLegacyMigration(t, sqlStore, i)
+	}
+	require.FailNow(t, "no migration to version "+version)
+	return 0
+}
+
+func TestMigration_0_79_0_UserTextColumnsText(t *testing.T) {
+	db := setupTestDB(t)
+	sqlStore := setupTables(t, db)
+	target := migrateUpToVersion(t, sqlStore, "0.79.0")
+
+	mockCtrl := gomock.NewController(t)
+	pluginAPIClient := PluginAPIClient{
+		KV:            mock_sqlstore.NewMockKVAPI(mockCtrl),
+		Configuration: mock_sqlstore.NewMockConfigurationAPI(mockCtrl),
+	}
+	runStore := NewPlaybookRunStore(pluginAPIClient, sqlStore)
+	playbookStore := NewPlaybookStore(pluginAPIClient, sqlStore)
+
+	run, err := runStore.CreatePlaybookRun(NewBuilder(nil).WithName("long details").ToPlaybookRun())
+	require.NoError(t, err)
+	createPlaybookRunChannel(t, sqlStore, run)
+
+	newEvent := func(details string) *app.TimelineEvent {
+		now := model.GetMillis()
+		return &app.TimelineEvent{
+			PlaybookRunID: run.ID,
+			CreateAt:      now,
+			EventAt:       now,
+			EventType:     app.TaskStateModified,
+			Summary:       "checked off checklist item",
+			Details:       details,
+			SubjectUserID: model.NewId(),
+			CreatorUserID: model.NewId(),
+		}
+	}
+	// json.Marshal escapes each & as \u0026, so a 1024-character title becomes over 6000 characters.
+	escapedTitle, err := json.Marshal(map[string]string{"title": strings.Repeat("&", app.MaxChecklistItemTitleLength)})
+	require.NoError(t, err)
+	longDetails := string(escapedTitle)
+	require.Greater(t, len(longDetails), 4096)
+	longText := strings.Repeat("Notes on mitigation. ", 500)
+
+	_, err = runStore.CreateTimelineEvent(newEvent(`{"title":"short"}`))
+	require.NoError(t, err)
+	_, err = runStore.CreateTimelineEvent(newEvent(longDetails))
+	require.Error(t, err, "a 0.78.0 schema cannot store details over 4096 characters")
+	_, err = runStore.CreatePlaybookRun(NewBuilder(nil).WithDescription(longText).ToPlaybookRun())
+	require.Error(t, err, "a 0.78.0 schema cannot store a run summary over 4096 characters")
+	_, err = playbookStore.Create(NewPBBuilder().WithDescription(longText).ToPlaybook())
+	require.Error(t, err, "a 0.78.0 schema cannot store a playbook description over 4096 characters")
+
+	runLegacyMigration(t, sqlStore, target)
+
+	_, err = runStore.CreateTimelineEvent(newEvent(longDetails))
+	require.NoError(t, err)
+
+	longRun, err := runStore.CreatePlaybookRun(NewBuilder(nil).WithDescription(longText).ToPlaybookRun())
+	require.NoError(t, err)
+	longRun, err = runStore.GetPlaybookRun(longRun.ID)
+	require.NoError(t, err)
+	require.Equal(t, longText, longRun.Summary)
+
+	playbookID, err := playbookStore.Create(NewPBBuilder().WithDescription(longText).ToPlaybook())
+	require.NoError(t, err)
+	playbook, err := playbookStore.Get(playbookID)
+	require.NoError(t, err)
+	require.Equal(t, longText, playbook.Description)
+
+	events, err := runStore.GetTimelineChain(run.ID)
+	require.NoError(t, err)
+	require.Len(t, events, 2)
+	require.Equal(t, `{"title":"short"}`, events[0].Details)
+	require.Equal(t, longDetails, events[1].Details)
 
 	state, err := runStore.GetTimelineChainState(run.ID)
 	require.NoError(t, err)

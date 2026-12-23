@@ -429,3 +429,24 @@ func TestValidateChecklistItemTitle(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateTextLengths(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		validate func(string) error
+		limit    int
+		message  string
+	}{
+		{"run name", ValidateRunName, MaxRunNameLength, "run name exceeds maximum length of 1024 characters"},
+		{"run summary", ValidateRunSummary, MaxRunSummaryLength, "run summary exceeds maximum length of 65535 characters"},
+		{"playbook title", ValidatePlaybookTitle, MaxPlaybookTitleLength, "playbook title exceeds maximum length of 1024 characters"},
+		{"playbook description", ValidatePlaybookDescription, MaxPlaybookDescriptionLength, "playbook description exceeds maximum length of 65535 characters"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			require.NoError(t, tc.validate(strings.Repeat("a", tc.limit)))
+			require.NoError(t, tc.validate(strings.Repeat("é", tc.limit)), "the limit counts characters, not bytes")
+			require.EqualError(t, tc.validate(strings.Repeat("a", tc.limit+1)), tc.message)
+			require.EqualError(t, tc.validate(strings.Repeat("é", tc.limit+1)), tc.message)
+		})
+	}
+}

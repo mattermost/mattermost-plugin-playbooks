@@ -132,6 +132,16 @@ func NewPlaybookHandler(router *mux.Router, playbookService app.PlaybookService,
 }
 
 func (h *PlaybookHandler) validPlaybook(w http.ResponseWriter, logger logrus.FieldLogger, playbook *app.Playbook, previousTimingMetrics []app.TimingMetric, existingCommands map[string]struct{}, knownNames []string) bool {
+	if err := app.ValidatePlaybookTitle(playbook.Title); err != nil {
+		h.HandleErrorWithCode(w, logger, http.StatusBadRequest, err.Error(), err)
+		return false
+	}
+
+	if err := app.ValidatePlaybookDescription(playbook.Description); err != nil {
+		h.HandleErrorWithCode(w, logger, http.StatusBadRequest, err.Error(), err)
+		return false
+	}
+
 	if playbook.WebhookOnCreationEnabled {
 		if err := app.ValidateWebhookURLs(playbook.WebhookOnCreationURLs); err != nil {
 			h.HandleErrorWithCode(w, logger, http.StatusBadRequest, err.Error(), err)

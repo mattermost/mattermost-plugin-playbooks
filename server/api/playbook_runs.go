@@ -256,6 +256,11 @@ func (h *PlaybookRunHandler) createPlaybookRunFromPost(c *Context, w http.Respon
 		return
 	}
 
+	if err := app.ValidateRunSummary(playbookRunCreateOptions.Summary); err != nil {
+		h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, err.Error(), err)
+		return
+	}
+
 	// Set the run type based on whether a playbook ID is provided
 	runType := app.RunTypeChannelChecklist
 	if playbookRunCreateOptions.PlaybookID != "" {
@@ -318,16 +323,25 @@ func (h *PlaybookRunHandler) updatePlaybookRun(c *Context, w http.ResponseWriter
 
 	// If name is being updated, validate and apply the change
 	if updates.Name != nil {
-		fieldsToUpdate["Name"] = strings.TrimSpace(*updates.Name)
-		if fieldsToUpdate["Name"] == "" {
+		trimmedName := strings.TrimSpace(*updates.Name)
+		if trimmedName == "" {
 			h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, "name must not be empty", errors.New("name field is empty"))
 			return
 		}
+		if err := app.ValidateRunName(trimmedName); err != nil {
+			h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, err.Error(), err)
+			return
+		}
+		fieldsToUpdate["Name"] = trimmedName
 	}
 
 	// If summary is being updated, apply the change (empty is allowed)
 	if updates.Summary != nil {
 		trimmedSummary := strings.TrimSpace(*updates.Summary)
+		if err := app.ValidateRunSummary(trimmedSummary); err != nil {
+			h.HandleErrorWithCode(w, c.logger, http.StatusBadRequest, err.Error(), err)
+			return
+		}
 		fieldsToUpdate["Description"] = trimmedSummary
 		fieldsToUpdate["SummaryModifiedAt"] = model.GetMillis()
 	}

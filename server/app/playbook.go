@@ -463,8 +463,7 @@ func ValidateTaskRequirements(requirements []TaskRequirement) error {
 	return nil
 }
 
-// MaxChecklistItemTitleLength bounds a checklist item title. Timeline event details embed the
-// title and are stored in a varchar(4096) column.
+// MaxChecklistItemTitleLength bounds a checklist item title, which timeline events embed.
 const MaxChecklistItemTitleLength = 1024
 
 // ErrChecklistItemTitleTooLong is returned when a checklist item title exceeds MaxChecklistItemTitleLength.
@@ -473,6 +472,25 @@ var ErrChecklistItemTitleTooLong = errors.Errorf("checklist item title exceeds m
 func ValidateChecklistItemTitle(title string) error {
 	if utf8.RuneCountInString(title) > MaxChecklistItemTitleLength {
 		return ErrChecklistItemTitleTooLong
+	}
+	return nil
+}
+
+const (
+	MaxPlaybookTitleLength       = 1024
+	MaxPlaybookDescriptionLength = 65535
+)
+
+func ValidatePlaybookTitle(title string) error {
+	if utf8.RuneCountInString(title) > MaxPlaybookTitleLength {
+		return errors.Errorf("playbook title exceeds maximum length of %d characters", MaxPlaybookTitleLength)
+	}
+	return nil
+}
+
+func ValidatePlaybookDescription(description string) error {
+	if utf8.RuneCountInString(description) > MaxPlaybookDescriptionLength {
+		return errors.Errorf("playbook description exceeds maximum length of %d characters", MaxPlaybookDescriptionLength)
 	}
 	return nil
 }

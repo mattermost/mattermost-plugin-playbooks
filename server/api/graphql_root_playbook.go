@@ -231,6 +231,17 @@ func (r *PlaybookRootResolver) UpdatePlaybook(ctx context.Context, args struct {
 		return "", errors.New("archived playbooks can not be modified")
 	}
 
+	if args.Updates.Title != nil {
+		if err := app.ValidatePlaybookTitle(*args.Updates.Title); err != nil {
+			return "", newGraphQLError(err)
+		}
+	}
+	if args.Updates.Description != nil {
+		if err := app.ValidatePlaybookDescription(*args.Updates.Description); err != nil {
+			return "", newGraphQLError(err)
+		}
+	}
+
 	setmap := map[string]interface{}{}
 	addToSetmap(setmap, "Title", args.Updates.Title)
 	addToSetmap(setmap, "Description", args.Updates.Description)
