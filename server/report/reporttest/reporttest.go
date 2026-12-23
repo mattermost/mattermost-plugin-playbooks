@@ -173,7 +173,51 @@ func RunScenarios() []RunScenario {
 		{"run_retrospective_draft", retroDraft, en},
 		{"run_retrospective_canceled", retroCanceled, en},
 		{"run_branded", branded, en},
+		{"run_mattermost_markdown", MattermostMarkdownRun(), en},
 	}
+}
+
+// MattermostMarkdownRun refers to users, channels, emoji, posts and images,
+// some the requester can see and some not.
+func MattermostMarkdownRun() report.RenderContext {
+	const (
+		site       = "https://chat.example.com"
+		postID     = "p1p1p1p1p1p1p1p1p1p1p1p1p1"
+		hiddenPost = "h1h1h1h1h1h1h1h1h1h1h1h1h1"
+		fileID     = "f1f1f1f1f1f1f1f1f1f1f1f1f1"
+		hiddenFile = "g1g1g1g1g1g1g1g1g1g1g1g1g1"
+	)
+	const tinyPNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="
+	rc := TypicalRun()
+	rc.Run.Summary = "Paged @alice and @ghost in ~ops and ~secret-room. :rocket: :heart: :party-parrot: :legacy: :nope:\n\n" +
+		"See " + site + "/ops/pl/" + postID + " and " + site + "/ops/pl/" + hiddenPost + ".\n\n" +
+		"![error graph](" + site + "/api/v4/files/" + fileID + "/preview) ![hidden](/api/v4/files/" + hiddenFile + ") ![remote](https://images.example.org/tracker.png)"
+	rc.Transcript = []report.RenderPost{
+		{PostID: "tp1", AuthorID: "u1", CreateAt: Base + 2*minute, Message: "Thanks @bob! :tada:", Files: []report.RenderFile{
+			{Name: "runbook.pdf", Size: 2 * 1024 * 1024},
+			{Name: "metrics.csv", Size: 900},
+			{Name: "capture.mp4", Size: 12 * 1024 * 1024},
+			{Name: "notes"},
+		}},
+	}
+	rc.Markdown = report.RenderMarkdownRefs{
+		SiteURL: site,
+		Users: map[string]report.RenderUser{
+			"alice": {UserID: "u1", DisplayName: "Alice Admin", Username: "alice"},
+			"bob":   {UserID: "u2", DisplayName: "Bob Builder", Username: "bob"},
+		},
+		Channels:    map[string]report.RenderChannelRef{"ops": {DisplayName: "Operations", URL: site + "/ops/channels/ops"}},
+		CustomEmoji: map[string]string{"party-parrot": tinyPNG, "legacy": ""},
+		Permalinks: map[string]report.RenderPermalink{postID: {
+			Author:      report.RenderUser{UserID: "u3", DisplayName: "Carol Chen", Username: "carol"},
+			ChannelName: "Operations",
+			CreateAt:    Base + 3*minute,
+			Message:     "Failover done.\nReplica is primary.",
+		}},
+		Images:     map[string]report.RenderImage{fileID: {URI: tinyPNG, Width: 320, Height: 160}},
+		Unresolved: 3,
+	}
+	return rc
 }
 
 // TypicalRun is a finished run with every section filled in.

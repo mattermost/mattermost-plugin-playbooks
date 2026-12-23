@@ -259,7 +259,7 @@ func writeQuotedPost(b *bytes.Buffer, header string, p report.Post, bodyPrefix s
 	if len(p.Files) > 0 {
 		files := make([]string, len(p.Files))
 		for i, f := range p.Files {
-			files[i] = escapeText(f)
+			files[i] = escapeText(f.Label)
 		}
 		fmt.Fprintf(b, "%s*%s: %s*\n", bodyPrefix, escapeText(p.FilesLabel), strings.Join(files, ", "))
 	}
