@@ -132,7 +132,7 @@ type referenceParser struct {
 
 func (p *referenceParser) Trigger() []byte { return []byte{p.trigger} }
 
-func (p *referenceParser) Parse(_ ast.Node, block text.Reader, pc parser.Context) ast.Node {
+func (p *referenceParser) Parse(parent ast.Node, block text.Reader, pc parser.Context) ast.Node {
 	before := block.PrecendingCharacter()
 	if pc.IsInLinkLabel() || !isBoundary(before, p.trigger) {
 		return nil
@@ -140,9 +140,11 @@ func (p *referenceParser) Parse(_ ast.Node, block text.Reader, pc parser.Context
 	line, _ := block.PeekLine()
 	// Inside _emphasis_, the closing underscores end the emphasis rather
 	// than the name.
+	opener, _ := parent.LastChild().(*parser.Delimiter)
+	inEmphasis := opener != nil && opener.Char == '_' && opener.CanOpen
 	name := func(isName func(byte) bool, limit int) int {
 		n := nameLength(line[1:], isName, limit)
-		if before == '_' {
+		if inEmphasis {
 			for n > 0 && line[n] == '_' {
 				n--
 			}

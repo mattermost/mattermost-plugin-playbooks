@@ -141,6 +141,7 @@ func TestURLs(t *testing.T) {
 
 func TestReferenceBoundaries(t *testing.T) {
 	refs := testRefs()
+	refs.Users["alice_"] = "Alice Underscore"
 	for name, tc := range map[string]struct{ in, want string }{
 		"consecutive emoji":      {":rocket::heart:", "<p><span class=\"emoji\" title=\":rocket:\">🚀</span><span class=\"emoji\" title=\":heart:\">\u2764\ufe0f</span></p>"},
 		"emoji joined to word":   {":rocket:abc", `<p>:rocket:abc</p>`},
@@ -148,6 +149,7 @@ func TestReferenceBoundaries(t *testing.T) {
 		"channel in emphasis":    {"_~town-square_", `<p><em><a class="channel-mention" href="https://mm.example.com/team/channels/town-square">~Town Square</a></em></p>`},
 		"after non-ascii":        {"こんにちは@alice", `<p>こんにちは<span class="mention">@Alice Adams</span></p>`},
 		"double at is not":       {"@@alice", `<p>@@alice</p>`},
+		"escaped underscore":     {`\_@alice_ hi`, `<p>_<span class="mention">@Alice Underscore</span> hi</p>`},
 		"trailing underscore ok": {"@bob.smith_ hi", `<p><span class="mention">@Bob Smith</span>_ hi</p>`},
 	} {
 		t.Run(name, func(t *testing.T) {

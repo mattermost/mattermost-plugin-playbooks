@@ -17,6 +17,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/boxes-ltd/imaging"
 	"github.com/mattermost/mattermost/server/public/model"
 	"golang.org/x/image/draw"
 	_ "golang.org/x/image/webp" // registers the WebP decoder
@@ -304,20 +305,22 @@ func embedImage(data []byte) (img report.RenderImage, ok bool) {
 	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width)*int64(cfg.Height) > maxReportImagePixels {
 		return report.RenderImage{}, false
 	}
-	width, height := fitWithin(cfg.Width, cfg.Height, maxReportImageSide)
-	if width == cfg.Width && height == cfg.Height && len(data) <= maxPassthroughImageBytes {
+	// Turned the way its EXIF orientation says, as the browser shows it.
+	src, err := imaging.Decode(bytes.NewReader(data), imaging.AutoOrientation(true))
+	if err != nil {
+		return report.RenderImage{}, false
+	}
+	bounds := src.Bounds()
+	width, height := fitWithin(bounds.Dx(), bounds.Dy(), maxReportImageSide)
+	if width == bounds.Dx() && height == bounds.Dy() && len(data) <= maxPassthroughImageBytes {
 		switch format {
 		case "png", "jpeg", "gif":
 			return report.RenderImage{URI: dataURI("image/"+format, data), Width: width, Height: height}, true
 		}
 	}
 
-	src, _, err := image.Decode(bytes.NewReader(data))
-	if err != nil {
-		return report.RenderImage{}, false
-	}
 	dst := image.NewRGBA(image.Rect(0, 0, width, height))
-	draw.CatmullRom.Scale(dst, dst.Bounds(), src, src.Bounds(), draw.Src, nil)
+	draw.CatmullRom.Scale(dst, dst.Bounds(), src, bounds, draw.Src, nil)
 
 	var buf bytes.Buffer
 	contentType := "image/png"

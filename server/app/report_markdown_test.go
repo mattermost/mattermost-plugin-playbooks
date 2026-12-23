@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"image"
+	"image/jpeg"
 	"image/png"
 	"strings"
 	"testing"
@@ -194,6 +195,37 @@ func mustDecodeDataURI(t *testing.T, uri string) []byte {
 	data, err := base64.StdEncoding.DecodeString(encoded)
 	require.NoError(t, err)
 	return data
+}
+
+// withEXIFOrientation adds an EXIF orientation tag to a JPEG.
+func withEXIFOrientation(t *testing.T, jpg []byte, orientation byte) []byte {
+	t.Helper()
+	tiff := []byte{'M', 'M', 0, 42, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, orientation, 0, 0, 0, 0, 0, 0}
+	payload := append([]byte("Exif\x00\x00"), tiff...)
+	segment := append([]byte{0xFF, 0xE1, byte((len(payload) + 2) >> 8), byte(len(payload) + 2)}, payload...)
+	require.Equal(t, []byte{0xFF, 0xD8}, jpg[:2])
+	return append(append([]byte{0xFF, 0xD8}, segment...), jpg[2:]...)
+}
+
+func TestEmbedImageOrientation(t *testing.T) {
+	var buf bytes.Buffer
+	require.NoError(t, jpeg.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 40, 20)), nil))
+	rotated := withEXIFOrientation(t, buf.Bytes(), 6)
+
+	// Passed through: the browser turns it, so the size is the turned one.
+	img, ok := embedImage(rotated)
+	require.True(t, ok)
+	require.Equal(t, [2]int{20, 40}, [2]int{img.Width, img.Height})
+
+	// Re-encoded: the pixels themselves are turned.
+	var big bytes.Buffer
+	require.NoError(t, jpeg.Encode(&big, image.NewRGBA(image.Rect(0, 0, 3200, 100)), nil))
+	img, ok = embedImage(withEXIFOrientation(t, big.Bytes(), 6))
+	require.True(t, ok)
+	require.Equal(t, [2]int{50, 1600}, [2]int{img.Width, img.Height})
+	decoded, err := jpeg.DecodeConfig(bytes.NewReader(mustDecodeDataURI(t, img.URI)))
+	require.NoError(t, err)
+	require.Equal(t, [2]int{50, 1600}, [2]int{decoded.Width, decoded.Height})
 }
 
 func TestEmbedImage(t *testing.T) {
