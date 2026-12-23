@@ -269,7 +269,14 @@ func (s *ReportService) embeddedImages(ctx context.Context, userID string, ids [
 // embedImage turns a PNG, JPEG, GIF or WebP image into a data URI no larger
 // than maxReportImageSide on either side. A small image that fits is kept
 // as it is; any other is scaled and re-encoded.
-func embedImage(data []byte) (report.RenderImage, bool) {
+func embedImage(data []byte) (img report.RenderImage, ok bool) {
+	// Uploaded files are untrusted, and a decoder panic must not take the
+	// plugin down.
+	defer func() {
+		if recover() != nil {
+			img, ok = report.RenderImage{}, false
+		}
+	}()
 	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width)*int64(cfg.Height) > maxReportImagePixels {
 		return report.RenderImage{}, false
