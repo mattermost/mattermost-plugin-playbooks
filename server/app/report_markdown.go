@@ -65,12 +65,32 @@ func (s *ReportService) resolveMarkdownRefs(ctx context.Context, run *PlaybookRu
 	postIDs := take(found.PostIDs)
 	fileIDs := take(found.FileIDs)
 
-	refs.Users = s.mentionedUsers(ctx, run.TeamID, userID, usernames)
-	refs.Channels = s.linkedChannels(ctx, run.TeamID, userID, siteURL, channelNames)
-	refs.CustomEmoji = s.customEmoji(ctx, emojiNames)
-	refs.Permalinks = s.linkedPosts(ctx, userID, postIDs)
-	refs.Images = s.embeddedImages(ctx, userID, fileIDs)
+	l := &refLookup{ctx: ctx, slots: make(chan struct{}, reportLookupConcurrency)}
+	refs.Users = s.mentionedUsers(l, run.TeamID, userID, usernames)
+	refs.Channels = s.linkedChannels(l, run.TeamID, userID, siteURL, channelNames)
+	refs.CustomEmoji = s.customEmoji(l, emojiNames)
+	refs.Permalinks = s.linkedPosts(l, userID, postIDs)
+	refs.Images = s.embeddedImages(l, userID, fileIDs)
 	return refs
+}
+
+// refLookup is one report's lookups. They share reportLookupConcurrency
+// slots, and imageBytes counts the image data embedded so far against
+// maxReportImagesBytes.
+type refLookup struct {
+	ctx        context.Context
+	slots      chan struct{}
+	imageBytes atomic.Int64
+}
+
+// fitsImageBudget counts n more bytes of image data, reporting whether
+// they fit the report's budget.
+func (l *refLookup) fitsImageBudget(n int) bool {
+	if l.imageBytes.Add(int64(n)) <= maxReportImagesBytes {
+		return true
+	}
+	l.imageBytes.Add(-int64(n))
+	return false
 }
 
 // markdownBodies lists the Markdown the report's selected sections show.
@@ -108,11 +128,11 @@ func markdownBodies(rc report.RenderContext) []string {
 // mentionedUsers resolves usernames to the users userID may see: everyone
 // with the system-wide permission to view members, else the members of the
 // run's team when they may view its members.
-func (s *ReportService) mentionedUsers(ctx context.Context, teamID, userID string, usernames []string) map[string]report.RenderUser {
+func (s *ReportService) mentionedUsers(l *refLookup, teamID, userID string, usernames []string) map[string]report.RenderUser {
 	if len(usernames) == 0 {
 		return nil
 	}
-	users, _ := callWithTimeout(ctx, reportLookupTimeout, func() ([]*model.User, bool) {
+	users, _ := callWithTimeout(l, reportLookupTimeout, func() ([]*model.User, bool) {
 		users, err := s.pluginAPI.User.ListByUsernames(usernames)
 		return users, err == nil
 	})
@@ -131,7 +151,7 @@ func (s *ReportService) mentionedUsers(ctx context.Context, teamID, userID strin
 			for id := range byID {
 				ids = append(ids, id)
 			}
-			visible = lookupAll(ctx, ids, reportLookupTimeout, func(id string) (*model.User, bool) {
+			visible = lookupAll(l, ids, reportLookupTimeout, func(id string) (*model.User, bool) {
 				member, err := s.pluginAPI.Team.GetMember(teamID, id)
 				return byID[id], err == nil && member != nil && member.DeleteAt == 0
 			})
@@ -153,7 +173,7 @@ func (s *ReportService) canSeeChannel(userID string, ch *model.Channel) bool {
 	return ch.Type == model.ChannelTypeOpen && s.pluginAPI.User.HasPermissionToTeam(userID, ch.TeamId, model.PermissionReadPublicChannel)
 }
 
-func (s *ReportService) linkedChannels(ctx context.Context, teamID, userID, siteURL string, names []string) map[string]report.RenderChannelRef {
+func (s *ReportService) linkedChannels(l *refLookup, teamID, userID, siteURL string, names []string) map[string]report.RenderChannelRef {
 	if len(names) == 0 || teamID == "" {
 		return nil
 	}
@@ -163,7 +183,7 @@ func (s *ReportService) linkedChannels(ctx context.Context, teamID, userID, site
 			teamName = team.Name
 		}
 	}
-	return lookupAll(ctx, names, reportLookupTimeout, func(name string) (report.RenderChannelRef, bool) {
+	return lookupAll(l, names, reportLookupTimeout, func(name string) (report.RenderChannelRef, bool) {
 		ch, err := s.pluginAPI.Channel.GetByName(teamID, name, true)
 		if err != nil || ch == nil || !s.canSeeChannel(userID, ch) {
 			return report.RenderChannelRef{}, false
@@ -178,14 +198,14 @@ func (s *ReportService) linkedChannels(ctx context.Context, teamID, userID, site
 
 // customEmoji maps each custom emoji that exists to its image, or to "" when
 // the image can't be embedded.
-func (s *ReportService) customEmoji(ctx context.Context, names []string) map[string]string {
+func (s *ReportService) customEmoji(l *refLookup, names []string) map[string]string {
 	if len(names) == 0 {
 		return nil
 	}
 	if cfg := s.pluginAPI.Configuration.GetConfig(); cfg == nil || cfg.ServiceSettings.EnableCustomEmoji == nil || !*cfg.ServiceSettings.EnableCustomEmoji {
 		return nil
 	}
-	return lookupAll(ctx, names, reportLookupTimeout, func(name string) (string, bool) {
+	return lookupAll(l, names, reportLookupTimeout, func(name string) (string, bool) {
 		emoji, err := s.pluginAPI.Emoji.GetByName(name)
 		if err != nil || emoji == nil {
 			return "", false
@@ -200,7 +220,11 @@ func (s *ReportService) customEmoji(ctx context.Context, names []string) map[str
 		}
 		switch contentType := http.DetectContentType(data); contentType {
 		case "image/png", "image/jpeg", "image/gif":
-			return dataURI(contentType, data), true
+			uri := dataURI(contentType, data)
+			if !l.fitsImageBudget(len(uri)) {
+				return "", true
+			}
+			return uri, true
 		default:
 			return "", true
 		}
@@ -209,11 +233,11 @@ func (s *ReportService) customEmoji(ctx context.Context, names []string) map[str
 
 // linkedPosts previews the posts permalinks link to in channels userID can
 // read.
-func (s *ReportService) linkedPosts(ctx context.Context, userID string, ids []string) map[string]report.RenderPermalink {
+func (s *ReportService) linkedPosts(l *refLookup, userID string, ids []string) map[string]report.RenderPermalink {
 	if len(ids) == 0 {
 		return nil
 	}
-	return lookupAll(ctx, ids, reportLookupTimeout, func(id string) (report.RenderPermalink, bool) {
+	return lookupAll(l, ids, reportLookupTimeout, func(id string) (report.RenderPermalink, bool) {
 		post, err := s.pluginAPI.Post.GetPost(id)
 		if err != nil || post == nil || post.DeleteAt != 0 {
 			return report.RenderPermalink{}, false
@@ -232,12 +256,11 @@ func (s *ReportService) linkedPosts(ctx context.Context, userID string, ids []st
 
 // embeddedImages embeds the image files posted in channels userID can read,
 // scaled down to print size, up to maxReportImagesBytes in all.
-func (s *ReportService) embeddedImages(ctx context.Context, userID string, ids []string) map[string]report.RenderImage {
+func (s *ReportService) embeddedImages(l *refLookup, userID string, ids []string) map[string]report.RenderImage {
 	if len(ids) == 0 {
 		return nil
 	}
-	var total atomic.Int64
-	return lookupAll(ctx, ids, reportImageTimeout, func(id string) (report.RenderImage, bool) {
+	return lookupAll(l, ids, reportImageTimeout, func(id string) (report.RenderImage, bool) {
 		info, err := s.pluginAPI.File.GetInfo(id)
 		if err != nil || info == nil || info.DeleteAt != 0 || info.PostId == "" || info.Size > maxReportImageFileBytes {
 			return report.RenderImage{}, false
@@ -259,7 +282,7 @@ func (s *ReportService) embeddedImages(ctx context.Context, userID string, ids [
 			return report.RenderImage{}, false
 		}
 		img, ok := embedImage(data)
-		if !ok || total.Add(int64(len(img.URI))) > maxReportImagesBytes {
+		if !ok || !l.fitsImageBudget(len(img.URI)) {
 			return report.RenderImage{}, false
 		}
 		return img, true
@@ -282,7 +305,7 @@ func embedImage(data []byte) (img report.RenderImage, ok bool) {
 		return report.RenderImage{}, false
 	}
 	width, height := fitWithin(cfg.Width, cfg.Height, maxReportImageSide)
-	if width == cfg.Width && len(data) <= maxPassthroughImageBytes {
+	if width == cfg.Width && height == cfg.Height && len(data) <= maxPassthroughImageBytes {
 		switch format {
 		case "png", "jpeg", "gif":
 			return report.RenderImage{URI: dataURI("image/"+format, data), Width: width, Height: height}, true
@@ -326,34 +349,38 @@ func dataURI(contentType string, data []byte) string {
 	return "data:" + contentType + ";base64," + base64.StdEncoding.EncodeToString(data)
 }
 
-// lookupAll calls fn for each key, reportLookupConcurrency at a time, and
-// returns the values fn found within timeout. A call that runs over can't be
-// canceled: it keeps its slot until it returns, and its value is dropped.
-// Once ctx ends no more calls start.
-func lookupAll[T any](ctx context.Context, keys []string, timeout time.Duration, fn func(string) (T, bool)) map[string]T {
+// lookupAll calls fn for each key in l's slots, and returns the values fn
+// found within timeout. A call that runs over can't be canceled: it keeps its
+// slot until it returns, and its value is dropped. No more calls start once
+// ctx ends or no slot frees up within timeout.
+func lookupAll[T any](l *refLookup, keys []string, timeout time.Duration, fn func(string) (T, bool)) map[string]T {
 	type result struct {
 		key   string
 		value T
 		ok    bool
 	}
 	results := make(chan result, len(keys))
-	sem := make(chan struct{}, reportLookupConcurrency)
 	started := 0
 dispatch:
 	for _, key := range keys {
-		if ctx.Err() != nil {
+		if l.ctx.Err() != nil {
 			break
 		}
+		wait := time.NewTimer(timeout)
 		select {
-		case sem <- struct{}{}:
-		case <-ctx.Done():
+		case l.slots <- struct{}{}:
+			wait.Stop()
+		case <-wait.C:
+			break dispatch
+		case <-l.ctx.Done():
+			wait.Stop()
 			break dispatch
 		}
 		started++
 		go func() {
 			done := make(chan result, 1)
 			go func() {
-				defer func() { <-sem }()
+				defer func() { <-l.slots }()
 				value, ok := fn(key)
 				done <- result{key, value, ok}
 			}()
@@ -364,7 +391,7 @@ dispatch:
 				results <- r
 			case <-timer.C:
 				results <- result{key: key}
-			case <-ctx.Done():
+			case <-l.ctx.Done():
 				results <- result{key: key}
 			}
 		}()
@@ -379,7 +406,7 @@ dispatch:
 	return out
 }
 
-func callWithTimeout[T any](ctx context.Context, timeout time.Duration, fn func() (T, bool)) (T, bool) {
-	value, ok := lookupAll(ctx, []string{""}, timeout, func(string) (T, bool) { return fn() })[""]
+func callWithTimeout[T any](l *refLookup, timeout time.Duration, fn func() (T, bool)) (T, bool) {
+	value, ok := lookupAll(l, []string{""}, timeout, func(string) (T, bool) { return fn() })[""]
 	return value, ok
 }

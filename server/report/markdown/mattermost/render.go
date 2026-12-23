@@ -124,7 +124,7 @@ func (r *nodeRenderer) renderImage(w util.BufWriter, _ []byte, node ast.Node, en
 		label = n.Destination
 	}
 	lower := strings.ToLower(n.Destination)
-	if strings.HasPrefix(lower, "https://") || strings.HasPrefix(lower, "http://") {
+	if (strings.HasPrefix(lower, "https://") || strings.HasPrefix(lower, "http://")) && !inLink(node) {
 		_, _ = w.WriteString(`<a class="md-image-link"`)
 		writeAttr(w, "href", n.Destination)
 		_, _ = w.WriteString(`>`)
@@ -134,6 +134,17 @@ func (r *nodeRenderer) renderImage(w util.BufWriter, _ []byte, node ast.Node, en
 	}
 	writeText(w, label)
 	return ast.WalkContinue, nil
+}
+
+// inLink reports whether n is inside a link, where a link of its own would
+// break the outer one.
+func inLink(n ast.Node) bool {
+	for p := n.Parent(); p != nil; p = p.Parent() {
+		if _, ok := p.(*ast.Link); ok {
+			return true
+		}
+	}
+	return false
 }
 
 func (r *nodeRenderer) renderPermalinkCard(w util.BufWriter, _ []byte, node ast.Node, entering bool) (ast.WalkStatus, error) {

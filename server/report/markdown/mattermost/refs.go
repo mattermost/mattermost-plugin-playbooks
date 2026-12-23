@@ -20,6 +20,10 @@ const (
 	MaxChannelNameLength = 64
 )
 
+// MaxEmbeddedBytes caps the image data a render embeds in all, counting
+// each time an image is shown; images past it are shown as text.
+const MaxEmbeddedBytes = 30 * 1024 * 1024
+
 // Refs is what the renderer shows for the references bodies make. Every
 // string is display-ready plain text.
 type Refs struct {
@@ -37,6 +41,34 @@ type Refs struct {
 	Permalinks map[string]Permalink
 	// Images are uploaded image files, by file ID.
 	Images map[string]Image
+
+	// embedLeft is how many more bytes of image data may be embedded; nil
+	// means no limit.
+	embedLeft *int
+}
+
+// WithEmbedLimit returns a copy of refs that embeds at most limit bytes of
+// image data across every body rendered with it.
+func (r *Refs) WithEmbedLimit(limit int) *Refs {
+	out := &Refs{}
+	if r != nil {
+		*out = *r
+	}
+	out.embedLeft = &limit
+	return out
+}
+
+// embed reports whether a data URI fits what's left to embed, and counts it
+// if so.
+func (r *Refs) embed(uri string) bool {
+	if r.embedLeft == nil {
+		return true
+	}
+	if len(uri) > *r.embedLeft {
+		return false
+	}
+	*r.embedLeft -= len(uri)
+	return true
 }
 
 // Channel is a linked channel. URL is empty without a site URL.

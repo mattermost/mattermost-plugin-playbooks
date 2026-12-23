@@ -89,9 +89,10 @@ func RenderRunHTML(r *report.RunReport) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("html_writer: clone run report template: %w", err)
 	}
+	refs := r.Markdown.WithEmbedLimit(mattermost.MaxEmbeddedBytes)
 	t.Funcs(template.FuncMap{
-		"markdown":       func(md string) template.HTML { return markdownToHTML(md, r.Markdown) },
-		"markdownInline": func(md string) template.HTML { return markdownInlineToHTML(md, r.Markdown) },
+		"markdown":       func(md string) template.HTML { return markdownToHTML(md, refs) },
+		"markdownInline": func(md string) template.HTML { return markdownInlineToHTML(md, refs) },
 	})
 	var buf bytes.Buffer
 	if err := t.Execute(&buf, r); err != nil {

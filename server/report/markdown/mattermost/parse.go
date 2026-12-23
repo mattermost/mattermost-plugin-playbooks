@@ -6,7 +6,7 @@ package mattermost
 import (
 	"strconv"
 	"strings"
-	"unicode"
+	"unicode/utf8"
 
 	"github.com/mattermost/mattermost/server/public/model"
 	"github.com/yuin/goldmark"
@@ -133,20 +133,32 @@ type referenceParser struct {
 func (p *referenceParser) Trigger() []byte { return []byte{p.trigger} }
 
 func (p *referenceParser) Parse(_ ast.Node, block text.Reader, pc parser.Context) ast.Node {
-	if pc.IsInLinkLabel() || !isBoundary(block.PrecendingCharacter()) {
+	before := block.PrecendingCharacter()
+	if pc.IsInLinkLabel() || !isBoundary(before, p.trigger) {
 		return nil
 	}
 	line, _ := block.PeekLine()
+	// Inside _emphasis_, the closing underscores end the emphasis rather
+	// than the name.
+	name := func(isName func(byte) bool, limit int) int {
+		n := nameLength(line[1:], isName, limit)
+		if before == '_' {
+			for n > 0 && line[n] == '_' {
+				n--
+			}
+		}
+		return n
+	}
 	switch p.trigger {
 	case '@':
-		n := nameLength(line[1:], isUsernameByte, MaxMentionLength)
+		n := name(isUsernameByte, MaxMentionLength)
 		if n == 0 {
 			return nil
 		}
 		block.Advance(1 + n)
 		return &Mention{Name: string(line[1 : 1+n])}
 	case '~':
-		n := nameLength(line[1:], isChannelNameByte, MaxChannelNameLength)
+		n := name(isChannelNameByte, MaxChannelNameLength)
 		if n == 0 {
 			return nil
 		}
@@ -154,7 +166,7 @@ func (p *referenceParser) Parse(_ ast.Node, block text.Reader, pc parser.Context
 		return &ChannelLink{Name: string(line[1 : 1+n])}
 	default:
 		n := nameLength(line[1:], isEmojiNameByte, MaxEmojiNameLength)
-		if n == 0 || len(line) < n+2 || line[1+n] != ':' {
+		if n == 0 || len(line) < n+2 || line[1+n] != ':' || (len(line) > n+2 && isASCIIAlnum(line[n+2])) {
 			return nil
 		}
 		name := strings.ToLower(string(line[1 : 1+n]))
@@ -163,11 +175,12 @@ func (p *referenceParser) Parse(_ ast.Node, block text.Reader, pc parser.Context
 	}
 }
 
-// isBoundary reports whether a reference may start after r, as at the start
-// of a line or after a space or punctuation, but not inside a word or an
-// email address.
-func isBoundary(r rune) bool {
-	return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '_' && r != '@' && r != '~' && r != ':'
+// isBoundary reports whether a reference may start after r. As in
+// Mattermost, only an ASCII letter or digit joins it to the word before, so
+// "alice@example.com" and "10:30:00" have none. A mention or channel link
+// also can't follow its own trigger.
+func isBoundary(r rune, trigger byte) bool {
+	return r >= utf8.RuneSelf || !isASCIIAlnum(byte(r)) && (trigger == ':' || r != rune(trigger))
 }
 
 // nameLength is how many name bytes s starts with, or 0 when there are none
@@ -269,7 +282,11 @@ func (r *resolver) Transform(doc *ast.Document, reader text.Reader, pc parser.Co
 			}
 		case *Emoji:
 			if n.Unicode == "" {
-				n.Image, n.Custom = refs.CustomEmoji[n.Name]
+				image, custom := refs.CustomEmoji[n.Name]
+				n.Custom = custom
+				if image != "" && refs.embed(image) {
+					n.Image = image
+				}
 			}
 		case *ast.Image:
 			images = append(images, n)
@@ -281,12 +298,13 @@ func (r *resolver) Transform(doc *ast.Document, reader text.Reader, pc parser.Co
 	})
 
 	for _, img := range images {
+		destination := normalizeURL(img.Destination)
 		node := &FileImage{
-			Destination: string(img.Destination),
+			Destination: destination,
 			Alt:         plainText(img, source),
-			FileID:      FileID(string(img.Destination), refs.SiteURL),
+			FileID:      FileID(destination, refs.SiteURL),
 		}
-		if image, ok := refs.Images[node.FileID]; ok && node.FileID != "" {
+		if image, ok := refs.Images[node.FileID]; ok && node.FileID != "" && refs.embed(image.URI) {
 			node.Image = &image
 		}
 		img.Parent().ReplaceChild(img.Parent(), img, node)
@@ -346,14 +364,21 @@ func cardAnchor(n ast.Node) ast.Node {
 func linkDestination(n ast.Node, source []byte) string {
 	switch n := n.(type) {
 	case *ast.Link:
-		return string(n.Destination)
+		return normalizeURL(n.Destination)
 	case *ast.AutoLink:
 		return string(n.URL(source))
 	}
 	return ""
 }
 
-// plainText is the text of n's descendants.
+// normalizeURL resolves a link destination's escapes and character
+// references, as goldmark does before writing it out.
+func normalizeURL(destination []byte) string {
+	return string(util.URLEscape(destination, true))
+}
+
+// plainText is the text of n's descendants, with escapes and character
+// references resolved outside code.
 func plainText(n ast.Node, source []byte) string {
 	var sb strings.Builder
 	_ = ast.Walk(n, func(c ast.Node, entering bool) (ast.WalkStatus, error) {
@@ -362,9 +387,19 @@ func plainText(n ast.Node, source []byte) string {
 		}
 		switch c := c.(type) {
 		case *ast.Text:
-			sb.Write(c.Segment.Value(source))
+			value := c.Segment.Value(source)
+			if _, inCode := c.Parent().(*ast.CodeSpan); !inCode {
+				value = util.ResolveEntityNames(util.ResolveNumericReferences(util.UnescapePunctuations(value)))
+			}
+			sb.Write(value)
 		case *ast.String:
 			sb.Write(c.Value)
+		case *Mention:
+			sb.WriteString("@" + c.Name)
+		case *ChannelLink:
+			sb.WriteString("~" + c.Name)
+		case *Emoji:
+			sb.WriteString(":" + c.Name + ":")
 		}
 		return ast.WalkContinue, nil
 	})

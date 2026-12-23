@@ -138,3 +138,40 @@ func TestURLs(t *testing.T) {
 	assert.Empty(t, FileID(siteURL+"/api/v4/files/"+fileID+"/link", siteURL))
 	assert.Empty(t, FileID("https://other.example.com/api/v4/files/"+fileID, siteURL))
 }
+
+func TestReferenceBoundaries(t *testing.T) {
+	refs := testRefs()
+	for name, tc := range map[string]struct{ in, want string }{
+		"consecutive emoji":      {":rocket::heart:", "<p><span class=\"emoji\" title=\":rocket:\">🚀</span><span class=\"emoji\" title=\":heart:\">\u2764\ufe0f</span></p>"},
+		"emoji joined to word":   {":rocket:abc", `<p>:rocket:abc</p>`},
+		"mention in emphasis":    {"_@alice_", `<p><em><span class="mention">@Alice Adams</span></em></p>`},
+		"channel in emphasis":    {"_~town-square_", `<p><em><a class="channel-mention" href="https://mm.example.com/team/channels/town-square">~Town Square</a></em></p>`},
+		"after non-ascii":        {"こんにちは@alice", `<p>こんにちは<span class="mention">@Alice Adams</span></p>`},
+		"double at is not":       {"@@alice", `<p>@@alice</p>`},
+		"trailing underscore ok": {"@bob.smith_ hi", `<p><span class="mention">@Bob Smith</span>_ hi</p>`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tc.want, render(t, tc.in, refs))
+		})
+	}
+}
+
+func TestImageText(t *testing.T) {
+	refs := testRefs()
+	assert.Equal(t, `<p><a class="md-image-link" href="https://example.com/x?a=1&amp;b=2">R&amp;D</a></p>`,
+		render(t, "![R&amp;D](https://example.com/x?a=1&amp;b=2)", refs))
+	assert.Equal(t, `<p><a href="https://ci.example.com">build</a></p>`,
+		render(t, "[![build](https://img.example.com/badge.png)](https://ci.example.com)", refs))
+	assert.Contains(t, render(t, "![chart](//mm.example.com/api/v4/files/"+fileID+")", refs), `class="md-image"`)
+	assert.Contains(t, render(t, "[x](https://mm.example.com/team/pl/"+postID+"?a=1&amp;b=2)", refs), "permalink-card")
+}
+
+func TestEmbedLimit(t *testing.T) {
+	limited := testRefs().WithEmbedLimit(len("data:image/png;base64,BBBB") + len("data:image/png;base64,AAAA"))
+	image := "![chart](/api/v4/files/" + fileID + ")"
+
+	assert.Contains(t, render(t, image, limited), `class="md-image"`)
+	assert.Contains(t, render(t, ":party-parrot:", limited), `<img class="emoji"`)
+	assert.Equal(t, `<p>chart</p>`, render(t, image, limited))
+	assert.Equal(t, `<p><code class="emoji-code">:party-parrot:</code></p>`, render(t, ":party-parrot:", limited))
+}

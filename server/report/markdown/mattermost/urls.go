@@ -56,7 +56,7 @@ func sitePath(rawURL, siteURL string) (string, bool) {
 			return "", false
 		}
 		sitePrefix = strings.TrimRight(site.Path, "/")
-		if u.Host != "" && (!strings.EqualFold(u.Host, site.Host) || !strings.EqualFold(u.Scheme, site.Scheme)) {
+		if u.Host != "" && (!strings.EqualFold(u.Host, site.Host) || u.Scheme != "" && !strings.EqualFold(u.Scheme, site.Scheme)) {
 			return "", false
 		}
 	}

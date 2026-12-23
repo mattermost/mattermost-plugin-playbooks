@@ -6,6 +6,7 @@ package app
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"fmt"
 	"image"
 	"image/png"
@@ -114,7 +115,7 @@ func TestReportServiceMarkdownRefsWithoutViewMembers(t *testing.T) {
 	api.On("HasPermissionTo", "requester", model.PermissionViewMembers).Return(false)
 	api.On("HasPermissionToTeam", "requester", "team1", model.PermissionViewMembers).Return(false)
 
-	users := newTestReportService(api).mentionedUsers(context.Background(), "team1", "requester", []string{"alice"})
+	users := newTestReportService(api).mentionedUsers(newRefLookup(context.Background()), "team1", "requester", []string{"alice"})
 	require.Empty(t, users)
 }
 
@@ -133,9 +134,13 @@ func TestReportServiceMarkdownRefsCap(t *testing.T) {
 	require.Empty(t, refs.CustomEmoji)
 }
 
+func newRefLookup(ctx context.Context) *refLookup {
+	return &refLookup{ctx: ctx, slots: make(chan struct{}, reportLookupConcurrency)}
+}
+
 func TestLookupAll(t *testing.T) {
 	keys := []string{"fast", "slow", "missing"}
-	got := lookupAll(context.Background(), keys, 50*time.Millisecond, func(key string) (string, bool) {
+	got := lookupAll(newRefLookup(context.Background()), keys, 50*time.Millisecond, func(key string) (string, bool) {
 		if key == "slow" {
 			time.Sleep(time.Second)
 		}
@@ -145,7 +150,50 @@ func TestLookupAll(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	require.Empty(t, lookupAll(ctx, keys, time.Second, func(key string) (string, bool) { return key, true }))
+	require.Empty(t, lookupAll(newRefLookup(ctx), keys, time.Second, func(key string) (string, bool) { return key, true }))
+}
+
+func TestLookupAllStopsWhenEverySlotHangs(t *testing.T) {
+	l := newRefLookup(context.Background())
+	release := make(chan struct{})
+	defer close(release)
+	keys := make([]string, reportLookupConcurrency*3)
+	for i := range keys {
+		keys[i] = fmt.Sprint(i)
+	}
+
+	start := time.Now()
+	got := lookupAll(l, keys, 50*time.Millisecond, func(string) (string, bool) {
+		<-release
+		return "", true
+	})
+	require.Empty(t, got)
+	require.Less(t, time.Since(start), time.Second)
+
+	// The hung calls still hold every slot, so later lookups don't add to them.
+	require.Len(t, l.slots, reportLookupConcurrency)
+	require.Empty(t, lookupAll(l, []string{"next"}, 50*time.Millisecond, func(string) (string, bool) { return "", true }))
+}
+
+func TestReportServiceCustomEmojiShareTheImageBudget(t *testing.T) {
+	api := &plugintest.API{}
+	enabled := true
+	api.On("GetConfig").Return(&model.Config{ServiceSettings: model.ServiceSettings{EnableCustomEmoji: &enabled}})
+	api.On("GetEmojiByName", "big").Return(&model.Emoji{Id: "e1", Name: "big"}, nil)
+	api.On("GetEmojiImage", "e1").Return(encodePNG(t, 4, 4), "png", nil)
+
+	l := newRefLookup(context.Background())
+	l.imageBytes.Store(maxReportImagesBytes - 10)
+	require.Equal(t, map[string]string{"big": ""}, newTestReportService(api).customEmoji(l, []string{"big"}))
+}
+
+func mustDecodeDataURI(t *testing.T, uri string) []byte {
+	t.Helper()
+	_, encoded, found := strings.Cut(uri, ",")
+	require.True(t, found)
+	data, err := base64.StdEncoding.DecodeString(encoded)
+	require.NoError(t, err)
+	return data
 }
 
 func TestEmbedImage(t *testing.T) {
@@ -159,6 +207,14 @@ func TestEmbedImage(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, [2]int{40, 1600}, [2]int{img.Width, img.Height})
 	require.True(t, strings.HasPrefix(img.URI, "data:image/png;base64,"))
+
+	// A narrow image that only needs its height scaled isn't passed through.
+	img, ok = embedImage(encodePNG(t, 1, 4000))
+	require.True(t, ok)
+	require.Equal(t, [2]int{1, 1600}, [2]int{img.Width, img.Height})
+	decoded, err := png.DecodeConfig(bytes.NewReader(mustDecodeDataURI(t, img.URI)))
+	require.NoError(t, err)
+	require.Equal(t, 1600, decoded.Height)
 
 	_, ok = embedImage([]byte("<svg xmlns='http://www.w3.org/2000/svg'/>"))
 	require.False(t, ok)
