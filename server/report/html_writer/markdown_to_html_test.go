@@ -75,7 +75,7 @@ func TestMarkdownToHTML_XSSCorpus(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := string(markdownToHTML(tc.in))
+			got := string(markdownToHTML(tc.in, nil))
 			lower := strings.ToLower(got)
 			for _, forbidden := range tc.mustNotContain {
 				require.NotContainsf(t, lower, strings.ToLower(forbidden), "--- output ---\n%s", got)
@@ -136,7 +136,7 @@ func TestMarkdownToHTML_PositiveFormatting(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := string(markdownToHTML(tc.in))
+			got := string(markdownToHTML(tc.in, nil))
 			for _, want := range tc.mustContain {
 				require.Containsf(t, got, want, "--- output ---\n%s", got)
 			}
@@ -148,7 +148,7 @@ func TestMarkdownToHTML_PositiveFormatting(t *testing.T) {
 // fragment rather than a stray <p></p>.
 func TestMarkdownToHTML_EmptyInput(t *testing.T) {
 	for _, in := range []string{"", "   ", "\n\n"} {
-		require.Emptyf(t, string(markdownToHTML(in)), "input %q", in)
+		require.Emptyf(t, string(markdownToHTML(in, nil)), "input %q", in)
 	}
 }
 
@@ -161,7 +161,7 @@ func TestMarkdownToHTML_ValidUTF8(t *testing.T) {
 		"emoji: \xe2\x98\x83 snowman",
 	}
 	for _, in := range inputs {
-		got := []byte(markdownToHTML(in))
+		got := []byte(markdownToHTML(in, nil))
 		require.Truef(t, utf8.Valid(got), "non-UTF-8 output for input %q: %x", in, got)
 	}
 }

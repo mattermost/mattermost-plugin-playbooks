@@ -190,6 +190,13 @@
     "translation": "Nothing else was left out."
   },
   {
+    "id": "app.report.run.coverage.references_unresolved",
+    "translation": {
+      "one": "{{.Count}} mention, link, emoji or image is shown as written; there were too many to look up.",
+      "other": "{{.Count}} mentions, links, emoji and images are shown as written; there were too many to look up."
+    }
+  },
+  {
     "id": "app.report.run.coverage.system_messages",
     "translation": {
       "one": "{{.Count}} system message, such as a user joining the channel, is left out of the chat history.",

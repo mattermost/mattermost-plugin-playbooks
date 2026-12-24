@@ -10,6 +10,8 @@ import (
 	"unicode"
 
 	"github.com/mattermost/mattermost/server/public/shared/i18n"
+
+	"github.com/mattermost/mattermost-plugin-playbooks/server/report/markdown/mattermost"
 )
 
 // Options controls how BuildRun translates and localizes a report.
@@ -72,6 +74,10 @@ type RunReport struct {
 	// Avatars are the profile pictures of the users the report names, each
 	// once, in the order the report first names them.
 	Avatars []Avatar
+
+	// Markdown resolves the Markdown bodies' references; the HTML writer
+	// shows a reference it doesn't resolve as written.
+	Markdown *mattermost.Refs
 }
 
 // Avatar is a user's profile picture.
@@ -257,10 +263,36 @@ type Post struct {
 	// IsReply and ParentLabel are only set in the chronological transcript.
 	IsReply     bool
 	ParentLabel Text
-	// Files lists the attached files by name and size.
-	Files      []string
-	FilesLabel string
+	Files       []File
+	FilesLabel  string
 }
+
+// File is a file attached to a message.
+type File struct {
+	// Label is the file's name and size, or says the file couldn't be read.
+	Label string
+	Name  string
+	Size  string
+	// Kind is one of the FileKind constants, and Ext the file's extension
+	// in upper case.
+	Kind       string
+	Ext        string
+	Unreadable bool
+}
+
+// Kinds of attached file.
+const (
+	FileKindImage        = "image"
+	FileKindVideo        = "video"
+	FileKindAudio        = "audio"
+	FileKindPDF          = "pdf"
+	FileKindDocument     = "document"
+	FileKindSpreadsheet  = "spreadsheet"
+	FileKindPresentation = "presentation"
+	FileKindArchive      = "archive"
+	FileKindCode         = "code"
+	FileKindOther        = "other"
+)
 
 // ChecklistSection lists checklists.
 type ChecklistSection struct {

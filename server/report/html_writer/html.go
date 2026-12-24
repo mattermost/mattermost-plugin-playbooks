@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/mattermost/mattermost-plugin-playbooks/server/report"
+	"github.com/mattermost/mattermost-plugin-playbooks/server/report/markdown/mattermost"
 )
 
 //go:embed templates/run_report.html.tmpl
@@ -26,8 +27,8 @@ var textTmpl string
 // runTemplate is the run report template with the shared _styles and _text
 // partials.
 var runTemplate = template.Must(template.Must(template.Must(template.New("run_report").Funcs(template.FuncMap{
-	"markdown":       markdownToHTML,
-	"markdownInline": markdownInlineToHTML,
+	"markdown":       func(md string) template.HTML { return markdownToHTML(md, nil) },
+	"markdownInline": func(md string) template.HTML { return markdownInlineToHTML(md, nil) },
 	"logo":           logoURL,
 	"cssString":      cssString,
 	"avatarURI":      avatarURI,
@@ -84,8 +85,17 @@ func avatarURI(uri string) template.URL {
 // files are bundled. The client downloads the document or browser-prints it
 // to PDF.
 func RenderRunHTML(r *report.RunReport) ([]byte, error) {
+	t, err := runTemplate.Clone()
+	if err != nil {
+		return nil, fmt.Errorf("html_writer: clone run report template: %w", err)
+	}
+	refs := r.Markdown.WithEmbedLimit(mattermost.MaxEmbeddedBytes)
+	t.Funcs(template.FuncMap{
+		"markdown":       func(md string) template.HTML { return markdownToHTML(md, refs) },
+		"markdownInline": func(md string) template.HTML { return markdownInlineToHTML(md, refs) },
+	})
 	var buf bytes.Buffer
-	if err := runTemplate.Execute(&buf, r); err != nil {
+	if err := t.Execute(&buf, r); err != nil {
 		return nil, fmt.Errorf("html_writer: execute run report template: %w", err)
 	}
 	return buf.Bytes(), nil
@@ -96,8 +106,8 @@ func RenderRunHTML(r *report.RunReport) ([]byte, error) {
 // strip that wrapper so the result inlines cleanly into headings and task
 // titles. Input of more than one paragraph keeps its wrappers, since
 // stripping only the outer wrapper would leave the tags unbalanced.
-func markdownInlineToHTML(md string) template.HTML {
-	full := string(markdownToHTML(strings.TrimSpace(md)))
+func markdownInlineToHTML(md string, refs *mattermost.Refs) template.HTML {
+	full := string(markdownToHTML(strings.TrimSpace(md), refs))
 	full = strings.TrimSpace(full)
 	if strings.HasPrefix(full, "<p>") && strings.HasSuffix(full, "</p>") && strings.Count(full, "<p>") == 1 {
 		full = full[len("<p>") : len(full)-len("</p>")]

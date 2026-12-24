@@ -66,8 +66,8 @@ func NewReportService(playbookService PlaybookService, propertyService PropertyS
 // AssembleRunReportContext builds the sanitized RenderContext for a run. The
 // caller must have checked that userID can view the run; the transcript is
 // only included when userID is a member of the run's channel. withAvatars
-// fetches the profile pictures of the users the report shows, which only the
-// HTML report embeds.
+// fetches the profile pictures of the users the report shows, and resolves
+// what its Markdown refers to, which only the HTML report embeds.
 func (s *ReportService) AssembleRunReportContext(
 	ctx context.Context,
 	run *PlaybookRun,
@@ -192,10 +192,21 @@ func (s *ReportService) AssembleRunReportContext(
 	if withAvatars {
 		s.attachAvatars(ctx, rc.Users, shownUserIDs(run, rc, listedIDs))
 	}
+	if withAvatars {
+		rc.Markdown = s.resolveMarkdownRefs(ctx, run, userID, siteURL, rc)
+	}
 	if !s.canSeeFullNames(userID) {
 		for id, u := range rc.Users {
 			u.DisplayName = u.Username
 			rc.Users[id] = u
+		}
+		for name, u := range rc.Markdown.Users {
+			u.DisplayName = u.Username
+			rc.Markdown.Users[name] = u
+		}
+		for id, p := range rc.Markdown.Permalinks {
+			p.Author.DisplayName = p.Author.Username
+			rc.Markdown.Permalinks[id] = p
 		}
 	}
 	rc.Owner = rc.Users[run.OwnerUserID]

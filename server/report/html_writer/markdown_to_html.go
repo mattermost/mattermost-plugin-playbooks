@@ -14,6 +14,8 @@ import (
 	"github.com/yuin/goldmark/extension"
 	"github.com/yuin/goldmark/parser"
 	"github.com/yuin/goldmark/renderer/html"
+
+	"github.com/mattermost/mattermost-plugin-playbooks/server/report/markdown/mattermost"
 )
 
 // markdownToHTML converts a Mattermost-flavored markdown string to sanitized
@@ -29,9 +31,9 @@ import (
 //     attribute (onerror, onclick, style, etc.) and dangerous URL schemes
 //     on href/src (only http, https, mailto survive on links).
 //
-// Mattermost-specific rendering (mentions, channel links, emoji) is not
-// supported; those stay as plain text.
-func markdownToHTML(md string) template.HTML {
+// refs resolves mentions, channel links, emoji, permalinks and uploaded
+// images; with nil refs they are shown as written.
+func markdownToHTML(md string, refs *mattermost.Refs) template.HTML {
 	if strings.TrimSpace(md) == "" {
 		return ""
 	}
@@ -40,7 +42,7 @@ func markdownToHTML(md string) template.HTML {
 	src := strings.TrimRightFunc(md, unicode.IsSpace)
 
 	var buf bytes.Buffer
-	if err := markdown.Convert([]byte(src), &buf); err != nil {
+	if err := markdown.Convert([]byte(src), &buf, parser.WithContext(mattermost.NewContext(refs))); err != nil {
 		// Goldmark conversion errors are exceedingly rare for in-memory
 		// input. Fall back to escaped plain text rather than propagating
 		// the error to the caller — the report should still render.
@@ -54,7 +56,7 @@ func markdownToHTML(md string) template.HTML {
 // and building them costs far more than converting a message.
 var (
 	markdown = goldmark.New(
-		goldmark.WithExtensions(extension.GFM),
+		goldmark.WithExtensions(extension.GFM, mattermost.Extension),
 		goldmark.WithParserOptions(
 			parser.WithAutoHeadingID(),
 		),
@@ -77,6 +79,11 @@ func htmlSanitizerPolicy() *bluemonday.Policy {
 	// Allow class on a/code/span so syntax-highlighted code blocks and
 	// inline marks survive — bluemonday strips all attributes by default
 	// except the few each rule grants.
-	p.AllowAttrs("class").OnElements("a", "code", "pre", "span", "div")
+	p.AllowAttrs("class").OnElements("a", "code", "pre", "span", "div", "img")
+	// Images are only ever embedded files: the extension renders any other
+	// image as a link.
+	p.AllowDataURIImages()
+	p.AllowAttrs("alt", "title").OnElements("img")
+	p.AllowAttrs("title").OnElements("span")
 	return p
 }

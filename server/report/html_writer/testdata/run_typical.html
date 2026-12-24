@@ -163,8 +163,31 @@ th { background: #f8f9fb; font-weight: 600; }
 .verdict--ok { background: #e8f5e8; color: #1f6b35; }
 .verdict--broken { background: #fdecec; color: #b3261e; }
 .coverage-notes { color: #3f4350; }
-.msg-files { margin-top: 4px; font-size: 12px; color: #72767d; }
-.msg-files span { font-weight: 600; }
+.msg-files { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.file-card { display: flex; align-items: center; gap: 8px; max-width: 320px; padding: 6px 10px 6px 6px; border: 1px solid #e0e0e0; border-radius: 4px; break-inside: avoid; }
+.file-card__icon { flex: none; display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 4px; background: #72767d; color: #fff; font-size: 8px; font-weight: 700; overflow: hidden; }
+.file-card__body { display: flex; flex-direction: column; min-width: 0; font-size: 12px; }
+.file-card__name { font-weight: 600; overflow-wrap: anywhere; }
+.file-card__size { color: #72767d; }
+.file-card--image .file-card__icon { background: #1c58d9; }
+.file-card--video .file-card__icon { background: #7a3fc6; }
+.file-card--audio .file-card__icon { background: #a04ec4; }
+.file-card--pdf .file-card__icon { background: #d24b4e; }
+.file-card--document .file-card__icon { background: #2b6fd6; }
+.file-card--spreadsheet .file-card__icon { background: #1f8a4c; }
+.file-card--presentation .file-card__icon { background: #d9711c; }
+.file-card--archive .file-card__icon { background: #8a6d3b; }
+.file-card--code .file-card__icon { background: #3f4350; }
+ 
+.mention, .channel-mention { border-radius: 3px; padding: 0 2px; background: rgba(28, 88, 217, 0.08); color: #1c58d9; font-weight: 600; text-decoration: none; }
+.emoji { font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", "Segoe UI Symbol", sans-serif; font-style: normal; }
+img.emoji { width: 1.25em; height: 1.25em; vertical-align: -0.25em; object-fit: contain; }
+.emoji-code { font-size: 12px; }
+.md-image { display: block; max-width: 100%; height: auto; margin: 6px 0; border-radius: 4px; break-inside: avoid; }
+.permalink-card { margin: 6px 0; padding: 8px 12px; border: 1px solid #e0e0e0; border-left: 3px solid #1c58d9; border-radius: 4px; break-inside: avoid; font-size: 13px; }
+.permalink-card__header { display: flex; flex-wrap: wrap; gap: 8px; color: #72767d; font-size: 12px; }
+.permalink-card__header strong { color: #1e1f22; }
+.permalink-card__excerpt { margin-top: 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
  
 .user__lead { white-space: nowrap; }
 .avatar { display: inline-block; width: 16px; height: 16px; margin-right: 4px; vertical-align: -3px; border-radius: 50%; overflow: hidden; }
@@ -264,7 +287,7 @@ th { background: #f8f9fb; font-weight: 600; }
   <section class="section">
   <h2>Status updates</h2>
   <div class="status-update">
-    <div class="status-update__body"><p>Investigating. cc @here</p>
+    <div class="status-update__body"><p>Investigating. cc <span class="mention">@here</span></p>
 </div>
     <div class="status-update__byline"><span class="user"><span class="user__lead"><svg class="avatar" aria-hidden="true"><use href="#av-1"/></svg>Alice</span> Admin</span><span>November 14, 2023, 10:18 PM UTC</span></div>
   </div>
@@ -515,7 +538,7 @@ Share with @carol.</p>
   <h2>Chat history</h2>
     <div class="transcript-thread">
       <div class="msg-header"><span class="user"><span class="user__lead"><svg class="avatar" aria-hidden="true"><use href="#av-1"/></svg>Alice</span> Admin</span><span>November 14, 2023, 10:15 PM UTC</span></div>
-      <div class="msg-body"><p>Looking into it. @channel</p>
+      <div class="msg-body"><p>Looking into it. <span class="mention">@channel</span></p>
 </div>
       <div class="transcript-reply">
         <div class="msg-header">↳ <span class="user"><span class="user__lead"><svg class="avatar" aria-hidden="true"><use href="#av-2"/></svg>Bob</span> Builder</span><span>November 14, 2023, 10:19 PM UTC</span></div>
@@ -528,7 +551,7 @@ Share with @carol.</p>
       <div class="msg-body"><p>Dashboards are red:</p>
 <pre><code>error rate 40%
 </code></pre>
-</div><div class="msg-files"><span>Attachments:</span> dashboard.png (240 KB), A file that could not be read</div>
+</div><div class="msg-files" role="group" aria-label="Attachments"><div class="file-card file-card--image"><span class="file-card__icon" aria-hidden="true">PNG</span><span class="file-card__body"><span class="file-card__name">dashboard.png</span><span class="file-card__size">240 KB</span></span></div><div class="file-card file-card--other"><span class="file-card__icon" aria-hidden="true">?</span><span class="file-card__body"><span class="file-card__name">A file that could not be read</span></span></div></div>
     </div>
     <h3 class="transcript-orphans-heading">Orphan replies</h3>
     <p class="muted transcript-orphans-note">Parent message is outside this transcript.</p>

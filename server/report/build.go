@@ -183,6 +183,7 @@ func BuildRun(rc RenderContext, opts Options) *RunReport {
 	r.Coverage = b.coverage(rc, r)
 
 	r.Avatars = b.avatars
+	r.Markdown = b.markdownRefs(rc.Markdown)
 	return r
 }
 

@@ -301,4 +301,4 @@ code, pre { font-family: var(--font-mono); }
     </tbody>
   </table>
 {{- end}}{{end -}}
-{{define "files"}}{{if .Files}}<div class="msg-files"><span>{{.FilesLabel}}:</span> {{range $i, $f := .Files}}{{if $i}}, {{end}}{{$f}}{{end}}</div>{{end}}{{end -}}
+{{define "files"}}{{if .Files}}<div class="msg-files" role="group" aria-label="{{.FilesLabel}}">{{range .Files}}<div class="file-card file-card--{{.Kind}}"><span class="file-card__icon" aria-hidden="true">{{if .Ext}}{{.Ext}}{{else}}?{{end}}</span><span class="file-card__body">{{if .Unreadable}}<span class="file-card__name">{{.Label}}</span>{{else}}<span class="file-card__name">{{.Name}}</span>{{if .Size}}<span class="file-card__size">{{.Size}}</span>{{end}}{{end}}</span></div>{{end}}</div>{{end}}{{end -}}

@@ -114,6 +114,10 @@ type RenderContext struct {
 	// Coverage counts what the data layer left out, so the report can say so.
 	Coverage RenderCoverage
 
+	// Markdown resolves what the Markdown bodies refer to; only the HTML
+	// report uses it.
+	Markdown RenderMarkdownRefs
+
 	// Timing is the run's measured timing; nil when it could not be computed.
 	Timing *RenderTiming
 
@@ -192,6 +196,46 @@ type RenderReceipt struct {
 	HeadHash string
 	At       int64
 	ActorID  string
+}
+
+// RenderMarkdownRefs are the mentions, channel links, custom emoji,
+// permalinks and uploaded images the Markdown bodies refer to that the
+// requester can see. A reference missing from it is shown as written.
+type RenderMarkdownRefs struct {
+	SiteURL string
+	// Users are keyed by lowercase username.
+	Users    map[string]RenderUser
+	Channels map[string]RenderChannelRef
+	// CustomEmoji maps a custom emoji's name to its image as a data URI, or
+	// to "" when the image could not be loaded.
+	CustomEmoji map[string]string
+	Permalinks  map[string]RenderPermalink
+	// Images are uploaded image files by ID.
+	Images map[string]RenderImage
+	// Unresolved counts the references left unresolved because there were
+	// too many to look up.
+	Unresolved int
+}
+
+// RenderChannelRef is a channel a ~channel link names.
+type RenderChannelRef struct {
+	DisplayName string
+	URL         string
+}
+
+// RenderPermalink is the post a permalink links to. ChannelName is empty
+// for a direct or group message.
+type RenderPermalink struct {
+	Author      RenderUser
+	ChannelName string
+	CreateAt    int64
+	Message     string
+}
+
+// RenderImage is an image as a data URI, with its size in pixels.
+type RenderImage struct {
+	URI           string
+	Width, Height int
 }
 
 // RenderFile is a file attached to a transcript message. Unreadable says

@@ -4,7 +4,9 @@
 package report
 
 import (
+	"cmp"
 	"fmt"
+	"path"
 	"strconv"
 	"strings"
 )
@@ -33,16 +35,37 @@ func (b *builder) transcriptPost(p RenderPost) Post {
 	}
 	post.FilesLabel = b.T("app.report.run.transcript.files")
 	for _, f := range p.Files {
-		switch {
-		case f.Unreadable:
-			post.Files = append(post.Files, b.T("app.report.run.transcript.file_unreadable"))
-		case f.Size > 0:
-			post.Files = append(post.Files, fmt.Sprintf("%s (%s)", f.Name, fileSize(f.Size)))
-		default:
-			post.Files = append(post.Files, f.Name)
+		if f.Unreadable {
+			post.Files = append(post.Files, File{Label: b.T("app.report.run.transcript.file_unreadable"), Kind: FileKindOther, Unreadable: true})
+			continue
 		}
+		file := File{Label: f.Name, Name: f.Name, Kind: fileKind(f.Name), Ext: strings.ToUpper(strings.TrimPrefix(path.Ext(f.Name), "."))}
+		if f.Size > 0 {
+			file.Size = fileSize(f.Size)
+			file.Label = fmt.Sprintf("%s (%s)", f.Name, file.Size)
+		}
+		post.Files = append(post.Files, file)
 	}
 	return post
+}
+
+var fileKinds = map[string]string{
+	"png": FileKindImage, "jpg": FileKindImage, "jpeg": FileKindImage, "gif": FileKindImage, "webp": FileKindImage, "bmp": FileKindImage, "svg": FileKindImage, "tif": FileKindImage, "tiff": FileKindImage, "heic": FileKindImage,
+	"mp4": FileKindVideo, "mov": FileKindVideo, "avi": FileKindVideo, "mkv": FileKindVideo, "webm": FileKindVideo,
+	"mp3": FileKindAudio, "wav": FileKindAudio, "ogg": FileKindAudio, "m4a": FileKindAudio, "flac": FileKindAudio,
+	"pdf": FileKindPDF,
+	"doc": FileKindDocument, "docx": FileKindDocument, "odt": FileKindDocument, "rtf": FileKindDocument, "txt": FileKindDocument, "md": FileKindDocument,
+	"xls": FileKindSpreadsheet, "xlsx": FileKindSpreadsheet, "ods": FileKindSpreadsheet, "csv": FileKindSpreadsheet, "tsv": FileKindSpreadsheet,
+	"ppt": FileKindPresentation, "pptx": FileKindPresentation, "odp": FileKindPresentation, "key": FileKindPresentation,
+	"zip": FileKindArchive, "gz": FileKindArchive, "tgz": FileKindArchive, "tar": FileKindArchive, "rar": FileKindArchive, "7z": FileKindArchive,
+	"go": FileKindCode, "js": FileKindCode, "ts": FileKindCode, "tsx": FileKindCode, "py": FileKindCode, "java": FileKindCode, "rb": FileKindCode,
+	"c": FileKindCode, "cpp": FileKindCode, "h": FileKindCode, "rs": FileKindCode, "sh": FileKindCode, "json": FileKindCode, "yaml": FileKindCode,
+	"yml": FileKindCode, "xml": FileKindCode, "html": FileKindCode, "css": FileKindCode, "sql": FileKindCode, "log": FileKindCode,
+}
+
+// fileKind tells a file's kind from its extension.
+func fileKind(name string) string {
+	return cmp.Or(fileKinds[strings.ToLower(strings.TrimPrefix(path.Ext(name), "."))], FileKindOther)
 }
 
 // fileSize shows a size in bytes, KB or MB.
@@ -255,6 +278,7 @@ func (b *builder) coverage(rc RenderContext, r *RunReport) CoverageSection {
 			s.Notes = append(s.Notes, r.Transcript.Empty)
 		}
 	}
+	note("app.report.run.coverage.references_unresolved", rc.Markdown.Unresolved)
 	note("app.report.run.coverage.unreadable_updates", rc.Coverage.UnreadableUpdates)
 	note("app.report.run.coverage.hidden_tasks", rc.Coverage.HiddenTasks)
 	note("app.report.run.coverage.hidden_attributes", rc.Coverage.HiddenAttributes)
