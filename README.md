@@ -17,6 +17,11 @@ Mattermost Playbooks allows your team to create and run playbooks from within Ma
 | v12.0 | v2.12.3 | 2027-01-15 |
 | v11.7 ESR | v2.9.8 | 2027-05-15 |
 
+## GraphQL Deprecation
+
+> [!WARNING]
+> The Playbooks GraphQL API is **deprecated** and will be **removed in June 2027**. Use the REST API instead; do not add new GraphQL usage.
+
 ## Development Builds
 In your `mattermost-server` configuration (`config/config.json`), set the following values:
 
